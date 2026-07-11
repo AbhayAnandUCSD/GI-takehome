@@ -1,0 +1,22 @@
+# Text commands, one per line. Lines starting with '#' are ignored.
+# These span objectives x templates x mechanics to exercise the DSL's diversity.
+a twisty maze that leads to the exit
+find the key to unlock the door blocking the way out
+a room full of deadly lava you must cross to reach the goal
+collect all the coins scattered around the rooms
+carry the can to the target table on the other side
+navigate the corridors avoiding the patrolling guards
+push the boxes out of the way to reach the exit
+step on the button to open the gate, then reach the goal
+a big open field with a few hazards between you and the goal
+use the teleporter to reach an unreachable exit
+gather every gem in the maze
+a locked-door puzzle: two keys, two doors, then the exit
+deliver the package to the drop point across the lava field
+a compact maze with a single patrolling enemy
+rooms connected by doorways leading to the goal
+collect all pickups while dodging the guards
+a corridor level where you fetch a key then exit
+carry the item to the target, but boxes block the path
+a hazard-dense open arena with the goal in the far corner
+sokoban-style: push a crate onto the path to reach the exit

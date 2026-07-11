@@ -1,0 +1,298 @@
+"""Agent policies that play a certified env off the STRUCTURED observation dict.
+
+Two policies live here:
+
+* ``GreedyPolicy`` — a deterministic, reactive BFS planner used OFFLINE (no API).
+  It reads the observation, picks the current subgoal cell, and shortest-paths to
+  it over passable tiles. It is intentionally independent of the oracle: it never
+  imports the oracle and never sees the certified witness — it re-plans from the
+  observation each step.
+
+* ``LLMPolicy`` — asks an ``LLMClient`` to pick one legal move from the ASCII map,
+  and falls back to ``GreedyPolicy`` on any failure.
+
+Both play off ``engine.state()`` (the JSON-able dict), never pixels.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from typing import Dict, List, Optional, Set, Tuple
+
+from ..engine.types import Action
+
+Cell = Tuple[int, int]
+
+# Deterministic neighbour expansion order (matches Action ordering).
+_MOVES: List[Tuple[Action, Tuple[int, int]]] = [
+    (Action.UP, (0, -1)),
+    (Action.DOWN, (0, 1)),
+    (Action.LEFT, (-1, 0)),
+    (Action.RIGHT, (1, 0)),
+]
+_DELTA_TO_ACTION: Dict[Tuple[int, int], Action] = {d: a for a, d in _MOVES}
+
+
+class GreedyPolicy:
+    """Deterministic reactive planner. ``act`` never raises."""
+
+    def act(self, state: dict) -> Action:
+        try:
+            return self._act(state)
+        except Exception:
+            return Action.WAIT
+
+    # ------------------------------------------------------------------ #
+    def _act(self, state: dict) -> Action:
+        gs = state.get("grid_size") or [0, 0]
+        W, H = int(gs[0]), int(gs[1])
+        agent = self._as_cell(state.get("agent"))
+        if agent is None or W <= 0 or H <= 0:
+            return Action.WAIT
+
+        key_colors = set()
+        inv = state.get("inventory") or {}
+        for c in inv.get("key_colors", []) or []:
+            key_colors.add(int(c))
+        holding_item = bool(inv.get("holding_item", False))
+
+        blocked = self._blocked_cells(state, key_colors)
+
+        # Full BFS over passable cells from the agent.
+        prev, dist = self._bfs(agent, blocked, W, H)
+
+        subgoals = self._subgoals(state, holding_item)
+        target = self._nearest(subgoals, dist)
+        if target is not None:
+            return self._first_step(prev, agent, target)
+
+        # Direct subgoal unreachable (e.g. a locked door blocks the way). Try to
+        # route to the nearest USEFUL uncollected key — one whose colour opens a
+        # currently-closed, non-button door.
+        key_cells = self._useful_key_cells(state, key_colors)
+        key_target = self._nearest(key_cells, dist)
+        if key_target is not None:
+            return self._first_step(prev, agent, key_target)
+
+        return Action.WAIT
+
+    # ------------------------------------------------------------------ #
+    # subgoal selection
+    # ------------------------------------------------------------------ #
+    def _subgoals(self, state: dict, holding_item: bool) -> List[Cell]:
+        objective = state.get("objective")
+        if objective == "reach_goal":
+            g = self._as_cell(state.get("goal"))
+            return [g] if g is not None else []
+        if objective == "pick_and_place":
+            if holding_item:
+                t = self._as_cell(state.get("target"))
+                return [t] if t is not None else []
+            item = state.get("item") or {}
+            p = self._as_cell(item.get("pos")) if isinstance(item, dict) else None
+            return [p] if p is not None else []
+        if objective == "collect_all":
+            cells: List[Cell] = []
+            for pk in state.get("pickups", []) or []:
+                if isinstance(pk, dict) and not pk.get("collected", False):
+                    c = self._as_cell(pk.get("pos"))
+                    if c is not None:
+                        cells.append(c)
+            return cells
+        # Unknown objective: fall back to goal if present.
+        g = self._as_cell(state.get("goal"))
+        return [g] if g is not None else []
+
+    def _useful_key_cells(self, state: dict, key_colors: Set[int]) -> List[Cell]:
+        # Colours of doors that are currently closed and openable by a key.
+        needed: Set[int] = set()
+        for d in state.get("doors", []) or []:
+            if not isinstance(d, dict):
+                continue
+            if d.get("open", False):
+                continue
+            if d.get("button", False):
+                continue  # button-doors are not opened by keys
+            needed.add(int(d.get("color", -1)))
+        if not needed:
+            return []
+        cells: List[Cell] = []
+        for k in state.get("keys", []) or []:
+            if not isinstance(k, dict):
+                continue
+            if k.get("collected", False):
+                continue
+            color = int(k.get("color", -1))
+            if color in key_colors:
+                continue  # already have this colour
+            if color not in needed:
+                continue
+            c = self._as_cell(k.get("pos"))
+            if c is not None:
+                cells.append(c)
+        return cells
+
+    # ------------------------------------------------------------------ #
+    # passability
+    # ------------------------------------------------------------------ #
+    def _blocked_cells(self, state: dict, key_colors: Set[int]) -> Set[Cell]:
+        blocked: Set[Cell] = set()
+        for w in state.get("walls", []) or []:
+            c = self._as_cell(w)
+            if c is not None:
+                blocked.add(c)
+        for h in state.get("hazards", []) or []:
+            c = self._as_cell(h)
+            if c is not None:
+                blocked.add(c)
+        for b in state.get("boxes", []) or []:
+            c = self._as_cell(b)
+            if c is not None:
+                blocked.add(c)  # greedy can't plan pushes -> treat as obstacle
+        for e in state.get("enemies", []) or []:
+            c = self._as_cell(e)
+            if c is not None:
+                blocked.add(c)
+        for d in state.get("doors", []) or []:
+            if not isinstance(d, dict):
+                continue
+            c = self._as_cell(d.get("pos"))
+            if c is None:
+                continue
+            if d.get("open", False):
+                continue  # open door is passable
+            if d.get("button", False):
+                blocked.add(c)  # closed button-door: impassable unless open
+            elif int(d.get("color", -1)) in key_colors:
+                continue  # have the matching key -> passable
+            else:
+                blocked.add(c)
+        return blocked
+
+    # ------------------------------------------------------------------ #
+    # BFS
+    # ------------------------------------------------------------------ #
+    def _bfs(self, start: Cell, blocked: Set[Cell], W: int, H: int):
+        prev: Dict[Cell, Optional[Cell]] = {start: None}
+        dist: Dict[Cell, int] = {start: 0}
+        q: deque = deque([start])
+        while q:
+            c = q.popleft()
+            cx, cy = c
+            for _action, (dx, dy) in _MOVES:
+                n = (cx + dx, cy + dy)
+                if not (0 <= n[0] < W and 0 <= n[1] < H):
+                    continue
+                if n in prev:
+                    continue
+                if n in blocked:
+                    continue
+                prev[n] = c
+                dist[n] = dist[c] + 1
+                q.append(n)
+        return prev, dist
+
+    def _nearest(self, cells: List[Cell], dist: Dict[Cell, int]) -> Optional[Cell]:
+        best: Optional[Cell] = None
+        best_d = None
+        for c in cells:
+            d = dist.get(c)
+            if d is None:
+                continue
+            if best_d is None or d < best_d or (d == best_d and c < best):  # type: ignore[operator]
+                best_d = d
+                best = c
+        return best
+
+    def _first_step(self, prev: Dict[Cell, Optional[Cell]], start: Cell,
+                    goal: Cell) -> Action:
+        if goal == start:
+            return Action.WAIT
+        # Walk the parent chain back to the start; the last hop before start is
+        # the first move to make.
+        cur = goal
+        parent = prev.get(cur)
+        while parent is not None and parent != start:
+            cur = parent
+            parent = prev.get(cur)
+        if parent != start:
+            return Action.WAIT
+        dx = cur[0] - start[0]
+        dy = cur[1] - start[1]
+        return _DELTA_TO_ACTION.get((dx, dy), Action.WAIT)
+
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _as_cell(v) -> Optional[Cell]:
+        if v is None:
+            return None
+        try:
+            return (int(v[0]), int(v[1]))
+        except Exception:
+            return None
+
+
+# --------------------------------------------------------------------------- #
+# LLM policy
+# --------------------------------------------------------------------------- #
+_LEGEND = (
+    "@=you  #=wall  ^=hazard(deadly)  G=goal  k=key  D=closed door  /=open door  "
+    "b=button  *=pickup  $=box  i=item  x=target/drop  O=teleporter  E=enemy(deadly)"
+)
+
+_SYSTEM = (
+    "You control an agent on a 2D grid, playing ONE move at a time.\n"
+    "ASCII legend: " + _LEGEND + "\n"
+    "Coordinates are (x=column, y=row); y grows DOWNWARD.\n"
+    "Moves: 'up' = y-1, 'down' = y+1, 'left' = x-1, 'right' = x+1, 'wait' = stay.\n"
+    "Stepping onto ^ or E kills you. Closed doors (D) block you unless you hold a "
+    "matching key (walk over k to collect) or the door is button-controlled (step "
+    "on b). Walking onto *, i, x, k, O auto-resolves that interaction.\n"
+    "Objectives: reach_goal = reach G; collect_all = step on every *; "
+    "pick_and_place = walk onto i to pick it up, then onto x to drop it.\n"
+    "Choose exactly ONE next move that makes progress toward the objective while "
+    "avoiding death. Answer with one of the offered actions."
+)
+
+
+class LLMPolicy:
+    """Asks the LLM for one move; falls back to greedy on any failure."""
+
+    def __init__(self, client):
+        self.client = client
+        self._greedy = GreedyPolicy()
+
+    def act(self, state: dict) -> Action:
+        legal = state.get("legal_actions") or [a.value for a in _DELTA_TO_ACTION.values()]
+        try:
+            user = self._user_prompt(state, legal)
+            choice = self.client.choose(system=_SYSTEM, user=user, options=list(legal))
+            return Action(str(choice))
+        except Exception:
+            return self._greedy.act(state)
+
+    # ------------------------------------------------------------------ #
+    def _user_prompt(self, state: dict, legal: List[str]) -> str:
+        inv = state.get("inventory") or {}
+        objective = state.get("objective", "?")
+        count = state.get("objective_count")
+        lines = []
+        lines.append("Current map:")
+        lines.append(str(state.get("ascii", "")))
+        lines.append("")
+        obj_line = f"Objective: {objective}"
+        if count is not None:
+            obj_line += f" (need {count})"
+        lines.append(obj_line)
+        lines.append(
+            "Inventory: keys={} holding_item={}".format(
+                sorted(inv.get("key_colors", []) or []),
+                bool(inv.get("holding_item", False)),
+            )
+        )
+        agent = state.get("agent")
+        if agent is not None:
+            lines.append(f"You (@) are at {list(agent)}.")
+        lines.append("Legal actions: " + ", ".join(legal))
+        lines.append("Reply with exactly one legal action.")
+        return "\n".join(lines)

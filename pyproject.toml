@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "certgym"
+version = "0.1.0"
+description = "Certified 2D environment generation harness — generate, verify, play, measure."
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "pillow",
+    "imageio",
+    "pymunk",
+    "openai>=1.0",
+    "python-dotenv",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+certgym = "certgym.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["certgym*"]

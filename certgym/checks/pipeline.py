@@ -1,0 +1,133 @@
+"""The certify() gate — the heart of the harness.
+
+Runs the reliability checks cheapest-first and fail-fast. Each stage is one row
+of the metrics funnel. An env is *shipped* only if it clears every stage. The
+5-part definition of "reliable-to-train-on" maps onto these stages:
+
+    instantiates ......... 'instantiate'
+    provably solvable .... 'oracle' + 'witness_replay'
+    non-degenerate ....... 'degeneracy_pre' + 'degeneracy_post'
+    terminates ........... 'static' (bounded horizon) + witness reaches a terminal win
+    well-formed objective  'static' + 'instantiate' (predicate/obs evaluated w/o error)
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import List, Optional, Type
+
+from ..config import RunConfig
+from ..dsl.schema import Level
+from ..engine.base import Engine
+from ..engine.types import Action
+from ..oracle.base import Oracle
+from ..oracle.result import OracleResult, OracleStatus
+from .degeneracy import already_solved, is_trivial
+
+
+@dataclass
+class CheckOutcome:
+    stage: str
+    passed: bool
+    detail: dict = field(default_factory=dict)
+    cost_ms: float = 0.0
+
+
+@dataclass
+class CertResult:
+    shipped: bool
+    level: Level
+    stages: List[CheckOutcome] = field(default_factory=list)
+    witness: Optional[List[Action]] = None
+    oracle_result: Optional[OracleResult] = None
+    reject_stage: Optional[str] = None
+    reject_reason: str = ""
+
+    @property
+    def solution_len(self) -> int:
+        return len(self.witness) if self.witness else 0
+
+
+def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConfig) -> CertResult:
+    res = CertResult(shipped=False, level=level)
+
+    def record(stage: str, passed: bool, detail: dict, t0: float) -> bool:
+        res.stages.append(CheckOutcome(stage, passed, detail, (time.perf_counter() - t0) * 1000))
+        if not passed and res.reject_stage is None:
+            res.reject_stage = stage
+            res.reject_reason = detail.get("reason", stage)
+        return passed
+
+    # 1. static invariants ------------------------------------------------- #
+    t0 = time.perf_counter()
+    reasons = engine_cls.validate(level)
+    if not record("static", not reasons, {"reasons": reasons, "reason": "; ".join(reasons)}, t0):
+        return res
+
+    # 2. instantiate (build + reset + evaluate predicate/obs w/o error) ----- #
+    t0 = time.perf_counter()
+    try:
+        engine = engine_cls.instantiate(level)
+        engine.reset()
+        _ = engine.state()          # observation is total
+        _ = engine.is_success()     # goal predicate is total
+        ok, detail = True, {}
+    except Exception as e:  # noqa: BLE001
+        ok, detail = False, {"reason": f"instantiate/reset raised: {e!r}"}
+    if not record("instantiate", ok, detail, t0):
+        return res
+
+    # 3. degeneracy (pre): not already solved ------------------------------ #
+    t0 = time.perf_counter()
+    solved0 = already_solved(engine)
+    if not record("degeneracy_pre", not solved0,
+                  {"reason": "goal already satisfied at t=0"} if solved0 else {}, t0):
+        return res
+
+    # 4. oracle: prove solvable + obtain a witness ------------------------- #
+    t0 = time.perf_counter()
+    engine.reset()
+    ores = oracle.solve(engine, cfg.budget)
+    res.oracle_result = ores
+    ok = ores.status == OracleStatus.SOLVABLE and ores.witness is not None
+    detail = {"status": ores.status.value, "expanded": ores.expanded, "notes": ores.notes}
+    if not ok:
+        detail["reason"] = f"oracle {ores.status.value} (expanded {ores.expanded}): {ores.notes}"
+    if not record("oracle", ok, detail, t0):
+        return res
+
+    # 5. witness replay: the shipped env carries a *verified* solution ----- #
+    t0 = time.perf_counter()
+    replay_ok, replay_len, why = _replay(level, engine_cls, ores.witness)
+    if not record("witness_replay", replay_ok,
+                  {"len": replay_len, "reason": why}, t0):
+        return res
+    res.witness = ores.witness[:replay_len]
+
+    # 6. degeneracy (post): solution is non-trivial ------------------------ #
+    t0 = time.perf_counter()
+    trivial = is_trivial(replay_len, cfg.min_solution_len)
+    if not record("degeneracy_post", not trivial,
+                  {"reason": f"trivial: solved in {replay_len} < {cfg.min_solution_len} steps"}
+                  if trivial else {"len": replay_len}, t0):
+        return res
+
+    res.shipped = True
+    return res
+
+
+def _replay(level: Level, engine_cls: Type[Engine], witness: List[Action]):
+    """Replay a witness on a fresh engine; confirm it reaches a winning terminal
+    state. Returns (ok, steps_to_win, reason)."""
+    eng = engine_cls.instantiate(level)
+    eng.reset()
+    for i, act in enumerate(witness, start=1):
+        sr = eng.step(act)
+        if sr.terminated and sr.success:
+            return True, i, ""
+        if sr.terminated and not sr.success:
+            return False, i, "witness led to a non-winning terminal (death) state"
+        if sr.truncated:
+            return False, i, "witness hit horizon without winning"
+    return False, len(witness), "witness exhausted without reaching goal"
