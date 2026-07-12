@@ -43,9 +43,9 @@ def _print_funnel(cert) -> None:
 # single freeform env — the "see it" experience                               #
 # --------------------------------------------------------------------------- #
 def run_single_freeform(command: str, cfg: RunConfig, use_llm_agent: bool = False,
-                        hybrid: bool = False) -> None:
+                        use_vision_agent: bool = False, hybrid: bool = False) -> None:
     from ..agent.loop import run_episode
-    from ..agent.policy import GreedyPolicy, LLMPolicy
+    from ..agent.policy import GreedyPolicy, LLMPolicy, VisionPolicy
     from ..generation.freeform import generate_and_certify_freeform
     from ..generation.llm_client import LLMClient
     from ..recording.gif import side_by_side
@@ -82,7 +82,9 @@ def run_single_freeform(command: str, cfg: RunConfig, use_llm_agent: bool = Fals
     print("\nparsed layout:\n" + eng.ascii())
 
     client = LLMClient(cfg)
-    if use_llm_agent and client.available:
+    if use_vision_agent and client.available:
+        policy, who = VisionPolicy(client), f"{cfg.model} VISION policy (plays from pixels)"
+    elif use_llm_agent and client.available:
         policy, who = LLMPolicy(client), f"{cfg.model} policy"
     else:
         policy, who = GreedyPolicy(), "greedy planner"

@@ -296,3 +296,56 @@ class LLMPolicy:
         lines.append("Legal actions: " + ", ".join(legal))
         lines.append("Reply with exactly one legal action.")
         return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Vision policy — plays from the RENDERED FRAME (pixels), never the symbolic map.
+# This is the faithful analog of a vision-based control policy: observation =
+# pixels, output = a discrete action, and the CODE environment scores it. The gap
+# between "oracle proves solvable" and "vision agent actually solves" is the
+# code-truth <-> pixel training signal.
+# --------------------------------------------------------------------------- #
+_VISION_SYSTEM = (
+    "You control an agent in a 2D grid game, one move at a time, from the RENDERED IMAGE only.\n"
+    "In the image: the agent is the BLUE circle. Dark blocks are walls. RED tiles are deadly "
+    "hazards (lava). GREEN is the goal. Small coloured squares are keys; matching coloured bars "
+    "are closed doors. Small yellow dots are pickups. A carriable item and its drop target are "
+    "marked. Dark shapes that are not walls are enemies (deadly).\n"
+    "Moves shift the agent ONE cell: 'up' toward the top of the image, 'down' toward the bottom, "
+    "'left', 'right'; 'wait' stays put.\n"
+    "Look at where the blue agent is and choose exactly ONE move that makes progress toward the "
+    "objective while avoiding red hazards and enemies. Answer with one offered action."
+)
+
+
+class VisionPolicy:
+    """Plays off the rendered frame (pixels), not ``engine.state()``. Falls back to greedy on
+    any failure (or when no frame is supplied)."""
+
+    def __init__(self, client):
+        self.client = client
+        self._greedy = GreedyPolicy()
+
+    def act(self, state: dict, frame=None) -> Action:
+        legal = state.get("legal_actions") or [a.value for a in _DELTA_TO_ACTION.values()]
+        if frame is None:
+            return self._greedy.act(state)
+        try:
+            choice = self.client.choose_vision(
+                system=_VISION_SYSTEM, user=self._user_prompt(state, legal),
+                frame=frame, options=list(legal),
+            )
+            return Action(str(choice))
+        except Exception:
+            return self._greedy.act(state)
+
+    def _user_prompt(self, state: dict, legal: List[str]) -> str:
+        inv = state.get("inventory") or {}
+        objective = state.get("objective", "?")
+        count = state.get("objective_count")
+        lines = [f"Objective: {objective}" + (f" (collect {count})" if count is not None else "")]
+        lines.append("You currently hold: keys={} carrying_item={}".format(
+            sorted(inv.get("key_colors", []) or []), bool(inv.get("holding_item", False))))
+        lines.append("Legal actions: " + ", ".join(legal))
+        lines.append("Study the image and reply with exactly one legal action.")
+        return "\n".join(lines)

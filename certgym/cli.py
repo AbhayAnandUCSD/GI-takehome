@@ -43,9 +43,10 @@ def _slug(text: str) -> str:
     return "-".join(w for w in keep.split("-") if w)[:40] or "env"
 
 
-def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False):
+def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
+               use_vision_agent: bool = False):
     from .agent.loop import run_episode
-    from .agent.policy import GreedyPolicy, LLMPolicy
+    from .agent.policy import GreedyPolicy, LLMPolicy, VisionPolicy
     from .generation.llm_client import LLMClient
     from .recording.gif import side_by_side
     from .recording.recorder import record_actions
@@ -73,7 +74,9 @@ def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False):
     print("\nlayout:\n" + eng.ascii())
 
     client = LLMClient(cfg)
-    if use_llm_agent and client.available:
+    if use_vision_agent and client.available:
+        policy, who = VisionPolicy(client), f"{cfg.model} VISION policy (plays from pixels)"
+    elif use_llm_agent and client.available:
         policy, who = LLMPolicy(client), f"{cfg.model} policy"
     else:
         policy, who = GreedyPolicy(), "greedy planner"
@@ -107,6 +110,8 @@ def main(argv=None):
                    help="zero-API: re-score saved freeform drawings with vs without structural_repair")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
     p.add_argument("--llm-agent", action="store_true", help="let the LLM policy play (default: greedy planner)")
+    p.add_argument("--vision-agent", action="store_true",
+                   help="let a VISION policy play from rendered pixels (with --command / --freeform)")
     p.add_argument("--demo", action="store_true", help="fast offline demo batch")
     p.add_argument("--offline", action="store_true", help="force offline (mock generator, no API)")
     p.add_argument("--model", help="override LLM model id")
@@ -131,7 +136,8 @@ def main(argv=None):
 
     if args.freeform:
         from .pipeline.freeform_bakeoff import run_single_freeform
-        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent, hybrid=args.hybrid)
+        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent,
+                            use_vision_agent=args.vision_agent, hybrid=args.hybrid)
         return
 
     if args.bakeoff is not None:
@@ -157,7 +163,8 @@ def main(argv=None):
         return
 
     if args.command:
-        run_single(args.command, cfg, use_llm_agent=args.llm_agent)
+        run_single(args.command, cfg, use_llm_agent=args.llm_agent,
+                   use_vision_agent=args.vision_agent)
         return
 
     from .pipeline.run_batch import run_batch
