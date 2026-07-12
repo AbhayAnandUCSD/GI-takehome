@@ -65,6 +65,36 @@ class LLMClient:
                 last = e
         raise LLMError(f"structured call failed after {max_retries + 1} tries: {last}")
 
+    def complete(self, *, system: str, user: str, max_retries: int = 2) -> str:
+        """Return the raw text completion, with NO schema constraint.
+
+        This is the one primitive the freeform generator needs and the structured
+        path deliberately lacks: instead of forcing a DSL-shaped JSON payload, we
+        let the model author a level layout directly (ASCII grid + a JSON header)
+        and parse it ourselves. Malformed output is expected and is itself data.
+        """
+        if not self.available:
+            raise LLMError("LLM unavailable (offline or no API key)")
+        client = self._lazy()
+        last = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = client.chat.completions.create(
+                    model=self.cfg.model,
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                    temperature=0.7,
+                )
+                content = resp.choices[0].message.content
+                if not content:
+                    raise LLMError("empty completion")
+                return content
+            except Exception as e:  # noqa: BLE001
+                last = e
+        raise LLMError(f"completion failed after {max_retries + 1} tries: {last}")
+
     def choose(self, *, system: str, user: str, options: List[str],
                schema_name: str = "choice") -> str:
         """Force the model to pick exactly one of ``options``; return it."""

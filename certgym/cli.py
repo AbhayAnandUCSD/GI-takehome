@@ -98,6 +98,9 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=6, help="parallel generation workers (online)")
     p.add_argument("--sweep-budget", action="store_true", help="oracle budget vs solvable-rate sweep")
     p.add_argument("--platformer", action="store_true", help="run the physics-platformer showcase (witness oracle)")
+    p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
+    p.add_argument("--bakeoff", nargs="?", const="commands.txt",
+                   help="DSL vs freeform comparison through the same certify gate (needs API key)")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
     p.add_argument("--llm-agent", action="store_true", help="let the LLM policy play (default: greedy planner)")
     p.add_argument("--demo", action="store_true", help="fast offline demo batch")
@@ -115,6 +118,17 @@ def main(argv=None):
     if args.platformer:
         from .pipeline.platformer_demo import platformer_showcase
         platformer_showcase(cfg)
+        return
+
+    if args.freeform:
+        from .pipeline.freeform_bakeoff import run_single_freeform
+        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent)
+        return
+
+    if args.bakeoff is not None:
+        from .pipeline.freeform_bakeoff import run_bakeoff
+        cmds = _read_commands(args.bakeoff)
+        run_bakeoff(cmds, cfg, seeds=args.seeds, samples=args.samples)
         return
 
     if args.repl:
