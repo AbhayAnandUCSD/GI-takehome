@@ -45,5 +45,18 @@ is, and the **spatial floor masks any semantic benefit**.
 **Implication (useful, honest):** semantic rendering is still the right choice — for a *trained*
 policy that has learned spatial control and can then exploit object priors, for transfer, and for
 human legibility — but its benefit is unmeasurable on a zero-shot VLM stuck below the spatial floor.
-Testing the hypothesis needs a model past that floor (a stronger model, or GI's trained policy). The
-harness measures exactly this: swap `--model` or the renderer and re-run `--vision-eval`.
+
+## Does a stronger model break the spatial floor?
+
+| model | vision solved | note |
+| --- | ---: | --- |
+| gpt-4.1-mini | ~0–12% (1/8) | |
+| **gpt-4.1** | **12% (1/8)** | solved the *lava* env **optimally** (10 steps) where mini died; still timed out on open-room/maze routing |
+
+The spatial floor **persists across model tiers** — the bottleneck is the fundamental difficulty of
+*precise 2D grid navigation from pixels* for current VLMs, not model scale (in this range) or object
+semantics. gpt-4.1 can navigate perfectly on *some* layouts (optimal lava crossing) but is
+inconsistent on others, so it's not uniformly hopeless — just unreliable. This *strengthens* the GI
+thesis: you need a **trained** vision policy, not a bigger off-the-shelf VLM — and certgym is the
+substrate (unlimited certified envs, code-defined rewards, an oracle upper bound) to train and
+evaluate one. (Caveat: n=8, single-seed — directional, not significant.)
