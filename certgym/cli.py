@@ -99,8 +99,12 @@ def main(argv=None):
     p.add_argument("--sweep-budget", action="store_true", help="oracle budget vs solvable-rate sweep")
     p.add_argument("--platformer", action="store_true", help="run the physics-platformer showcase (witness oracle)")
     p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
+    p.add_argument("--hybrid", action="store_true",
+                   help="with --freeform: apply structural_repair (connectivity/hazard fix) to the drawing")
     p.add_argument("--bakeoff", nargs="?", const="commands.txt",
-                   help="DSL vs freeform comparison through the same certify gate (needs API key)")
+                   help="DSL vs freeform vs freeform+structural-repair, one certify gate (needs API key)")
+    p.add_argument("--hybrid-analysis", action="store_true",
+                   help="zero-API: re-score saved freeform drawings with vs without structural_repair")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
     p.add_argument("--llm-agent", action="store_true", help="let the LLM policy play (default: greedy planner)")
     p.add_argument("--demo", action="store_true", help="fast offline demo batch")
@@ -120,9 +124,14 @@ def main(argv=None):
         platformer_showcase(cfg)
         return
 
+    if args.hybrid_analysis:
+        from .pipeline.freeform_bakeoff import run_hybrid_analysis
+        run_hybrid_analysis(cfg)
+        return
+
     if args.freeform:
         from .pipeline.freeform_bakeoff import run_single_freeform
-        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent)
+        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent, hybrid=args.hybrid)
         return
 
     if args.bakeoff is not None:

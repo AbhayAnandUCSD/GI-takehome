@@ -13,7 +13,11 @@ from certgym.checks.pipeline import certify
 from certgym.config import RunConfig
 from certgym.dsl.schema import ObjectiveType, Substrate
 from certgym.engine.registry import engine_for
-from certgym.generation.freeform import FreeformParseError, parse_freeform
+from certgym.generation.freeform import (
+    FreeformParseError,
+    parse_freeform,
+    structural_repair,
+)
 from certgym.oracle.registry import oracle_for
 
 # A solvable reach_goal level with a key + matching door drawn in (door off the only path,
@@ -88,6 +92,41 @@ def test_teleporter_pairing():
 JSON: {"objective": "reach_goal", "horizon": 150}"""
     lvl = parse_freeform(doc, seed=0)
     assert len(lvl.teleporters) == 2
+
+
+# A sealed-chamber collect_all: the two inner coins are walled off with no opening, so it is
+# UNSOLVABLE raw — structural_repair must carve a tunnel and make it ship.
+SEALED_DOC = """```
+##########
+#@.......#
+#.######.#
+#.#....#.#
+#.#.**.#.#
+#.#....#.#
+#.######.#
+#.......G#
+##########
+```
+{"objective": "collect_all"}"""
+
+
+def test_structural_repair_unseals_and_certifies():
+    lvl = parse_freeform(SEALED_DOC, seed=0)
+    assert len(lvl.pickups) == 2
+    # raw: the inner coins are unreachable -> gate rejects (not at static; at the oracle)
+    raw = _certify(lvl)
+    assert not raw.shipped
+    # structural repair carves connectivity, then it certifies
+    fixed, notes = structural_repair(lvl)
+    assert notes, "structural_repair should have changed something"
+    assert _certify(fixed).shipped
+
+
+def test_structural_repair_noop_on_clean_level():
+    lvl = parse_freeform(REACH_DOC, seed=0)  # already solvable
+    fixed, notes = structural_repair(lvl)
+    assert notes == []
+    assert fixed is lvl  # unchanged object returned when nothing to fix
 
 
 def test_objective_inferred_when_json_missing():

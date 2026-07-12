@@ -24,8 +24,8 @@ from __future__ import annotations
 import json
 import random
 import re
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Set
+from dataclasses import dataclass, field, replace
+from typing import Dict, List, Optional, Set, Tuple
 
 from ..checks.pipeline import CertResult, certify
 from ..config import RunConfig
@@ -41,7 +41,7 @@ from ..dsl.schema import (
     Substrate,
     Teleporter,
 )
-from ..engine.grid.generators import _patrol_from
+from ..engine.grid.generators import _bfs_path, _ensure_connected, _patrol_from
 from ..engine.registry import engine_for
 from ..oracle.registry import oracle_for
 from .feedback import describe_failure
@@ -276,6 +276,64 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
 
 
 # --------------------------------------------------------------------------- #
+# structural repair — the HYBRID: apply the procedural guarantees to an        #
+# LLM-drawn level. Fixes exactly the failure modes freeform exhibits (all at   #
+# the oracle stage): sealed/disconnected regions and hazards walling the path. #
+# --------------------------------------------------------------------------- #
+def _spine_segments(level: Level) -> List[Tuple[Pos, Pos]]:
+    """The (src, dst) routes that must be hazard-free for the objective to be solvable."""
+    a = level.agent_start
+    obj = level.objective.type
+    segs: List[Tuple[Pos, Pos]] = []
+    if obj == ObjectiveType.PICK_AND_PLACE and level.item is not None and level.target is not None:
+        segs += [(a, level.item), (level.item, level.target)]
+    elif obj == ObjectiveType.COLLECT_ALL:
+        segs += [(a, p) for p in level.pickups]
+    elif level.goal is not None:
+        segs.append((a, level.goal))
+    segs += [(a, k.pos) for k in level.keys]  # keys must be fetchable hazard-free too
+    return segs
+
+
+def structural_repair(level: Level) -> Tuple[Level, List[str]]:
+    """Apply the procedural generator's structural guarantees to an already-drawn Level.
+
+    Two minimal, deterministic fixes that target freeform's observed failure modes:
+    1. Connectivity — carve the fewest walls so every floor cell is one reachable region
+       (unseals chambers, joins maze pockets). Reuses ``_ensure_connected``.
+    2. Hazard-free spine — clear only the hazards that sit on a shortest walls-only route to
+       each objective/key cell (mirrors the generator's "hazards off the spine" invariant).
+
+    The LLM still owns the layout and every non-structural choice; this only guarantees the
+    boring invariants procedural code would. Returns the (possibly unchanged) level + notes.
+    """
+    W, H = level.width, level.height
+    notes: List[str] = []
+
+    walls = set(level.walls)
+    connected = _ensure_connected(W, H, walls)
+    carved = len(walls) - len(connected)
+    if carved:
+        notes.append(f"connectivity: carved {carved} wall(s) to unseal/connect the map")
+    walls = connected
+
+    hazards = set(level.hazards)
+    spine: Set[Pos] = set()
+    for src, dst in _spine_segments(level):
+        path = _bfs_path(src, dst, W, H, walls)
+        if path:
+            spine.update(path)
+    cleared = hazards & spine
+    if cleared:
+        notes.append(f"hazards: cleared {len(cleared)} blocking the solution spine")
+    hazards -= cleared
+
+    if not notes:
+        return level, []
+    return replace(level, walls=tuple(sorted(walls)), hazards=tuple(sorted(hazards))), notes
+
+
+# --------------------------------------------------------------------------- #
 # generate -> parse -> certify (with repair), mirroring repair.py             #
 # --------------------------------------------------------------------------- #
 @dataclass
@@ -288,6 +346,7 @@ class FreeformResult:
     attempts: int
     shipped: bool
     raw_text: str
+    repair_notes: List[str] = field(default_factory=list)
 
     @property
     def shipped_first_try(self) -> bool:
@@ -304,12 +363,17 @@ def _parse_feedback(reason: str) -> str:
 
 
 def generate_and_certify_freeform(command: str, cfg: RunConfig, seed: int,
-                                  client: Optional[LLMClient] = None) -> FreeformResult:
+                                  client: Optional[LLMClient] = None,
+                                  hybrid: bool = False) -> FreeformResult:
     """Freeform analogue of ``repair.py::generate_and_certify``.
 
-    Cycle: ``complete -> parse_freeform -> certify(level)`` directly (no ``materialize`` — the model
-    already produced a concrete Level). On any failure (generation, parse, or a certify stage), the
-    specific reason is fed back and we retry up to ``cfg.max_repairs`` times.
+    Cycle: ``complete -> parse_freeform -> [structural_repair] -> certify(level)`` directly (no
+    ``materialize`` — the model already produced a concrete Level). On any failure (generation,
+    parse, or a certify stage), the specific reason is fed back and we retry up to
+    ``cfg.max_repairs`` times.
+
+    ``hybrid=True`` runs the structural-repair pass on each parsed level before certifying — the
+    "LLM drafts, procedural code guarantees structure" pipeline.
     """
     client = client or LLMClient(cfg)
     engine_cls = engine_for(Substrate.GRID)
@@ -321,6 +385,7 @@ def generate_and_certify_freeform(command: str, cfg: RunConfig, seed: int,
     cert: Optional[CertResult] = None
     reject_stage: Optional[str] = None
     reject_reason = ""
+    notes: List[str] = []
 
     for attempt in range(cfg.max_repairs + 1):
         try:
@@ -338,11 +403,14 @@ def generate_and_certify_freeform(command: str, cfg: RunConfig, seed: int,
             feedback = _parse_feedback(str(e))
             continue
 
+        if hybrid:
+            level, notes = structural_repair(level)
+
         cert = certify(level, engine_cls, oracle, cfg)
         if cert.shipped:
-            return FreeformResult(command, level, cert, None, "", attempt, True, raw)
+            return FreeformResult(command, level, cert, None, "", attempt, True, raw, notes)
         reject_stage, reject_reason = cert.reject_stage, cert.reject_reason
         feedback = describe_failure(cert)
 
     return FreeformResult(command, level, cert, reject_stage, reject_reason,
-                          cfg.max_repairs, False, raw)
+                          cfg.max_repairs, False, raw, notes)
