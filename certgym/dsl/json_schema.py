@@ -37,22 +37,46 @@ def _num(desc: str, minimum=0.0, maximum=1.0) -> dict:
 
 def build_env_schema() -> dict:
     """Return a strict JSON Schema object for the LLM's structured output."""
-    objective = {
+    # A sub-goal *leaf*. Flat, typed, strict — no recursion, so structured output
+    # still guarantees schema-conformance by construction.
+    leaf = {
         "type": "object",
         "additionalProperties": False,
         "properties": {
             "type": {
                 "type": "string",
                 "enum": [t.value for t in ObjectiveType],
-                "description": "Win condition. reach_goal: stand on goal. "
-                "collect_all: gather every pickup. pick_and_place: carry the item onto the target.",
+                "description": "A sub-goal. reach_goal: stand on the goal. collect_all: "
+                "gather pickups. pick_and_place: carry the item onto the target. "
+                "collect_key: hold a key of color `ref`. press_button: open the button-doors.",
             },
             "count": {
                 "type": ["integer", "null"],
                 "description": "collect_all only: number of pickups to require (null = all present).",
             },
+            "ref": {
+                "type": ["integer", "null"],
+                "description": "collect_key only: key color 0-3 (null otherwise).",
+            },
         },
-        "required": ["type", "count"],
+        "required": ["type", "count", "ref"],
+    }
+    stage = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "all_of": {
+                "type": "array", "minItems": 1, "maxItems": 3, "items": leaf,
+                "description": "Sub-goals that must ALL hold to clear this stage.",
+            },
+        },
+        "required": ["all_of"],
+    }
+    stages_schema = {
+        "type": "array", "minItems": 1, "maxItems": 3, "items": stage,
+        "description": "The objective as an ORDERED quest: finish stage 1, then stage 2, "
+        "... the agent wins only after the last stage. A single stage with a single "
+        "sub-goal is a classic objective. Use at most one reach_goal per stage.",
     }
 
     generator = {
@@ -76,11 +100,14 @@ def build_env_schema() -> dict:
             "n_enemies": _int("Patrolling deadly enemies (0-4).", maximum=4),
             "n_teleporters": _int("Teleporter pairs (0-3).", maximum=3),
             "carry_item": {"type": "boolean", "description": "Place an item+target for pick_and_place."},
+            "enemy_chase": {"type": "boolean", "description": "If true, enemies HOME IN on the "
+                            "agent (reactive pursuit) instead of patrolling; use for chase/hunt "
+                            "themes. Forces a single chaser and a grid <=12x12."},
         },
         "required": [
             "template", "width", "height", "wall_density", "n_rooms", "n_hazards",
             "n_keys", "n_buttons", "n_pickups", "n_boxes", "n_enemies",
-            "n_teleporters", "carry_item",
+            "n_teleporters", "carry_item", "enemy_chase",
         ],
     }
 
@@ -101,23 +128,34 @@ def build_env_schema() -> dict:
         "type": "object",
         "additionalProperties": False,
         "properties": {
-            "objective": objective,
+            "stages": stages_schema,
             "generator": generator,
             "reward": reward,
             "horizon": _int("Max steps before timeout (30-400).", minimum=30, maximum=400),
         },
-        "required": ["objective", "generator", "reward", "horizon"],
+        "required": ["stages", "generator", "reward", "horizon"],
     }
 
 
 def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: str) -> EnvSpec:
     """Assemble a full EnvSpec from the LLM's (schema-valid) payload + injected fields."""
-    o = payload["objective"]
     g = payload["generator"]
     r = payload["reward"]
+    stages = tuple(
+        tuple(ObjectiveSpec(type=ObjectiveType(l["type"]), count=l.get("count"), ref=l.get("ref"))
+              for l in stage["all_of"])
+        for stage in payload["stages"]
+    )
+    last = stages[-1]
+    # a sensible headline leaf (reach_goal if the last stage has one) so single-
+    # objective readers/metrics keep working
+    headline = next((l for l in last if l.type == ObjectiveType.REACH_GOAL), last[-1])
+    # collapse a 1-stage/1-leaf quest to the degenerate (no-stages) form so it is
+    # byte-identical to a classic single-objective env
+    stages_field = () if (len(stages) == 1 and len(stages[0]) == 1) else stages
     return EnvSpec(
         substrate=substrate,
-        objective=ObjectiveSpec(type=ObjectiveType(o["type"]), count=o.get("count")),
+        objective=headline,
         generator=GeneratorSpec(
             template=Template(g["template"]),
             width=g["width"], height=g["height"],
@@ -125,6 +163,7 @@ def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: st
             n_hazards=g["n_hazards"], n_keys=g["n_keys"], n_buttons=g["n_buttons"],
             n_pickups=g["n_pickups"], n_boxes=g["n_boxes"], n_enemies=g["n_enemies"],
             n_teleporters=g["n_teleporters"], carry_item=g["carry_item"],
+            enemy_chase=g.get("enemy_chase", False),
         ),
         reward=RewardSpec(
             sparse_goal_value=r["sparse_goal_value"], log_dense=r["log_dense"],
@@ -134,4 +173,5 @@ def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: st
         horizon=payload["horizon"],
         seed=seed,
         command=command,
+        stages=stages_field,
     )

@@ -22,10 +22,16 @@ from ..base import Engine
 from ..types import Action, Event, Observation, StateKey, StepResult
 
 
+def _manhattan(a: Pos, b: Pos) -> int:
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
 class GridEngine(Engine):
     def __init__(self, level: Level):
         self.level = level
-        self._P = max(1, level.enemy_period_lcm())
+        # P folds t for PATROL enemies only; chase enemies carry live state.
+        self._P = max(1, level.patrol_period_lcm())
+        self._chase_idx = [i for i, e in enumerate(level.enemies) if e.is_chase]
         # static lookups
         self._walls = level.wall_set
         self._hazards = level.hazard_set
@@ -40,6 +46,7 @@ class GridEngine(Engine):
         self._required_pickups = (
             level.objective.count if level.objective.count is not None else len(level.pickups)
         )
+        self._stages = level.resolved_stages()  # ((leaf,...), ...) — degenerate => ((objective,),)
         self.reset()
 
     # ------------------------------------------------------------------ #
@@ -63,7 +70,13 @@ class GridEngine(Engine):
         self.item_pos: Optional[Pos] = self.level.item
         self.item_placed: bool = False
         self.dead: bool = False
-        self.won: bool = self._goal_satisfied()
+        # live positions of chase enemies (patrol enemies stay a function of t)
+        self.chase_pos: Tuple[Pos, ...] = tuple(
+            self.level.enemies[i].start for i in self._chase_idx
+        )
+        self.stage: int = 0
+        self._advance_stages()
+        self.won: bool = self.stage >= len(self._stages)
         return self.state()
 
     # ------------------------------------------------------------------ #
@@ -75,17 +88,91 @@ class GridEngine(Engine):
 
     def enemy_positions(self, t: Optional[int] = None) -> List[Pos]:
         tt = self.t if t is None else t
-        return [e.position_at(tt) for e in self.level.enemies]
+        out: List[Pos] = []
+        ci = 0
+        for e in self.level.enemies:
+            if e.is_chase:
+                out.append(self.chase_pos[ci])
+                ci += 1
+            else:
+                out.append(e.position_at(tt))
+        return out
 
-    def _goal_satisfied(self) -> bool:
-        obj = self.level.objective.type
+    def _chase_next(self, epos: Pos, agent: Pos, aggro: int) -> Pos:
+        """Memoryless, deterministic pursuit: step one cell toward the agent when
+        it is within line-of-sight aggro range, else hold. A pure function of
+        (epos, agent, walls, doors, boxes) with a fixed neighbour tie-break — so
+        no per-enemy memory enters state and witnesses stay reproducible."""
+        if _manhattan(epos, agent) > aggro or not self._los_clear(epos, agent):
+            return epos
+        best, bestd = epos, _manhattan(epos, agent)
+        box_set = set(self.boxes)
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):  # UP, DOWN, LEFT, RIGHT
+            n = (epos[0] + dx, epos[1] + dy)
+            if not self.level.in_bounds(n) or n in self._walls or n in box_set:
+                continue
+            if n in self._door_at and self._door_at[n] not in self.doors_open:
+                continue  # a closed door blocks the enemy too
+            d = _manhattan(n, agent)
+            if d < bestd:
+                best, bestd = n, d
+        return best
+
+    def _los_clear(self, a: Pos, b: Pos) -> bool:
+        """Bresenham line-of-sight: blocked if any intermediate cell is a wall."""
+        x0, y0 = a
+        x1, y1 = b
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        err = dx - dy
+        x, y = x0, y0
+        while (x, y) != (x1, y1):
+            e2 = 2 * err
+            if e2 > -dy:
+                err -= dy
+                x += sx
+            if e2 < dx:
+                err += dx
+                y += sy
+            if (x, y) != (x1, y1) and (x, y) in self._walls:
+                return False
+        return True
+
+    def _advance_chasers(self, agent: Pos) -> None:
+        if not self._chase_idx:
+            return
+        self.chase_pos = tuple(
+            self._chase_next(self.chase_pos[ci], agent, self.level.enemies[i].aggro)
+            for ci, i in enumerate(self._chase_idx)
+        )
+
+    def _leaf_satisfied(self, leaf) -> bool:
+        """Is a single sub-goal leaf true right now? All predicates read ONLY
+        state that already lives in snapshot() (agent / collected sets / doors /
+        placement), so no leaf needs new engine state."""
+        obj = leaf.type
         if obj == ObjectiveType.REACH_GOAL:
             return self.level.goal is not None and self.agent == self.level.goal
         if obj == ObjectiveType.COLLECT_ALL:
-            return len(self.pickups_collected) >= self._required_pickups
+            need = leaf.count if leaf.count is not None else len(self.level.pickups)
+            return len(self.pickups_collected) >= need
         if obj == ObjectiveType.PICK_AND_PLACE:
             return self.item_placed
+        if obj == ObjectiveType.COLLECT_KEY:
+            return leaf.ref in self._held_colors()
+        if obj == ObjectiveType.PRESS_BUTTON:
+            controlled = [i for i, d in enumerate(self.level.doors) if d.button_controlled]
+            return bool(controlled) and all(i in self.doors_open for i in controlled)
         return False
+
+    def _stage_satisfied(self, i: int) -> bool:
+        return all(self._leaf_satisfied(leaf) for leaf in self._stages[i])
+
+    def _advance_stages(self) -> None:
+        """Monotonically advance past every already-satisfied leading stage."""
+        while self.stage < len(self._stages) and self._stage_satisfied(self.stage):
+            self.stage += 1
 
     def is_success(self) -> bool:
         return self.won
@@ -99,18 +186,28 @@ class GridEngine(Engine):
             # stepping a terminal state is a no-op (defensive)
             return self._result(Event.WAIT, 0.0)
 
+        agent_old = self.agent
         self.t += 1
         event = self._resolve_move(action)
 
-        # enemies move with time; collision is death
+        # enemies move; stepping onto any enemy is death. A CHASE enemy that
+        # trades cells with the agent in one tick (a "swap") also kills — you
+        # can't phase through a pursuer. Patrol semantics are unchanged (a
+        # no-op swap check when there are no chasers), so existing envs and
+        # their witnesses replay identically.
         if not self.dead:
-            enemy_cells = self.enemy_positions(self.t)
-            if self.agent in enemy_cells:
+            chase_old = self.chase_pos                     # pre-move chaser cells
+            self._advance_chasers(self.agent)              # chasers home on the new agent cell
+            enemy_new = self.enemy_positions(self.t)
+            swapped = any(self.agent == co and agent_old == cn
+                          for co, cn in zip(chase_old, self.chase_pos))
+            if self.agent in enemy_new or swapped:
                 self.dead = True
                 event = Event.DIE_ENEMY
 
         if not self.dead:
-            self.won = self._goal_satisfied()
+            self._advance_stages()
+            self.won = self.stage >= len(self._stages)
             if self.won:
                 event = Event.WIN
 
@@ -238,7 +335,10 @@ class GridEngine(Engine):
     # snapshot / restore                                                  #
     # ------------------------------------------------------------------ #
     def snapshot(self) -> StateKey:
-        """Faithful, fully-restorable state (keeps the REAL timestep)."""
+        """Faithful, fully-restorable state (keeps the REAL timestep). The
+        monotonic ``stage`` index rides along so it flows into ``dedup_key`` for
+        free — the oracle then distinguishes 'same cell, different quest progress'
+        and BFS stays complete."""
         return (
             self.t,
             self.agent,
@@ -251,13 +351,16 @@ class GridEngine(Engine):
             self.item_placed,
             self.dead,
             self.won,
+            self.stage,
+            self.chase_pos,
         )
 
     def restore(self, snap: StateKey) -> None:
         (
             self.t, self.agent, self.keys_collected, self.doors_open,
             self.pickups_collected, self.boxes, self.holding_item,
-            self.item_pos, self.item_placed, self.dead, self.won,
+            self.item_pos, self.item_placed, self.dead, self.won, self.stage,
+            self.chase_pos,
         ) = snap
 
     def dedup_key(self) -> StateKey:
@@ -306,6 +409,9 @@ class GridEngine(Engine):
             },
             "objective": lv.objective.type.value,
             "objective_count": self._required_pickups if lv.objective.type == ObjectiveType.COLLECT_ALL else None,
+            "stage": self.stage,
+            "n_stages": len(self._stages),
+            "stage_goals": self._stage_goals_obs(),
             "t": self.t,
             "horizon": lv.horizon,
             "ascii": self.ascii(),
@@ -351,19 +457,54 @@ class GridEngine(Engine):
         return "\n".join("".join(row) for row in grid)
 
     # ------------------------------------------------------------------ #
-    def _subgoal_target(self) -> Optional[Pos]:
-        obj = self.level.objective.type
+    def _leaf_target(self, leaf) -> Optional[Pos]:
+        """A cell that, if reached/acted-on, makes progress toward ``leaf`` — used
+        for navigation hints (obs) and the logged dense signal only."""
+        obj = leaf.type
         if obj == ObjectiveType.REACH_GOAL:
             return self.level.goal
         if obj == ObjectiveType.PICK_AND_PLACE:
-            if self.holding_item:
-                return self.level.target
-            return self.item_pos
+            return self.level.target if self.holding_item else self.item_pos
         if obj == ObjectiveType.COLLECT_ALL:
             remaining = [p for i, p in enumerate(self.level.pickups) if i not in self.pickups_collected]
             if not remaining:
                 return None
             return min(remaining, key=lambda p: abs(p[0] - self.agent[0]) + abs(p[1] - self.agent[1]))
+        if obj == ObjectiveType.COLLECT_KEY:
+            for i, k in enumerate(self.level.keys):
+                if k.color == leaf.ref and i not in self.keys_collected:
+                    return k.pos
+            return None
+        if obj == ObjectiveType.PRESS_BUTTON:
+            if not self.level.buttons:
+                return None
+            return min(self.level.buttons, key=lambda p: abs(p[0] - self.agent[0]) + abs(p[1] - self.agent[1]))
+        return None
+
+    def _stage_goals_obs(self):
+        """Describe the CURRENT stage's leaves (kind/count/ref/done + a resolved
+        target cell) so a policy can navigate an ordered quest."""
+        if self.stage >= len(self._stages):
+            return []
+        out = []
+        for leaf in self._stages[self.stage]:
+            g = {"type": leaf.type.value, "count": leaf.count, "ref": leaf.ref,
+                 "done": self._leaf_satisfied(leaf)}
+            tgt = self._leaf_target(leaf)
+            if tgt is not None:
+                g["target"] = list(tgt)
+            out.append(g)
+        return out
+
+    def _subgoal_target(self) -> Optional[Pos]:
+        """Nearest cell advancing the current stage's first unmet leaf."""
+        if self.stage >= len(self._stages):
+            return None
+        for leaf in self._stages[self.stage]:
+            if not self._leaf_satisfied(leaf):
+                tgt = self._leaf_target(leaf)
+                if tgt is not None:
+                    return tgt
         return None
 
     def _dense_reward(self, sparse: float) -> float:

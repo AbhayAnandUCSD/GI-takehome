@@ -112,7 +112,10 @@ def spec_distance(specs: List[EnvSpec]) -> Dict[str, float]:
 def _featurize(spec: EnvSpec) -> List[float]:
     """EnvSpec -> numeric feature vector.
 
-    one-hot objective(3) + one-hot template(4) + normalized knobs(13).
+    one-hot objective(3) + one-hot template(4) + normalized knobs(14, incl.
+    enemy_chase) + quest structure(6: #stages + which of the 5 leaf kinds appear).
+    The quest features are what let two envs sharing the same headline objective
+    still separate in feature space (killing the min-pairwise=0.0 collisions).
     """
     g = spec.generator
 
@@ -135,7 +138,16 @@ def _featurize(spec: EnvSpec) -> List[float]:
         g.n_enemies / 4.0,
         g.n_teleporters / 3.0,
         1.0 if g.carry_item else 0.0,
+        1.0 if g.enemy_chase else 0.0,
         spec.horizon / 400.0,
     ]
 
-    return obj_oh + tmpl_oh + knobs
+    # quest structure: number of stages + which leaf kinds the quest uses anywhere
+    stages = spec.stages or ((spec.objective,),)
+    leaf_kinds = {leaf.type for stage in stages for leaf in stage}
+    leaf_order = [ObjectiveType.REACH_GOAL, ObjectiveType.COLLECT_ALL,
+                  ObjectiveType.PICK_AND_PLACE, ObjectiveType.COLLECT_KEY,
+                  ObjectiveType.PRESS_BUTTON]
+    quest_feats = [len(stages) / 3.0] + [1.0 if k in leaf_kinds else 0.0 for k in leaf_order]
+
+    return obj_oh + tmpl_oh + knobs + quest_feats

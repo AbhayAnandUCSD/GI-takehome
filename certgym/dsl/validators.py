@@ -65,28 +65,52 @@ def validate_level(level: Level) -> List[str]:
         check_cell(tp.b, "teleporter")
         if tp.a == tp.b:
             reasons.append(f"teleporter endpoints coincide at {tp.a}")
+    for e in level.enemies:
+        if e.is_chase:
+            if e.start is None:
+                reasons.append("chase enemy has no start cell")
+            else:
+                check_cell(e.start, "chase enemy start")
 
-    # --- objective-specific required entities ---------------------------- #
-    obj = level.objective.type
-    if obj == ObjectiveType.REACH_GOAL:
-        if level.goal is None:
-            reasons.append("reach_goal objective but no goal tile")
-        else:
-            check_cell(level.goal, "goal")
-    elif obj == ObjectiveType.COLLECT_ALL:
-        if len(level.pickups) == 0:
-            reasons.append("collect_all objective but zero pickups")
-        c = level.objective.count
-        if c is not None and (c < 1 or c > len(level.pickups)):
-            reasons.append(f"collect_all count {c} invalid for {len(level.pickups)} pickups")
-    elif obj == ObjectiveType.PICK_AND_PLACE:
-        if level.item is None or level.target is None:
-            reasons.append("pick_and_place objective but missing item and/or target")
-        else:
-            check_cell(level.item, "item")
-            check_cell(level.target, "target")
-            if level.item == level.target:
-                reasons.append("pick_and_place item and target on same tile (trivial)")
+    # --- objective-specific required entities (per staged leaf) ---------- #
+    # A staged quest is validated leaf-by-leaf across every stage. The degenerate
+    # single-objective case is resolved_stages() == ((objective,),), so this
+    # reduces to exactly the old checks.
+    def check_leaf(leaf):
+        o = leaf.type
+        if o == ObjectiveType.REACH_GOAL:
+            if level.goal is None:
+                reasons.append("reach_goal objective but no goal tile")
+            else:
+                check_cell(level.goal, "goal")
+        elif o == ObjectiveType.COLLECT_ALL:
+            if len(level.pickups) == 0:
+                reasons.append("collect_all objective but zero pickups")
+            c = leaf.count
+            if c is not None and (c < 1 or c > len(level.pickups)):
+                reasons.append(f"collect_all count {c} invalid for {len(level.pickups)} pickups")
+        elif o == ObjectiveType.PICK_AND_PLACE:
+            if level.item is None or level.target is None:
+                reasons.append("pick_and_place objective but missing item and/or target")
+            else:
+                check_cell(level.item, "item")
+                check_cell(level.target, "target")
+                if level.item == level.target:
+                    reasons.append("pick_and_place item and target on same tile (trivial)")
+        elif o == ObjectiveType.COLLECT_KEY:
+            if not any(k.color == leaf.ref for k in level.keys):
+                reasons.append(f"collect_key objective but no key of color {leaf.ref}")
+        elif o == ObjectiveType.PRESS_BUTTON:
+            if not level.buttons:
+                reasons.append("press_button objective but there is no button")
+            if not any(d.button_controlled for d in level.doors):
+                reasons.append("press_button objective but no button-controlled door")
+
+    for stage in level.resolved_stages():
+        if sum(1 for leaf in stage if leaf.type == ObjectiveType.REACH_GOAL) > 1:
+            reasons.append("a stage has >1 reach_goal leaf (can't stand on the goal twice at once)")
+        for leaf in stage:
+            check_leaf(leaf)
 
     # --- doors must be openable ------------------------------------------ #
     key_colors = {k.color for k in level.keys}

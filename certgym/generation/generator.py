@@ -25,14 +25,17 @@ SYSTEM = """You design 2D grid environments for training a navigation agent. You
 Your only job is to translate the user's command into a spec that is (a) faithful to the request, (b) clearly SOLVABLE, and (c) non-trivial (takes real traversal).
 
 Vocabulary you control:
-- objective.type: reach_goal (walk to the goal), collect_all (gather every pickup), pick_and_place (carry the item onto the target).
+- objective: an ORDERED QUEST — `stages`, a list of 1-3 stages. Each stage is `{all_of: [sub-goals]}`; ALL a stage's sub-goals must hold before the next stage unlocks, and the agent wins only after the FINAL stage. A single stage with one sub-goal is a classic objective.
+- sub-goal types: reach_goal (walk to the goal), collect_all (gather every pickup; set count or leave null), pick_and_place (carry the item onto the target), collect_key (hold a key of color `ref`), press_button (open the button-doors).
 - generator.template: open (sparse walls), maze (twisty corridors), rooms (rooms joined by doorways), corridors (lattice of halls).
 - knobs: width/height (6-24), wall_density (open only, 0-0.35), n_rooms (rooms only), n_hazards (deadly tiles), n_keys (locked-door+key pairs), n_buttons (button+door pairs), n_pickups, n_boxes (sokoban push blocks), n_enemies (deadly patrols), n_teleporters (pairs), carry_item.
 
 Design rules (critical for the env to pass certification):
-- Match the objective to the command. If it says collect/gather -> collect_all with n_pickups>=3. If it says carry/deliver/bring/place -> pick_and_place with carry_item=true. Otherwise reach_goal.
+- Match the quest to the command. A single task -> one stage, one sub-goal (collect/gather -> collect_all + n_pickups>=3; carry/deliver/place -> pick_and_place + carry_item=true; else reach_goal). When the command SEQUENCES tasks ("collect the keys THEN reach the exit", "press the switch, then escape") -> multiple stages in order.
+- Put at most one reach_goal per stage, and make the FINAL stage reach_goal so there is a clear finish.
+- Provide the entities each sub-goal needs: collect_key needs n_keys>=1, press_button needs n_buttons>=1, collect_all needs n_pickups>=3, pick_and_place needs carry_item=true.
 - Keep it solvable: modest wall_density (<=0.2), few hazards (<=6 for small grids), and remember the engine guarantees keys are reachable before their doors. Do not over-constrain small grids.
-- Make it non-trivial: grid at least ~10x8 for reach_goal so it takes real navigation; give a generous horizon (>= width*height).
+- Make it non-trivial: grid at least ~10x8 so it takes real navigation; give a generous horizon (>= width*height). A multi-stage quest naturally needs more steps.
 - Prefer 1-3 mechanics that fit the theme rather than piling on everything.
 - reward: sparse_goal_value=1.0, log_dense=true, hazard_penalty=-1.0, step_penalty=-0.01, progress_weight=0.1 unless the command implies otherwise.
 """

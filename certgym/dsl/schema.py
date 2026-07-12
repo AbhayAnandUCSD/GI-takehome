@@ -40,6 +40,8 @@ class ObjectiveType(str, Enum):
     REACH_GOAL = "reach_goal"        # agent stands on the goal tile
     COLLECT_ALL = "collect_all"      # every pickup has been collected
     PICK_AND_PLACE = "pick_and_place"  # the item has been carried onto the target
+    COLLECT_KEY = "collect_key"      # a key of color `ref` has been collected
+    PRESS_BUTTON = "press_button"    # the button-controlled door(s) are open
 
 
 class Template(str, Enum):
@@ -70,8 +72,11 @@ class Mechanic(str, Enum):
 # --------------------------------------------------------------------------- #
 @dataclass(frozen=True)
 class ObjectiveSpec:
+    """Doubles as a high-level objective AND as a single sub-goal *leaf* inside a
+    staged quest (see ``Level.stages``)."""
     type: ObjectiveType
     count: Optional[int] = None  # COLLECT_ALL: how many pickups (None => all present)
+    ref: Optional[int] = None    # COLLECT_KEY: key color; else unused
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,7 @@ class GeneratorSpec:
     n_enemies: int = 0          # patrolling enemies
     n_teleporters: int = 0      # teleporter PAIRS
     carry_item: bool = False    # place an ITEM + TARGET (pick-and-place)
+    enemy_chase: bool = False   # enemies HOME IN on the agent (reactive, not patrol)
 
 
 @dataclass(frozen=True)
@@ -115,6 +121,8 @@ class EnvSpec:
     horizon: int
     seed: int
     command: str = ""  # provenance: the text command this was generated from
+    # optional staged quest (see Level.stages); empty => single-objective env
+    stages: Tuple[Tuple[ObjectiveSpec, ...], ...] = ()
 
     # -- serialisation / identity ------------------------------------------- #
     def to_dict(self) -> dict:
@@ -122,12 +130,12 @@ class EnvSpec:
 
     @staticmethod
     def from_dict(d: dict) -> "EnvSpec":
+        def _leaf(x: dict) -> ObjectiveSpec:
+            return ObjectiveSpec(type=ObjectiveType(x["type"]),
+                                 count=x.get("count"), ref=x.get("ref"))
         return EnvSpec(
             substrate=Substrate(d["substrate"]),
-            objective=ObjectiveSpec(
-                type=ObjectiveType(d["objective"]["type"]),
-                count=d["objective"].get("count"),
-            ),
+            objective=_leaf(d["objective"]),
             generator=GeneratorSpec(
                 template=Template(d["generator"]["template"]),
                 **{k: v for k, v in d["generator"].items() if k != "template"},
@@ -136,6 +144,7 @@ class EnvSpec:
             horizon=d["horizon"],
             seed=d["seed"],
             command=d.get("command", ""),
+            stages=tuple(tuple(_leaf(l) for l in stage) for stage in d.get("stages", ())),
         )
 
     def spec_hash(self) -> str:
@@ -164,10 +173,19 @@ class Door:
 
 @dataclass(frozen=True)
 class Enemy:
-    """Patrols ``path`` (a cycle of cells) deterministically.
-    position(t) = path[(t + offset) % len(path)]."""
-    path: Tuple[Pos, ...]
+    """A deterministic adversary in one of two modes:
+
+    * ``patrol`` — cycles ``path``: position(t) = path[(t+offset) % len(path)].
+      A pure function of ``t``, so the oracle safely folds ``t -> t mod P``.
+    * ``chase`` — homes in on the agent from ``start`` (memoryless, deterministic).
+      Its live position is *genuine engine state* (carried in ``snapshot`` and
+      NEVER folded), because it depends on the agent's trajectory, not on ``t``.
+    """
+    path: Tuple[Pos, ...] = ()
     offset: int = 0
+    mode: str = "patrol"            # "patrol" | "chase"
+    start: Optional[Pos] = None     # chase: initial cell
+    aggro: int = 6                  # chase: line-of-sight range (Manhattan)
 
     def position_at(self, t: int) -> Pos:
         return self.path[(t + self.offset) % len(self.path)]
@@ -175,6 +193,10 @@ class Enemy:
     @property
     def period(self) -> int:
         return len(self.path)
+
+    @property
+    def is_chase(self) -> bool:
+        return self.mode == "chase"
 
 
 @dataclass(frozen=True)
@@ -203,11 +225,21 @@ class Level:
     enemies: Tuple[Enemy, ...] = ()
     teleporters: Tuple[Teleporter, ...] = ()
     objective: ObjectiveSpec = field(default_factory=lambda: ObjectiveSpec(ObjectiveType.REACH_GOAL))
+    # A staged quest: an ordered tuple of stages, each a conjunction (all_of) of
+    # sub-goal leaves. Empty => the single-stage/single-leaf degenerate case, i.e.
+    # exactly ``objective``. ``objective`` stays the HEADLINE leaf (last stage's
+    # representative) so single-objective readers keep working unchanged.
+    stages: Tuple[Tuple[ObjectiveSpec, ...], ...] = ()
     reward: RewardSpec = field(default_factory=RewardSpec)
     horizon: int = 200
     seed: int = 0
 
     # -- convenience -------------------------------------------------------- #
+    def resolved_stages(self) -> Tuple[Tuple[ObjectiveSpec, ...], ...]:
+        """The quest as stages. Degenerate (no ``stages``) => one stage holding
+        the single headline ``objective`` — reduces to today's semantics."""
+        return self.stages if self.stages else ((self.objective,),)
+
     def in_bounds(self, p: Pos) -> bool:
         return 0 <= p[0] < self.width and 0 <= p[1] < self.height
 
@@ -223,6 +255,15 @@ class Level:
         p = 1
         for e in self.enemies:
             p = _lcm(p, e.period)
+        return p
+
+    def patrol_period_lcm(self) -> int:
+        """LCM of PATROL periods only. Chase enemies are excluded — they carry no
+        period (their state is tracked live), and a zero would corrupt the LCM."""
+        p = 1
+        for e in self.enemies:
+            if not e.is_chase:
+                p = _lcm(p, e.period)
         return p
 
 

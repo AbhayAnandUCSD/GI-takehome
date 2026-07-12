@@ -31,6 +31,9 @@ HARD_COMMANDS = [
     "a large hazard field with a patrolling enemy and the goal far away",
     "carry the can across the big room past pushable boxes",
     "a big corridor level with two keys and two doors",
+    # depth features (staged quest + reactive chaser) add new state dimensions
+    "collect all the gems then reach the exit past the hazards",
+    "flee through the maze while a relentless hunter chases you",
 ]
 BUDGETS = [200, 800, 3000, 12000, 50000, 200000]
 

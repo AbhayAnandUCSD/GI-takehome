@@ -105,11 +105,19 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
         return res
     res.witness = ores.witness[:replay_len]
 
-    # 6. degeneracy (post): solution is non-trivial ------------------------ #
+    # 6. degeneracy (post): solution is non-trivial. The floor scales with the
+    #    number of quest stages so a multi-step quest can't ship on a witness
+    #    that only really did one stage's worth of work. (Single-stage envs are
+    #    unchanged: len(resolved_stages) == 1.)
     t0 = time.perf_counter()
-    trivial = is_trivial(replay_len, cfg.min_solution_len)
+    # substrate-agnostic: only the grid Level exposes staged quests; anything else
+    # (e.g. PlatformerLevel) is a single-stage env.
+    resolve = getattr(level, "resolved_stages", None)
+    n_stages = len(resolve()) if resolve else 1
+    min_len = cfg.min_solution_len * n_stages
+    trivial = is_trivial(replay_len, min_len)
     if not record("degeneracy_post", not trivial,
-                  {"reason": f"trivial: solved in {replay_len} < {cfg.min_solution_len} steps"}
+                  {"reason": f"trivial: solved in {replay_len} < {min_len} steps"}
                   if trivial else {"len": replay_len}, t0):
         return res
 

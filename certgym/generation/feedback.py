@@ -18,10 +18,13 @@ _ADVICE = {
                       "require real traversal (bigger grid, start far from the goal).",
     "oracle": "The environment was NOT solvable within the horizon. Make it clearly beatable: "
               "fewer hazards, lower wall density, ensure any key is reachable BEFORE its door, "
-              "don't wall off the goal, and raise the horizon if needed.",
+              "don't wall off the goal, and raise the horizon if needed. If you used a multi-stage "
+              "quest, make sure each stage's sub-goals are reachable in order (a later stage must "
+              "not depend on an entity that never exists) and consider fewer stages.",
     "witness_replay": "Internal inconsistency in the solution. Simplify the mechanics used.",
     "degeneracy_post": "The solution was trivial (too few steps). Increase the grid size or the "
-                       "distance between the start and the objective so it takes real effort.",
+                       "distance between the start and the objective so it takes real effort. A "
+                       "multi-stage quest must make EACH stage require real traversal.",
 }
 
 
