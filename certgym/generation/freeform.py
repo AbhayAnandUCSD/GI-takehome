@@ -41,7 +41,7 @@ from ..dsl.schema import (
     Substrate,
     Teleporter,
 )
-from ..engine.grid.generators import _bfs_path, _ensure_connected, _patrol_from
+from ..engine.grid.generators import _bfs_dist, _bfs_path, _ensure_connected, _patrol_from
 from ..engine.registry import engine_for
 from ..oracle.registry import oracle_for
 from .feedback import describe_failure
@@ -311,25 +311,121 @@ def _has_required_entities(level: Level, ot: ObjectiveType) -> bool:
     return True
 
 
+def _occupied_cells(level: Level) -> Set[Pos]:
+    occ: Set[Pos] = set(level.walls)
+    occ.add(level.agent_start)
+    for c in (level.goal, level.item, level.target):
+        if c is not None:
+            occ.add(c)
+    occ.update(level.hazards)
+    occ.update(level.pickups)
+    occ.update(level.boxes)
+    occ.update(level.buttons)
+    for k in level.keys:
+        occ.add(k.pos)
+    for d in level.doors:
+        occ.add(d.pos)
+    for e in level.enemies:
+        occ.update(e.path)
+    for t in level.teleporters:
+        occ.add(t.a)
+        occ.add(t.b)
+    return occ
+
+
+def _farthest_free(dist_map: Dict[Pos, int], occ: Set[Pos]) -> Optional[Pos]:
+    cands = [(d, c) for c, d in dist_map.items() if c not in occ]
+    if not cands:
+        return None
+    cands.sort(key=lambda x: (-x[0], x[1]))  # farthest, tie-broken deterministically
+    return cands[0][1]
+
+
+def _fix_doors_keys(level: Level, walls: Set[Pos], notes: List[str]) -> Level:
+    """Every locked door must be openable — the generator's invariant, applied as repair:
+    a key-door with no matching key gets a key placed on the agent's side; a button-door with no
+    button gets a button; if there's no room, the unopenable door is removed."""
+    W, H = level.width, level.height
+    keys = list(level.keys)
+    doors = list(level.doors)
+    buttons = list(level.buttons)
+    key_colors = {k.color for k in keys}
+    occ = _occupied_cells(level)
+    kept: List[Door] = []
+    door_cells = {d.pos for d in doors}
+    changed = False
+    for d in doors:
+        if d.button_controlled:
+            if buttons:
+                kept.append(d)
+                continue
+            dist = _bfs_dist(level.agent_start, W, H, walls | door_cells)
+            cell = _farthest_free(dist, occ)
+            if cell is not None:
+                buttons.append(cell)
+                occ.add(cell)
+                kept.append(d)
+                notes.append("door/key: added a button for an orphan button-door")
+            else:
+                notes.append("door/key: removed an unopenable button-door")
+            changed = True
+        elif d.color in key_colors:
+            kept.append(d)
+        else:
+            agent_side = _bfs_dist(level.agent_start, W, H, set(walls) | {d.pos})
+            cell = _farthest_free(agent_side, occ)
+            if cell is not None:
+                keys.append(Key(pos=cell, color=d.color))
+                key_colors.add(d.color)
+                occ.add(cell)
+                kept.append(d)
+                notes.append(f"door/key: added a key (color {d.color}) for an orphan door")
+            else:
+                notes.append(f"door/key: removed an orphan locked door (color {d.color})")
+            changed = True
+    if not changed:
+        return level
+    return replace(level, keys=tuple(keys), doors=tuple(kept), buttons=tuple(buttons))
+
+
+def _ensure_anchor(level: Level, walls: Set[Pos], notes: List[str]) -> Level:
+    """The (reconciled) objective must have its anchor entity. If a reach_goal level has no goal,
+    promote an orphan carry-target to the goal, else place a goal at the farthest reachable cell —
+    mirroring the generator, which always places the objective far from the start."""
+    if level.objective.type != ObjectiveType.REACH_GOAL or level.goal is not None:
+        return level
+    if level.target is not None:
+        notes.append("objective: no goal drawn; promoted the orphan target to the goal")
+        return replace(level, goal=level.target, target=None)
+    occ = _occupied_cells(level)
+    goal = _farthest_free(_bfs_dist(level.agent_start, level.width, level.height, walls), occ)
+    if goal is None:
+        return level
+    notes.append("objective: no goal drawn; placed one at the farthest reachable cell")
+    return replace(level, goal=goal)
+
+
 def structural_repair(level: Level) -> Tuple[Level, List[str]]:
     """Apply the procedural generator's structural guarantees to an already-drawn Level.
 
-    Deterministic, general fixes that target freeform's structural failure modes:
-    0. Objective↔entity reconciliation — if the declared objective lacks its required entities
-       (e.g. ``pick_and_place`` drawn with no item/target), reclassify it to match what was drawn.
-    1. Connectivity — carve the fewest walls so every floor cell is one reachable region
-       (unseals chambers, joins maze pockets). Reuses ``_ensure_connected``.
-    2. Hazard-free spine — clear only the hazards on a shortest walls-only route to each objective,
-       key, and *button* cell (mirrors the generator's "hazards off the spine" invariant, now
-       prerequisite-aware).
+    Deterministic, general fixes — each mirrors an invariant the procedural generator guarantees by
+    construction, applied here as a *repair* to freeform output:
+    0. Objective↔entity reconciliation — a declared objective that lacks its entities is reclassified
+       to match what was drawn.
+    1. Connectivity — carve the fewest walls so every floor cell is one reachable region.
+    2. Door/key completeness — every locked door gets a key (on the agent's side) or a button, else
+       it is removed.
+    3. Objective anchor — a reach_goal level with no goal gets one (promote an orphan target, else the
+       farthest reachable cell).
+    4. Hazard-free spine — clear the hazards on a shortest route to each objective/key/button cell.
 
-    The LLM still owns the layout and every non-structural choice; this only guarantees the boring
-    invariants procedural code would. Returns the (possibly unchanged) level + notes.
+    The LLM still owns the layout and every non-structural choice. Returns the (possibly unchanged)
+    level + notes describing what was fixed.
     """
     W, H = level.width, level.height
     notes: List[str] = []
 
-    # 0. reconcile the declared objective with the entities actually drawn (semantic)
+    # 0. reconcile the declared objective with the entities actually drawn
     ot = level.objective.type
     if not _has_required_entities(level, ot):
         new_ot = _infer_objective(level.goal, level.pickups, level.item, level.target)
@@ -343,9 +439,14 @@ def structural_repair(level: Level) -> Tuple[Level, List[str]]:
     carved = len(walls) - len(connected)
     if carved:
         notes.append(f"connectivity: carved {carved} wall(s) to unseal/connect the map")
-    walls = connected
+        walls = connected
+        level = replace(level, walls=tuple(sorted(walls)))
 
-    # 2. hazard-free spine (objective + key + button prerequisites)
+    # 2. door/key completeness, then 3. objective anchor
+    level = _fix_doors_keys(level, walls, notes)
+    level = _ensure_anchor(level, walls, notes)
+
+    # 4. hazard-free spine (objective + key + button prerequisites)
     hazards = set(level.hazards)
     spine: Set[Pos] = set()
     for src, dst in _spine_segments(level):
@@ -355,11 +456,9 @@ def structural_repair(level: Level) -> Tuple[Level, List[str]]:
     cleared = hazards & spine
     if cleared:
         notes.append(f"hazards: cleared {len(cleared)} blocking the solution spine")
-    hazards -= cleared
+        level = replace(level, hazards=tuple(sorted(hazards - cleared)))
 
-    if not notes:
-        return level, []
-    return replace(level, walls=tuple(sorted(walls)), hazards=tuple(sorted(hazards))), notes
+    return level, notes
 
 
 # --------------------------------------------------------------------------- #

@@ -169,6 +169,48 @@ def test_spine_segments_includes_buttons():
     assert any(dst == lvl.buttons[0] for _, dst in segs), "button must be a hazard-free spine target"
 
 
+# (3) orphan locked door (no key) -> structural_repair adds a key on the agent's side.
+ORPHAN_DOOR_DOC = """```
+##########
+#@...D..G#
+#........#
+#........#
+##########
+```
+{"objective": "reach_goal", "horizon": 120}"""
+
+
+def test_structural_repair_gives_orphan_door_a_key():
+    lvl = parse_freeform(ORPHAN_DOOR_DOC, seed=0)
+    assert len(lvl.doors) == 1 and len(lvl.keys) == 0   # a door with no key
+    assert not _certify(lvl).shipped                     # raw: static reject (unopenable door)
+    fixed, notes = structural_repair(lvl)
+    assert len(fixed.keys) == 1 and fixed.keys[0].color == fixed.doors[0].color
+    assert any("door/key" in n for n in notes)
+    assert _certify(fixed).shipped
+
+
+# (4) missing objective anchor: a carry-target drawn with no item and no goal.
+NO_ANCHOR_DOC = """```
+##########
+#@.......#
+#....t...#
+#........#
+##########
+```
+{"objective": "pick_and_place", "horizon": 120}"""
+
+
+def test_structural_repair_places_missing_goal():
+    lvl = parse_freeform(NO_ANCHOR_DOC, seed=0)
+    assert lvl.goal is None and lvl.item is None and lvl.target == (5, 2)
+    assert not _certify(lvl).shipped                     # raw: static reject (no item/target for pnp)
+    fixed, notes = structural_repair(lvl)
+    assert fixed.objective.type == ObjectiveType.REACH_GOAL
+    assert fixed.goal is not None                         # an anchor was placed/promoted
+    assert _certify(fixed).shipped
+
+
 def test_objective_inferred_when_json_missing():
     # pickups present, no JSON objective -> collect_all inferred
     doc = """```
