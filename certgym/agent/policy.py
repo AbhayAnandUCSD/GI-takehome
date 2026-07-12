@@ -296,3 +296,87 @@ class LLMPolicy:
         lines.append("Legal actions: " + ", ".join(legal))
         lines.append("Reply with exactly one legal action.")
         return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Vision policy — plays from the RENDERED FRAME (pixels), never the symbolic map.
+# This is the faithful analog of a vision-based control policy: observation =
+# pixels, output = a discrete action, and the CODE environment scores it. The gap
+# between "oracle proves solvable" and "vision agent actually solves" is the
+# code-truth <-> pixel training signal.
+# --------------------------------------------------------------------------- #
+_VISION_SYSTEM = (
+    "You control an agent in a 2D grid game, one move at a time, from the RENDERED IMAGE only.\n"
+    "In the image: the agent is the BLUE circle. Dark blocks are walls. RED tiles are deadly "
+    "hazards (lava). GREEN is the goal. Small coloured squares are keys; matching coloured bars "
+    "are closed doors. Small yellow dots are pickups. A carriable item and its drop target are "
+    "marked. Dark shapes that are not walls are enemies (deadly).\n"
+    "Moves shift the agent ONE cell: 'up' toward the top of the image, 'down' toward the bottom, "
+    "'left', 'right'; 'wait' stays put.\n"
+    "Look at where the blue agent is and choose exactly ONE move that makes progress toward the "
+    "objective while avoiding red hazards and enemies. Answer with one offered action."
+)
+
+
+class VisionPolicy:
+    """Plays off the rendered frame (pixels), not ``engine.state()``. Falls back to greedy on
+    any failure (or when no frame is supplied).
+
+    Stateful across a single episode: it tracks whether each move actually changed the agent's
+    position (proprioception a real policy has) and tells the model when a move was blocked by a
+    wall — otherwise a stateless single-frame policy bangs into thin walls forever.
+    """
+
+    def __init__(self, client):
+        self.client = client
+        self._greedy = GreedyPolicy()
+        self._prev_pos = None
+        self._log: List = []  # (action_str, moved: Optional[bool])
+
+    def act(self, state: dict, frame=None) -> Action:
+        legal = state.get("legal_actions") or [a.value for a in _DELTA_TO_ACTION.values()]
+        cur = self._as_cell(state.get("agent"))
+        # resolve whether the PREVIOUS move actually moved us
+        if self._log and self._log[-1][1] is None and cur is not None and self._prev_pos is not None:
+            self._log[-1] = (self._log[-1][0], cur != self._prev_pos)
+
+        if frame is None:
+            self._prev_pos = cur
+            return self._greedy.act(state)
+        try:
+            choice = self.client.choose_vision(
+                system=_VISION_SYSTEM, user=self._user_prompt(state, legal),
+                frame=frame, options=list(legal),
+            )
+            self._log.append((str(choice), None))
+            self._prev_pos = cur
+            return Action(str(choice))
+        except Exception:
+            self._prev_pos = cur
+            return self._greedy.act(state)
+
+    @staticmethod
+    def _as_cell(v):
+        try:
+            return (int(v[0]), int(v[1]))
+        except Exception:
+            return None
+
+    def _user_prompt(self, state: dict, legal: List[str]) -> str:
+        inv = state.get("inventory") or {}
+        objective = state.get("objective", "?")
+        count = state.get("objective_count")
+        lines = [f"Objective: {objective}" + (f" (collect {count})" if count is not None else "")]
+        lines.append("You currently hold: keys={} carrying_item={}".format(
+            sorted(inv.get("key_colors", []) or []), bool(inv.get("holding_item", False))))
+        recent = self._log[-4:]
+        if recent:
+            parts = []
+            for a, moved in recent:
+                tag = "" if moved is None else ("→moved" if moved else "→BLOCKED(wall)")
+                parts.append(f"{a}{tag}")
+            lines.append("Your recent moves: " + ", ".join(parts)
+                         + ". A BLOCKED move means a wall is that way — pick a different direction.")
+        lines.append("Legal actions: " + ", ".join(legal))
+        lines.append("Study the image and reply with exactly one legal action.")
+        return "\n".join(lines)

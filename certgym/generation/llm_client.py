@@ -19,6 +19,30 @@ class LLMError(RuntimeError):
     pass
 
 
+def _png_data_uri(frame, min_side: int = 480) -> str:
+    """Encode an (H, W, 3) uint8 frame as a base64 PNG data URI for a vision message.
+
+    Small frames are integer-upscaled (NEAREST, so cells stay crisp) to at least ``min_side`` on the
+    short side — a legibility fix, not a content change: a 9x8 grid renders ~224px, too small for a
+    model to resolve individual wall tiles.
+    """
+    import base64
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    img = Image.fromarray(np.asarray(frame, dtype=np.uint8), "RGB")
+    w, h = img.size
+    short = min(w, h)
+    if 0 < short < min_side:
+        s = (min_side + short - 1) // short
+        img = img.resize((w * s, h * s), Image.NEAREST)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
 class LLMClient:
     def __init__(self, cfg: RunConfig):
         self.cfg = cfg
@@ -64,6 +88,82 @@ class LLMClient:
             except Exception as e:  # noqa: BLE001
                 last = e
         raise LLMError(f"structured call failed after {max_retries + 1} tries: {last}")
+
+    def complete(self, *, system: str, user: str, max_retries: int = 2) -> str:
+        """Return the raw text completion, with NO schema constraint.
+
+        This is the one primitive the freeform generator needs and the structured
+        path deliberately lacks: instead of forcing a DSL-shaped JSON payload, we
+        let the model author a level layout directly (ASCII grid + a JSON header)
+        and parse it ourselves. Malformed output is expected and is itself data.
+        """
+        if not self.available:
+            raise LLMError("LLM unavailable (offline or no API key)")
+        client = self._lazy()
+        last = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = client.chat.completions.create(
+                    model=self.cfg.model,
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                    temperature=0.7,
+                )
+                content = resp.choices[0].message.content
+                if not content:
+                    raise LLMError("empty completion")
+                return content
+            except Exception as e:  # noqa: BLE001
+                last = e
+        raise LLMError(f"completion failed after {max_retries + 1} tries: {last}")
+
+    def choose_vision(self, *, system: str, user: str, frame, options: List[str],
+                      schema_name: str = "vision_choice", max_retries: int = 2) -> str:
+        """Pick one of ``options`` from a RENDERED FRAME (+ text) — the vision-policy path.
+
+        ``frame`` is an (H, W, 3) uint8 array; it is sent as an inline PNG alongside ``user``.
+        The action is still enum-constrained via strict json_schema, so the reply is always legal.
+        """
+        if not self.available:
+            raise LLMError("LLM unavailable (offline or no API key)")
+        client = self._lazy()
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "reason": {"type": "string", "description": "one short clause of reasoning"},
+                "action": {"type": "string", "enum": list(options)},
+            },
+            "required": ["reason", "action"],
+        }
+        last = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = client.chat.completions.create(
+                    model=self.cfg.model,
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": [
+                            {"type": "text", "text": user},
+                            {"type": "image_url", "image_url": {"url": _png_data_uri(frame)}},
+                        ]},
+                    ],
+                    response_format={
+                        "type": "json_schema",
+                        "json_schema": {"name": schema_name, "schema": schema, "strict": True},
+                    },
+                    temperature=0.3,
+                )
+                out = json.loads(resp.choices[0].message.content)
+                act = out.get("action")
+                if act not in options:
+                    raise LLMError(f"model returned illegal option {act!r}")
+                return act
+            except Exception as e:  # noqa: BLE001
+                last = e
+        raise LLMError(f"vision choice failed after {max_retries + 1} tries: {last}")
 
     def choose(self, *, system: str, user: str, options: List[str],
                schema_name: str = "choice") -> str:

@@ -43,9 +43,10 @@ def _slug(text: str) -> str:
     return "-".join(w for w in keep.split("-") if w)[:40] or "env"
 
 
-def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False):
+def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
+               use_vision_agent: bool = False):
     from .agent.loop import run_episode
-    from .agent.policy import GreedyPolicy, LLMPolicy
+    from .agent.policy import GreedyPolicy, LLMPolicy, VisionPolicy
     from .generation.llm_client import LLMClient
     from .recording.gif import side_by_side
     from .recording.recorder import record_actions
@@ -73,7 +74,9 @@ def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False):
     print("\nlayout:\n" + eng.ascii())
 
     client = LLMClient(cfg)
-    if use_llm_agent and client.available:
+    if use_vision_agent and client.available:
+        policy, who = VisionPolicy(client), f"{cfg.model} VISION policy (plays from pixels)"
+    elif use_llm_agent and client.available:
         policy, who = LLMPolicy(client), f"{cfg.model} policy"
     else:
         policy, who = GreedyPolicy(), "greedy planner"
@@ -98,8 +101,19 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=6, help="parallel generation workers (online)")
     p.add_argument("--sweep-budget", action="store_true", help="oracle budget vs solvable-rate sweep")
     p.add_argument("--platformer", action="store_true", help="run the physics-platformer showcase (witness oracle)")
+    p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
+    p.add_argument("--hybrid", action="store_true",
+                   help="with --freeform: apply structural_repair (connectivity/hazard fix) to the drawing")
+    p.add_argument("--bakeoff", nargs="?", const="commands.txt",
+                   help="DSL vs freeform vs freeform+structural-repair, one certify gate (needs API key)")
+    p.add_argument("--hybrid-analysis", action="store_true",
+                   help="zero-API: re-score saved freeform drawings with vs without structural_repair")
+    p.add_argument("--vision-eval", action="store_true",
+                   help="measure a vision policy (plays from pixels) vs the code oracle on certified envs")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
     p.add_argument("--llm-agent", action="store_true", help="let the LLM policy play (default: greedy planner)")
+    p.add_argument("--vision-agent", action="store_true",
+                   help="let a VISION policy play from rendered pixels (with --command / --freeform)")
     p.add_argument("--demo", action="store_true", help="fast offline demo batch")
     p.add_argument("--offline", action="store_true", help="force offline (mock generator, no API)")
     p.add_argument("--model", help="override LLM model id")
@@ -115,6 +129,28 @@ def main(argv=None):
     if args.platformer:
         from .pipeline.platformer_demo import platformer_showcase
         platformer_showcase(cfg)
+        return
+
+    if args.hybrid_analysis:
+        from .pipeline.freeform_bakeoff import run_hybrid_analysis
+        run_hybrid_analysis(cfg)
+        return
+
+    if args.vision_eval:
+        from .pipeline.vision_eval import run_vision_eval
+        run_vision_eval(cfg)
+        return
+
+    if args.freeform:
+        from .pipeline.freeform_bakeoff import run_single_freeform
+        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent,
+                            use_vision_agent=args.vision_agent, hybrid=args.hybrid)
+        return
+
+    if args.bakeoff is not None:
+        from .pipeline.freeform_bakeoff import run_bakeoff
+        cmds = _read_commands(args.bakeoff)
+        run_bakeoff(cmds, cfg, seeds=args.seeds, samples=args.samples)
         return
 
     if args.repl:
@@ -134,7 +170,8 @@ def main(argv=None):
         return
 
     if args.command:
-        run_single(args.command, cfg, use_llm_agent=args.llm_agent)
+        run_single(args.command, cfg, use_llm_agent=args.llm_agent,
+                   use_vision_agent=args.vision_agent)
         return
 
     from .pipeline.run_batch import run_batch

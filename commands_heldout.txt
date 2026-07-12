@@ -1,0 +1,63 @@
+# Held-out generalization set — 50 commands, NONE from commands.txt.
+# Purpose: test whether structural_repair generalizes (process-level) or overfits
+# the prompts we inspected. structural_repair is FROZEN for this run.
+
+# --- fantasy / dungeon ---
+escape the dungeon by finding the brass key and unlocking the gate
+a dark labyrinth where you must reach the treasure chamber
+cross the dragon's lava moat to steal the golden idol
+gather all the scattered runes hidden across the crypt
+carry the sacred relic to the altar at the far end
+sneak past the wandering skeleton guards to the exit portal
+a wizard's tower of winding halls leading to the spellbook
+push the ancient stone blocks aside to open the vault
+step on the pressure plate to lower the portcullis, then flee
+warp through the fae portal to escape the enchanted maze
+
+# --- sci-fi ---
+navigate the derelict space station to the escape pod
+collect every power cell floating in the cargo bay
+haul the fusion core to the reactor socket across the deck
+dodge the security drones patrolling the corridor
+hack the door panel to unseal the airlock and reach the bridge
+teleport across the containment breach to the control room
+shove the supply crates to clear a path to the shuttle
+a compact reactor room bristling with radiation leaks to cross
+two access cards, two blast doors, then the command deck
+gather the data chips before the vents flood with plasma
+
+# --- everyday ---
+find your car keys then get out of the parking garage
+grab every coin dropped across the arcade floor
+deliver the pizza to the apartment on the other side
+weave through the crowded market avoiding the guards
+a hedge maze in the garden leading to the fountain
+carry the trophy to the display case at the back
+push the shopping carts out of the aisle to reach the exit
+cross the flooded basement without stepping in the water
+press the elevator button then walk to the lobby
+a big warehouse with a few forklifts to avoid, goal in the corner
+
+# --- terse / abstract ---
+reach the far corner of an open field
+collect all gems
+maze to exit
+key, door, goal
+lava crossing
+two enemies patrol the hall, get past them
+carry item to target through a room of boxes
+teleporter shortcut to a sealed room
+button opens gate, reach goal
+sprawling maze with hidden coins in dead ends
+
+# --- combined / structural stress ---
+a fortress with three locked doors each needing its own key before the throne
+an obstacle course of lava pits and pushable crates to the finish
+collect all the orbs while dodging two roaming sentinels in a maze
+deliver the package across a hazard field guarded by a patroller
+a multi-room mansion connected by locked doors to the safe room
+corridors lined with traps leading to a button that opens the final gate
+gather every coin in a room full of teleporters
+a tiny cramped maze with a single deadly guard blocking the only path
+carry the crystal past the lava river to the pedestal
+an open arena studded with spike traps, sprint to the far exit

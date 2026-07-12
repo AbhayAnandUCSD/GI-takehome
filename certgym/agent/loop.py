@@ -13,7 +13,7 @@ from typing import List
 from ..config import RunConfig
 from ..dsl.schema import Level
 from ..engine.types import Action
-from .policy import GreedyPolicy, LLMPolicy
+from .policy import GreedyPolicy, LLMPolicy, VisionPolicy
 
 
 @dataclass
@@ -31,7 +31,8 @@ def run_episode(engine_cls, level: Level, policy, cfg: RunConfig) -> EpisodeResu
     actions: List[Action] = []
     cap = min(int(level.horizon), int(cfg.agent_horizon_cap))
     call_cap = int(cfg.agent_max_llm_calls)
-    is_llm = isinstance(policy, LLMPolicy)
+    is_vision = isinstance(policy, VisionPolicy)
+    is_llm = isinstance(policy, (LLMPolicy, VisionPolicy))
     greedy_fallback = GreedyPolicy()
 
     last = None
@@ -39,6 +40,9 @@ def run_episode(engine_cls, level: Level, policy, cfg: RunConfig) -> EpisodeResu
         if is_llm and step >= call_cap:
             # Cost guard: past the LLM-call budget, finish deterministically.
             action = greedy_fallback.act(state)
+        elif is_vision:
+            # Vision policy observes the rendered frame, not the symbolic state.
+            action = policy.act(state, engine.render())
         else:
             action = policy.act(state)
         last = engine.step(action)

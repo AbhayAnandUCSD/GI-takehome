@@ -45,6 +45,30 @@ Every run prints the ASCII layout + the 6-stage certify funnel and writes a **si
 
 ---
 
+## Also here: freeform generation, the hybrid, and a vision agent
+
+Three experiments extend the harness beyond the DSL (full writeups in `docs/`):
+
+```bash
+python -m certgym.cli --freeform "a maze with a key and a locked door"   # LLM DRAWS the level directly
+python -m certgym.cli --bakeoff commands.txt                              # DSL vs freeform vs +structural-repair
+python -m certgym.cli --command "a small maze" --vision-agent             # a policy that plays from PIXELS
+python -m certgym.cli --vision-eval                                       # measure the code-truth<->pixel gap
+```
+
+- **Freeform generation** (`docs/freeform_experiment.md`) — the LLM authors the concrete level as
+  ASCII, scored by the *same* certify gate. It ships 82–90%; every failure is *structural*.
+- **The hybrid** — `structural_repair` applies the generator's own invariants (connectivity,
+  hazard-free spine, door↔key, objective anchor) as a deterministic repair on the LLM's drawing.
+  Validated across **140 held-out prompts** and **converged to 100%** — the freeform↔DSL gap is a
+  bounded, enumerable set of ~6 invariants. The template for OMNI-EPIC-style free-*code* generation.
+- **Vision agent** (`docs/vision_experiment.md`) — `VisionPolicy` plays certified levels from
+  rendered frames (pixels in, action out — GI's modality), and `--vision-eval` reports the
+  **oracle(100%) → vision** gap: the code-truth↔pixel training signal, scored with code-certainty.
+  The renderer draws **semantic icons** (lava looks like lava) so a policy can use pretrained priors.
+
+---
+
 ## What ships (results on 100 LLM-generated envs)
 
 Command: `python -m certgym.cli --batch commands.txt --seeds 5` (19 prompts × 5 seeds, `gpt-4.1-mini`).

@@ -1,0 +1,71 @@
+# Fresh held-out set #2 — 50 commands, NONE from commands.txt or commands_heldout.txt.
+# Validates the GAP-CLOSING fixes (prerequisite-aware spine + objective reconciliation)
+# generalize. Deliberately heavy on button/switch prompts and ambiguous carry/push prompts.
+
+# --- heist / spy ---
+crack the safe by grabbing the code card then reach the vault door
+slip past the museum lasers to lift the diamond
+hit the alarm cutoff switch, then bolt for the fire escape
+collect every stack of cash strewn across the bank floor
+lug the gold bar to the getaway van across the lobby
+
+# --- pirate / nautical ---
+find the captain's key to unlock the brig and escape the ship
+cross the shark-infested shallows to the treasure island
+gather all the doubloons buried around the cove
+haul the cannon to its mount on the far deck
+slip past the deckhands patrolling the galleon
+
+# --- jungle / adventure ---
+hack through the temple maze to the idol chamber
+leap across the piranha river to the ruins
+collect every emerald hidden in the overgrowth
+carry the antidote to the wounded guide at camp
+dodge the tribal sentries guarding the shrine
+trip the vine mechanism to raise the stone door, then proceed
+
+# --- factory / industrial ---
+route through the assembly line to the loading dock
+pull the master lever to open the bay, then reach the truck
+gather all the loose bolts scattered on the shop floor
+shove the pallets aside to clear the forklift lane to the exit
+cross the molten steel channel to the control booth
+two keycards for two security doors, then the server vault
+
+# --- hospital / urban ---
+wheel the medicine cart to the patient room down the hall
+weave past the orderlies to the emergency exit
+collect every dropped pill bottle in the pharmacy
+press the door release, then walk to the ambulance bay
+a maze of hospital corridors leading to the rooftop helipad
+
+# --- subway / city ---
+navigate the flooded subway tunnel to the platform
+grab all the scattered tokens before the train arrives
+carry the parcel to the locker on the opposite platform
+dodge the transit cops sweeping the concourse
+hit the turnstile switch to open the gate, then board
+
+# --- farm / rural ---
+herd through the barn maze to the open pasture gate
+collect every egg hidden around the henhouse
+haul the hay bale to the trough across the yard
+cross the mud pit without sinking to the farmhouse
+push the feed barrels out of the path to the silo
+
+# --- winter / arctic ---
+trek across the crevasse field to the research base
+gather all the supply crates dropped on the ice
+carry the flare to the beacon on the far ridge
+slip past the polar patrol drones to the bunker
+flip the heater switch to melt the ice wall, then exit
+
+# --- terse / ambiguous (stress reconciliation + button prerequisites) ---
+switch, gate, goal
+bring the box to the mark
+clear the crates, reach the door
+button then exit
+push through to the end
+lava maze, hit the switch, escape
+two switches open two gates to the finish
+haul the crate onto the plate to unlock the way out
