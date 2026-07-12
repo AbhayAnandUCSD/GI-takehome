@@ -19,8 +19,13 @@ class LLMError(RuntimeError):
     pass
 
 
-def _png_data_uri(frame) -> str:
-    """Encode an (H, W, 3) uint8 frame as a base64 PNG data URI for a vision message."""
+def _png_data_uri(frame, min_side: int = 480) -> str:
+    """Encode an (H, W, 3) uint8 frame as a base64 PNG data URI for a vision message.
+
+    Small frames are integer-upscaled (NEAREST, so cells stay crisp) to at least ``min_side`` on the
+    short side — a legibility fix, not a content change: a 9x8 grid renders ~224px, too small for a
+    model to resolve individual wall tiles.
+    """
     import base64
     import io
 
@@ -28,6 +33,11 @@ def _png_data_uri(frame) -> str:
     from PIL import Image
 
     img = Image.fromarray(np.asarray(frame, dtype=np.uint8), "RGB")
+    w, h = img.size
+    short = min(w, h)
+    if 0 < short < min_side:
+        s = (min_side + short - 1) // short
+        img = img.resize((w * s, h * s), Image.NEAREST)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()

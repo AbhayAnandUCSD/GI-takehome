@@ -108,6 +108,8 @@ def main(argv=None):
                    help="DSL vs freeform vs freeform+structural-repair, one certify gate (needs API key)")
     p.add_argument("--hybrid-analysis", action="store_true",
                    help="zero-API: re-score saved freeform drawings with vs without structural_repair")
+    p.add_argument("--vision-eval", action="store_true",
+                   help="measure a vision policy (plays from pixels) vs the code oracle on certified envs")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
     p.add_argument("--llm-agent", action="store_true", help="let the LLM policy play (default: greedy planner)")
     p.add_argument("--vision-agent", action="store_true",
@@ -132,6 +134,11 @@ def main(argv=None):
     if args.hybrid_analysis:
         from .pipeline.freeform_bakeoff import run_hybrid_analysis
         run_hybrid_analysis(cfg)
+        return
+
+    if args.vision_eval:
+        from .pipeline.vision_eval import run_vision_eval
+        run_vision_eval(cfg)
         return
 
     if args.freeform:
