@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>certgym · certified worlds</title>
+<style>
+  :root {
+    --bg:      #14161c;
+    --bg2:     #101217;
+    --panel:   #1b1e27;
+    --panel2:  #212530;
+    --line:    #2c313d;
+    --line2:   #3a4150;
+    --ink:     #e9ebef;
+    --muted:   #8a91a1;
+    --faint:   #5b6273;
+    --amber:   #f0bf4a;   /* the key */
+    --green:   #4abb6a;   /* the goal */
+    --lava:    #e0603c;   /* the hazard */
+    --blue:    #6ea8ff;   /* the agent */
+    --violet:  #9c7ee8;   /* the portal */
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background:
+      radial-gradient(1200px 600px at 78% -8%, #1b2030 0%, transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+  a { color: var(--blue); }
+
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 22px 22px 64px; }
+
+  /* ---- header ------------------------------------------------------ */
+  header.top {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    padding-bottom: 18px; border-bottom: 1px solid var(--line);
+  }
+  .logo {
+    font-family: var(--mono); font-weight: 700; font-size: 20px; letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .logo .dot { color: var(--amber); }
+  .tagline { color: var(--muted); font-size: 13.5px; }
+  .tagline b { color: var(--ink); font-weight: 600; }
+  .top .spacer { flex: 1; }
+  .badge {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
+    color: var(--faint); border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 9px;
+  }
+
+  /* ---- prompt bar -------------------------------------------------- */
+  .composer { margin-top: 20px; }
+  .promptrow {
+    display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap;
+  }
+  .field {
+    flex: 1 1 340px; display: flex; align-items: center; gap: 10px;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 12px;
+    padding: 0 14px; min-height: 52px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .field:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(110,168,255,.14); }
+  .field .caret { color: var(--amber); font-family: var(--mono); font-weight: 700; }
+  #prompt {
+    flex: 1; background: transparent; border: 0; outline: none;
+    color: var(--ink); font-size: 15.5px; font-family: var(--sans);
+  }
+  #prompt::placeholder { color: var(--faint); }
+
+  .seed {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 12px;
+    padding: 0 8px 0 12px; font-family: var(--mono); font-size: 13px; color: var(--muted);
+  }
+  .seed input {
+    width: 46px; background: transparent; border: 0; outline: none;
+    color: var(--ink); font-family: var(--mono); font-size: 13px; text-align: center;
+  }
+  .seed input::-webkit-outer-spin-button, .seed input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .icobtn {
+    border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: 15px; padding: 6px; border-radius: 8px; line-height: 1;
+  }
+  .icobtn:hover { color: var(--ink); background: var(--panel2); }
+
+  .toggle {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 12px;
+    padding: 0 14px; font-family: var(--mono); font-size: 12.5px; color: var(--muted);
+    cursor: pointer; user-select: none;
+  }
+  .toggle .sw {
+    width: 30px; height: 17px; border-radius: 999px; background: var(--line2);
+    position: relative; transition: background .15s;
+  }
+  .toggle .sw::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
+    border-radius: 50%; background: var(--ink); transition: transform .15s;
+  }
+  .toggle.on .sw { background: var(--green); }
+  .toggle.on .sw::after { transform: translateX(13px); }
+
+  .btn {
+    font-family: var(--mono); font-weight: 600; font-size: 14px; letter-spacing: 0.01em;
+    color: #16181e; background: var(--amber); border: 0; border-radius: 12px;
+    padding: 0 22px; min-height: 52px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px;
+    transition: transform .08s, filter .15s;
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:active { transform: translateY(1px); }
+  .btn[disabled] { opacity: .55; cursor: default; filter: none; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line2); }
+  .btn.ghost:hover { border-color: var(--blue); }
+
+  .chips { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chips .lbl { font-family: var(--mono); font-size: 11px; color: var(--faint); letter-spacing: .05em; }
+  .chip {
+    font-size: 12.5px; color: var(--muted); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer;
+    transition: color .12s, border-color .12s;
+  }
+  .chip:hover { color: var(--ink); border-color: var(--line2); }
+
+  /* ---- main grid --------------------------------------------------- */
+  .stage { display: grid; grid-template-columns: 1fr 340px; gap: 18px; margin-top: 22px; }
+  @media (max-width: 880px) { .stage { grid-template-columns: 1fr; } }
+
+  .viewport {
+    position: relative; background:
+      linear-gradient(var(--panel), var(--panel));
+    border: 1px solid var(--line2); border-radius: 16px; overflow: hidden;
+    min-height: 420px; display: flex; flex-direction: column;
+  }
+  .vp-head {
+    display: flex; align-items: center; gap: 10px; padding: 12px 15px;
+    border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--muted);
+  }
+  .vp-head .dotrow { display: flex; gap: 6px; }
+  .vp-head .d { width: 9px; height: 9px; border-radius: 50%; background: var(--line2); }
+  .vp-head .d.r { background: #543; } .vp-head .d.y { background: #553; } .vp-head .d.g { background: #354; }
+  .vp-head .title { color: var(--ink); }
+  .vp-head .spacer { flex: 1; }
+  .vp-mode { color: var(--faint); }
+
+  .canvas-hold {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 26px;
+    background-image:
+      linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px);
+    background-size: 26px 26px;
+  }
+  canvas#world {
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.4);
+    max-width: 100%; height: auto; background: #222;
+  }
+  .empty {
+    color: var(--faint); text-align: center; font-family: var(--mono); font-size: 13px;
+    line-height: 1.9; padding: 40px;
+  }
+  .empty .big { font-size: 34px; display: block; margin-bottom: 10px; filter: grayscale(.3) opacity(.7); }
+
+  /* status banner over the canvas */
+  .banner {
+    position: absolute; left: 50%; top: 58px; transform: translateX(-50%);
+    font-family: var(--mono); font-size: 13px; font-weight: 600;
+    padding: 7px 16px; border-radius: 999px; letter-spacing: .02em;
+    border: 1px solid transparent; backdrop-filter: blur(4px); pointer-events: none;
+    opacity: 0; transition: opacity .2s;
+  }
+  .banner.show { opacity: 1; }
+  .banner.win  { background: rgba(74,187,106,.16);  color: var(--green); border-color: rgba(74,187,106,.4); }
+  .banner.dead { background: rgba(224,96,60,.16);   color: var(--lava);  border-color: rgba(224,96,60,.4); }
+  .banner.time { background: rgba(240,191,74,.14);  color: var(--amber); border-color: rgba(240,191,74,.4); }
+
+  /* transport */
+  .transport {
+    display: flex; align-items: center; gap: 12px; padding: 12px 15px;
+    border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--muted);
+  }
+  .transport button {
+    border: 1px solid var(--line2); background: var(--panel2); color: var(--ink);
+    border-radius: 8px; width: 34px; height: 30px; cursor: pointer; font-size: 13px;
+  }
+  .transport button:hover { border-color: var(--blue); }
+  .transport input[type=range] { flex: 1; min-width: 60px; accent-color: var(--amber); }
+  .transport .count { min-width: 56px; text-align: right; color: var(--faint); white-space: nowrap; }
+  .transport .btn.ghost, .playbar .btn.ghost { flex: none; white-space: nowrap; }
+  .transport.hidden, .playbar.hidden, .hint.hidden, .solvebar.hidden { display: none; }
+
+  .solvebar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 15px 13px;
+  }
+  .solvebar .hintline { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+  .solvebar .btn.ghost { min-height: 34px; padding: 0 16px; font-size: 12.5px; white-space: nowrap; }
+
+  .playbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 15px; border-top: 1px solid var(--line);
+  }
+  .playbar .left { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .dpad { display: grid; grid-template-columns: repeat(3, 30px); grid-template-rows: repeat(2, 30px); gap: 4px; }
+  .dpad button {
+    border: 1px solid var(--line2); background: var(--panel2); color: var(--ink);
+    border-radius: 7px; cursor: pointer; font-size: 13px;
+  }
+  .dpad button:hover { border-color: var(--blue); }
+  .dpad .u { grid-column: 2; grid-row: 1; }
+  .dpad .l { grid-column: 1; grid-row: 2; }
+  .dpad .d { grid-column: 2; grid-row: 2; }
+  .dpad .r { grid-column: 3; grid-row: 2; }
+
+  .hint { padding: 10px 15px 14px; font-family: var(--mono); font-size: 11.5px; color: var(--faint); text-align: center; }
+  .hint kbd {
+    font-family: var(--mono); background: var(--panel2); border: 1px solid var(--line2);
+    border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; color: var(--muted); font-size: 11px;
+  }
+
+  /* ---- side panel: the certification gate stack -------------------- */
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  .card h2 {
+    margin: 0; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--faint); padding: 14px 16px 10px;
+  }
+  .card h2 .r { float: right; text-transform: none; letter-spacing: 0; color: var(--muted); }
+
+  .gate {
+    display: flex; align-items: center; gap: 11px; padding: 9px 16px;
+    border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12.5px;
+    opacity: .28; transform: translateY(2px);
+    transition: opacity .28s, transform .28s;
+  }
+  .gate.lit { opacity: 1; transform: none; }
+  .gate .mark {
+    width: 18px; height: 18px; border-radius: 5px; flex: none;
+    display: grid; place-items: center; font-size: 11px; font-weight: 700;
+    background: var(--panel2); color: var(--faint); border: 1px solid var(--line2);
+  }
+  .gate.pass .mark { background: rgba(74,187,106,.16); color: var(--green); border-color: rgba(74,187,106,.45); }
+  .gate.fail .mark { background: rgba(224,96,60,.18);  color: var(--lava);  border-color: rgba(224,96,60,.5); }
+  .gate .name { flex: 1; color: var(--ink); }
+  .gate.pending .name, .gate .name.skip { color: var(--faint); }
+  .gate .ms { color: var(--faint); font-size: 11px; }
+  .gate .tag { color: var(--muted); font-size: 11px; }
+
+  .verdict {
+    margin: 0; padding: 13px 16px; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: 12.5px; display: flex; align-items: center; gap: 9px;
+  }
+  .verdict.ship { color: var(--green); }
+  .verdict.reject { color: var(--lava); flex-direction: column; align-items: flex-start; gap: 4px; }
+  .verdict .sub { color: var(--muted); font-size: 11.5px; }
+
+  .spec { padding: 6px 16px 15px; }
+  .spec .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+  .spec .row:last-child { border-bottom: 0; }
+  .spec .k { color: var(--muted); font-family: var(--mono); font-size: 11.5px; letter-spacing: .03em; }
+  .spec .v { color: var(--ink); font-family: var(--mono); font-size: 12px; text-align: right; }
+  .mech { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .mech span {
+    font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+    background: var(--panel2); border: 1px solid var(--line2); border-radius: 6px; padding: 2px 7px;
+  }
+  .proof { color: var(--amber); }
+
+  .placeholder-side { color: var(--faint); font-family: var(--mono); font-size: 12px; padding: 6px 16px 18px; line-height: 1.8; }
+  .placeholder-side b { color: var(--muted); font-weight: 600; }
+
+  /* loading shimmer on the generate button */
+  .spin { display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(0,0,0,.25); border-top-color: #16181e; border-radius: 50%; animation: sp .7s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+    background: var(--panel2); border: 1px solid var(--lava); color: var(--ink);
+    font-family: var(--mono); font-size: 12.5px; padding: 10px 16px; border-radius: 10px;
+    opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; max-width: 90vw;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+    .gate { opacity: 1; transform: none; }
+  }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <span class="logo">certgym<span class="dot">.</span></span>
+    <span class="tagline">Type a world in plain words. It gets <b>certified solvable</b> before you ever touch it.</span>
+    <span class="spacer"></span>
+    <span class="badge" id="modebadge">offline · mock</span>
+  </header>
+
+  <div class="composer">
+    <div class="promptrow">
+      <label class="field">
+        <span class="caret">&gt;</span>
+        <input id="prompt" autocomplete="off" spellcheck="false"
+               placeholder="a maze with a locked door and a key" />
+      </label>
+      <div class="seed" title="generation seed — same prompt + seed is byte-identical">
+        <span>seed</span>
+        <input id="seed" type="number" value="0" min="0" />
+        <button class="icobtn" id="dice" title="random seed">🎲</button>
+      </div>
+      <div class="toggle on" id="offtoggle" title="offline uses the deterministic mock generator (no API key)">
+        <span class="sw"></span><span>offline</span>
+      </div>
+      <button class="btn" id="gen">Generate<span id="genglyph">↩</span></button>
+    </div>
+    <div class="chips">
+      <span class="lbl">TRY</span>
+      <button class="chip">a twisty maze to the exit</button>
+      <button class="chip">find the key to unlock the door</button>
+      <button class="chip">collect all the coins</button>
+      <button class="chip">carry the can to the target across the lava</button>
+      <button class="chip">cross the room full of hazards to the goal</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <!-- HERO: the world viewport -->
+    <section class="viewport">
+      <div class="vp-head">
+        <span class="dotrow"><i class="d r"></i><i class="d y"></i><i class="d g"></i></span>
+        <span class="title" id="vp-title">world</span>
+        <span class="spacer"></span>
+        <span class="vp-mode" id="vp-mode">idle</span>
+      </div>
+      <div class="canvas-hold" id="hold">
+        <div class="empty" id="empty">
+          <span class="big">▦</span>
+          type a prompt above — or pick one —<br>and press Generate to build a certified world.
+        </div>
+        <canvas id="world" width="320" height="320" style="display:none"></canvas>
+        <div class="banner" id="banner"></div>
+      </div>
+
+      <!-- oracle-solution transport -->
+      <div class="transport hidden" id="transport">
+        <button id="tp-play" title="play / pause">⏸</button>
+        <button id="tp-restart" title="restart">⤾</button>
+        <input type="range" id="tp-scrub" min="0" max="0" value="0" />
+        <span class="count" id="tp-count">0 / 0</span>
+      </div>
+      <div class="solvebar hidden" id="solvebar">
+        <span class="hintline">watch the certified proof, or take the controls</span>
+        <button class="btn ghost" id="play-btn">▶ Play it yourself</button>
+      </div>
+
+      <!-- human play controls -->
+      <div class="playbar hidden" id="playbar">
+        <div class="left">
+          <span id="play-status">move to the goal</span>
+          <span class="count" id="play-count">0 steps</span>
+        </div>
+        <div class="dpad">
+          <button class="u" data-a="up">↑</button>
+          <button class="l" data-a="left">←</button>
+          <button class="d" data-a="down">↓</button>
+          <button class="r" data-a="right">→</button>
+        </div>
+        <button class="btn ghost" id="watch-btn" style="min-height:30px;padding:0 14px;font-size:12px">↺ Watch oracle</button>
+      </div>
+      <div class="hint hidden" id="hint">
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to move · <kbd>space</kbd> waits · walking onto a tile auto-collects / opens / dies
+      </div>
+    </section>
+
+    <!-- SIGNATURE: the certification gate stack -->
+    <aside class="side">
+      <div class="card" id="cert-card">
+        <h2>Certification <span class="r" id="cert-r"></span></h2>
+        <div id="gates">
+          <div class="placeholder-side" id="gates-empty">
+            Every world runs a <b>fail-fast gate stack</b>, cheapest check first:<br>
+            static → instantiate → degeneracy → <b>oracle</b> → witness replay → degeneracy.<br>
+            It ships only if an oracle <b>proves</b> it solvable and the proof replays to a win.
+          </div>
+        </div>
+        <div id="verdict"></div>
+      </div>
+
+      <div class="card" id="spec-card" style="display:none">
+        <h2>Blueprint</h2>
+        <div class="spec" id="spec"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const CELL = 32;
+
+const state = {
+  mode: "idle",         // idle | generating | solved | playing
+  session: null,
+  frames: [],           // Image[] of the oracle solution
+  idx: 0,
+  timer: null,
+  playing: false,
+  scale: 1,
+  gridW: 10, gridH: 10,
+  busy: false,
+};
+
+// ---- gate metadata: friendly names + one-line "what it proves" ---------
+const GATE_INFO = {
+  static:         { label: "static invariants",  tag: "shape is well-formed" },
+  instantiate:    { label: "instantiate",        tag: "builds & resets clean" },
+  degeneracy_pre: { label: "not born solved",    tag: "start ≠ goal" },
+  oracle:         { label: "oracle proof",       tag: "search finds a win" },
+  witness_replay: { label: "witness replay",     tag: "proof re-runs to a win" },
+  degeneracy_post:{ label: "not trivial",        tag: "needs real steps" },
+};
+
+// ---- canvas ------------------------------------------------------------
+const cv = $("#world"), ctx = cv.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+function sizeCanvas(w, h) {
+  state.gridW = w; state.gridH = h;
+  const nativeW = w * CELL, nativeH = h * CELL;
+  const holdW = $("#hold").clientWidth - 52;
+  const maxW = Math.min(560, holdW), maxH = 460;
+  let s = Math.max(1, Math.floor(Math.min(maxW / nativeW, maxH / nativeH)));
+  state.scale = s;
+  cv.width = nativeW; cv.height = nativeH;
+  cv.style.width = (nativeW * s) + "px";
+  cv.style.height = (nativeH * s) + "px";
+  ctx.imageSmoothingEnabled = false;
+}
+function drawImg(img) {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+}
+function showCanvas() { $("#empty").style.display = "none"; cv.style.display = "block"; }
+
+function loadImg(src) {
+  return new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = src; });
+}
+
+// ---- banner ------------------------------------------------------------
+let bannerTimer = null;
+function banner(text, kind) {
+  const b = $("#banner");
+  b.textContent = text; b.className = "banner show " + kind;
+  clearTimeout(bannerTimer);
+  if (kind !== "win") bannerTimer = setTimeout(() => b.classList.remove("show"), 1600);
+}
+function hideBanner() { $("#banner").classList.remove("show"); }
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 3200);
+}
+
+// ---- generate ----------------------------------------------------------
+async function generate() {
+  if (state.busy) return;
+  const prompt = $("#prompt").value.trim();
+  if (!prompt) { $("#prompt").focus(); toast("type a world first"); return; }
+  state.busy = true; setMode("generating");
+  const btn = $("#gen"); btn.disabled = true;
+  $("#genglyph").outerHTML = '<span class="spin" id="genglyph"></span>';
+  stopPlayback();
+
+  const body = {
+    prompt,
+    seed: parseInt($("#seed").value || "0", 10) || 0,
+    offline: $("#offtoggle").classList.contains("on"),
+  };
+  let data;
+  try {
+    const r = await fetch("/api/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    data = await r.json();
+  } catch (e) {
+    toast("server unreachable — is `python -m certgym.web` running?");
+    resetGenBtn(); state.busy = false; setMode("idle"); return;
+  }
+  resetGenBtn(); state.busy = false;
+
+  if (!data.ok) { toast(data.error || "generation failed"); setMode("idle"); return; }
+
+  renderFunnel(data);
+  renderSpec(data);
+
+  if (!data.shipped) {
+    setMode("idle");
+    $("#vp-title").textContent = "rejected";
+    $("#vp-mode").textContent = "no world shipped";
+    return;
+  }
+
+  // load the certified solution frames
+  state.session = data.session;
+  $("#vp-title").textContent = shortObjective(data.objective);
+  sizeCanvas(data.width, data.height);
+  showCanvas();
+  state.frames = await Promise.all(data.solveFrames.map(loadImg));
+  setMode("solved");
+  startPlayback();
+}
+function resetGenBtn() {
+  $("#gen").disabled = false;
+  const g = $("#genglyph"); if (g) g.outerHTML = '<span id="genglyph">↩</span>';
+}
+
+function shortObjective(o) {
+  return ({ reach_goal: "reach the goal", collect_all: "collect everything",
+            pick_and_place: "carry & place" })[o] || o || "world";
+}
+
+// ---- the gate stack (the signature) ------------------------------------
+function renderFunnel(data) {
+  $("#gates-empty")?.remove();
+  const host = $("#gates");
+  host.innerHTML = "";
+  const rejectAt = data.shipped ? null : data.rejectStage;
+  let reached = true;
+  const rows = data.funnel.map((s) => {
+    const info = GATE_INFO[s.stage] || { label: s.stage, tag: "" };
+    const el = document.createElement("div");
+    el.className = "gate " + (s.passed ? "pass" : "fail");
+    const mark = s.passed ? "✓" : "✕";
+    const tag = s.stage === "oracle" && s.passed
+      ? `<span class="tag proof">proof · ${data.solutionLen} steps</span>`
+      : (s.reason && !s.passed ? `<span class="tag">${escapeHtml(trim(s.reason))}</span>` : "");
+    const ms = s.costMs != null ? `<span class="ms">${s.costMs}ms</span>` : "";
+    el.innerHTML = `<span class="mark">${mark}</span>
+      <span class="name">${info.label}</span> ${tag} ${ms}`;
+    return el;
+  });
+  rows.forEach((el) => host.appendChild(el));
+
+  // light them up cheapest-first, staggered
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  rows.forEach((el, i) => {
+    if (reduce) { el.classList.add("lit"); }
+    else setTimeout(() => el.classList.add("lit"), 90 + i * 130);
+  });
+
+  // verdict
+  const v = $("#verdict");
+  const delay = reduce ? 0 : 90 + rows.length * 130 + 120;
+  v.innerHTML = ""; v.className = "";
+  setTimeout(() => {
+    if (data.shipped) {
+      v.className = "verdict ship";
+      const rep = data.attempts > 0
+        ? ` · repaired ${data.attempts}×` : " · first try";
+      v.innerHTML = `<span class="mark" style="width:auto;height:auto;border:0;background:0">◆</span> CERTIFIED${rep}`;
+    } else {
+      v.className = "verdict reject";
+      v.innerHTML = `<div><span>◇</span> REJECTED at ${escapeHtml(data.rejectStage||"?")}</div>
+        <div class="sub">A rejected world is the system working — nothing broken ever ships.</div>`;
+    }
+  }, delay);
+  $("#cert-r").textContent = data.shipped ? "shipped" : "held back";
+}
+
+function renderSpec(data) {
+  const card = $("#spec-card"), host = $("#spec");
+  card.style.display = "block";
+  const rows = [
+    ["objective", (data.objective||"").replace(/_/g," ")],
+    ["template",  data.template || "—"],
+    ["grid",      data.width && data.height ? `${data.width} × ${data.height}` : "—"],
+    ["horizon",   data.horizon != null ? `${data.horizon} steps` : "—"],
+    ["seed",      data.seed],
+  ];
+  let html = rows.map(([k, val]) =>
+    `<div class="row"><span class="k">${k}</span><span class="v">${escapeHtml(String(val))}</span></div>`
+  ).join("");
+  if (data.mechanics && data.mechanics.length) {
+    html += `<div class="row"><span class="k">mechanics</span>
+      <span class="mech">${data.mechanics.map((m)=>`<span>${escapeHtml(m)}</span>`).join("")}</span></div>`;
+  }
+  if (data.shipped) {
+    html += `<div class="row"><span class="k">oracle proof</span>
+      <span class="v proof">${data.solutionLen} steps</span></div>`;
+  }
+  host.innerHTML = html;
+}
+
+// ---- oracle-solution playback ------------------------------------------
+function setMode(m) {
+  state.mode = m;
+  const modes = { idle: "idle", generating: "generating…", solved: "oracle solving", playing: "you are playing" };
+  $("#vp-mode").textContent = modes[m] || m;
+  $("#transport").classList.toggle("hidden", m !== "solved");
+  $("#solvebar").classList.toggle("hidden", m !== "solved");
+  $("#playbar").classList.toggle("hidden", m !== "playing");
+  $("#hint").classList.toggle("hidden", m !== "playing");
+}
+function startPlayback() {
+  const scrub = $("#tp-scrub");
+  scrub.max = Math.max(0, state.frames.length - 1);
+  state.idx = 0; state.playing = true; $("#tp-play").textContent = "⏸";
+  hideBanner();
+  tick();
+}
+function tick() {
+  clearTimeout(state.timer);
+  if (!state.playing || state.mode !== "solved") return;
+  showFrame(state.idx);
+  if (state.idx >= state.frames.length - 1) {
+    // reached the end -> it's a certified win
+    banner("✓ oracle solved it — " + (state.frames.length - 1) + " steps", "win");
+    state.playing = false; $("#tp-play").textContent = "▶";
+    return;
+  }
+  state.idx++;
+  state.timer = setTimeout(tick, 260);
+}
+function showFrame(i) {
+  i = Math.max(0, Math.min(state.frames.length - 1, i));
+  state.idx = i;
+  if (state.frames[i]) drawImg(state.frames[i]);
+  $("#tp-scrub").value = i;
+  $("#tp-count").textContent = i + " / " + (state.frames.length - 1);
+}
+function stopPlayback() { clearTimeout(state.timer); state.playing = false; }
+
+$("#tp-play").onclick = () => {
+  if (state.idx >= state.frames.length - 1) { state.idx = 0; }
+  state.playing = !state.playing;
+  $("#tp-play").textContent = state.playing ? "⏸" : "▶";
+  if (state.playing) tick();
+};
+$("#tp-restart").onclick = () => { state.idx = 0; state.playing = true; $("#tp-play").textContent = "⏸"; hideBanner(); tick(); };
+$("#tp-scrub").oninput = (e) => { state.playing = false; $("#tp-play").textContent = "▶"; showFrame(parseInt(e.target.value, 10)); };
+
+// ---- human play --------------------------------------------------------
+$("#play-btn").onclick = enterPlay;
+$("#watch-btn").onclick = () => { setMode("solved"); startPlayback(); };
+
+async function enterPlay() {
+  if (!state.session) return;
+  stopPlayback();
+  const r = await api("/api/play/reset", { session: state.session });
+  if (!r || !r.ok) { toast((r && r.error) || "could not start play"); return; }
+  const img = await loadImg(r.frame); drawImg(img);
+  setMode("playing");
+  $("#play-count").textContent = "0 steps";
+  $("#play-status").textContent = "your move";
+  hideBanner();
+  $("#hold").focus();
+}
+
+let stepping = false;
+async function doStep(action) {
+  if (state.mode !== "playing" || stepping) return;
+  stepping = true;
+  const r = await api("/api/play/step", { session: state.session, action });
+  stepping = false;
+  if (!r || !r.ok) { toast((r && r.error) || "step failed"); return; }
+  const img = await loadImg(r.frame); drawImg(img);
+  $("#play-count").textContent = r.steps + " step" + (r.steps === 1 ? "" : "s");
+  if (r.success) { banner("✓ you win — " + r.steps + " steps", "win"); $("#play-status").textContent = "solved!"; }
+  else if (r.done && r.terminal) { banner("✗ you died — " + r.event.replace("die_",""), "dead"); $("#play-status").textContent = "press Reset to retry"; }
+  else if (r.done) { banner("⧗ out of moves", "time"); $("#play-status").textContent = "horizon reached"; }
+  else { $("#play-status").textContent = "your move"; }
+  if (r.done) setTimeout(() => { if (state.mode === "playing") restartPlay(); }, r.success ? 2400 : 1400);
+}
+async function restartPlay() {
+  const r = await api("/api/play/reset", { session: state.session });
+  if (r && r.ok) { const img = await loadImg(r.frame); drawImg(img); $("#play-count").textContent = "0 steps"; $("#play-status").textContent = "your move"; hideBanner(); }
+}
+
+const KEYMAP = {
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+  w: "up", s: "down", a: "left", d: "right", " ": "wait",
+};
+window.addEventListener("keydown", (e) => {
+  if (state.mode !== "playing") return;
+  const act = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()];
+  if (act) { e.preventDefault(); doStep(act); }
+});
+document.querySelectorAll(".dpad button").forEach((b) => b.onclick = () => doStep(b.dataset.a));
+
+// ---- wiring ------------------------------------------------------------
+async function api(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { ok: false, error: "server unreachable" }; }
+}
+function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function trim(s, n = 40) { s = String(s); return s.length > n ? s.slice(0, n) + "…" : s; }
+
+$("#gen").onclick = generate;
+$("#prompt").addEventListener("keydown", (e) => { if (e.key === "Enter") generate(); });
+$("#dice").onclick = () => { $("#seed").value = Math.floor(Math.random() * 9999); };
+$("#offtoggle").onclick = () => {
+  const on = $("#offtoggle").classList.toggle("on");
+  $("#modebadge").textContent = on ? "offline · mock" : "LLM · online";
+};
+document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("#prompt").value = c.textContent; generate(); });
+window.addEventListener("resize", () => { if (state.frames.length && state.gridW) { sizeCanvas(state.gridW, state.gridH); showFrame(state.idx); } });
+
+$("#hold").tabIndex = 0;
+
+// deep-link: /?q=<prompt>&seed=<n>&offline=<0|1> pre-fills and auto-builds.
+(function initFromQuery() {
+  const p = new URLSearchParams(location.search);
+  if (p.has("seed")) $("#seed").value = parseInt(p.get("seed"), 10) || 0;
+  if (p.has("offline")) {
+    const on = p.get("offline") !== "0";
+    $("#offtoggle").classList.toggle("on", on);
+    $("#modebadge").textContent = on ? "offline · mock" : "LLM · online";
+  }
+  const q = p.get("q");
+  if (q) { $("#prompt").value = q; generate(); }
+})();
+</script>
+</body>
+</html>
