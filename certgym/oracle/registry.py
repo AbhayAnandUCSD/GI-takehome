@@ -13,4 +13,7 @@ def oracle_for(substrate: Substrate) -> Oracle:
     if substrate == Substrate.PLATFORMER:
         from .platformer_search import PlatformerSearchOracle
         return PlatformerSearchOracle()
+    if substrate == Substrate.DUNGEON:
+        from .dungeon_search import DungeonBFSOracle
+        return DungeonBFSOracle()
     raise ValueError(f"no oracle for substrate {substrate}")

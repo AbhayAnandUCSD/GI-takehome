@@ -153,6 +153,17 @@
   .vp-head .title { color: var(--ink); }
   .vp-head .spacer { flex: 1; }
   .vp-mode { color: var(--faint); }
+  .room-badge {
+    font-family: var(--mono); font-size: 11px; color: var(--green);
+    border: 1px solid rgba(74,187,106,.4); background: rgba(74,187,106,.12);
+    border-radius: 999px; padding: 2px 9px; letter-spacing: .03em;
+  }
+  .room-badge[hidden] { display: none; }
+  .seed select {
+    background: transparent; border: 0; outline: none; color: var(--ink);
+    font-family: var(--mono); font-size: 13px; cursor: pointer;
+  }
+  .seed select option { background: var(--panel); color: var(--ink); }
 
   .canvas-hold {
     flex: 1; display: flex; align-items: center; justify-content: center;
@@ -321,6 +332,14 @@
         <input id="seed" type="number" value="0" min="0" />
         <button class="icobtn" id="dice" title="random seed">🎲</button>
       </div>
+      <label class="seed" title="world type — auto routes 'dungeon'/'rooms' prompts to a room chain">
+        <span>type</span>
+        <select id="substrate">
+          <option value="auto">auto</option>
+          <option value="grid">grid</option>
+          <option value="dungeon">dungeon</option>
+        </select>
+      </label>
       <div class="toggle on" id="offtoggle" title="offline uses the deterministic mock generator (no API key)">
         <span class="sw"></span><span>offline</span>
       </div>
@@ -331,7 +350,7 @@
       <button class="chip">a twisty maze to the exit</button>
       <button class="chip">find the key to unlock the door</button>
       <button class="chip">collect all the coins</button>
-      <button class="chip">carry the can to the target across the lava</button>
+      <button class="chip">a 4 room dungeon, a key to advance each room</button>
       <button class="chip">cross the room full of hazards to the goal</button>
     </div>
   </div>
@@ -342,6 +361,7 @@
       <div class="vp-head">
         <span class="dotrow"><i class="d r"></i><i class="d y"></i><i class="d g"></i></span>
         <span class="title" id="vp-title">world</span>
+        <span class="room-badge" id="room-badge" hidden></span>
         <span class="spacer"></span>
         <span class="vp-mode" id="vp-mode">idle</span>
       </div>
@@ -424,7 +444,17 @@ const state = {
   scale: 1,
   gridW: 10, gridH: 10,
   busy: false,
+  frameRooms: null,     // dungeon: active-room index per solve frame
+  nRooms: 0,
 };
+
+// ---- dungeon room indicator --------------------------------------------
+function setRoomBadge(idx) {
+  const b = $("#room-badge");
+  if (idx == null || !state.nRooms) { b.hidden = true; return; }
+  b.hidden = false;
+  b.textContent = "room " + (idx + 1) + " / " + state.nRooms;
+}
 
 // ---- gate metadata: friendly names + one-line "what it proves" ---------
 const GATE_INFO = {
@@ -491,6 +521,7 @@ async function generate() {
     prompt,
     seed: parseInt($("#seed").value || "0", 10) || 0,
     offline: $("#offtoggle").classList.contains("on"),
+    substrate: $("#substrate").value,
   };
   let data;
   try {
@@ -519,7 +550,10 @@ async function generate() {
 
   // load the certified solution frames
   state.session = data.session;
-  $("#vp-title").textContent = shortObjective(data.objective);
+  state.nRooms = data.nRooms || 0;
+  state.frameRooms = data.frameRooms || null;
+  $("#vp-title").textContent = data.substrate === "dungeon"
+    ? "dungeon · " + (data.nRooms || "?") + " rooms" : shortObjective(data.objective);
   sizeCanvas(data.width, data.height);
   showCanvas();
   state.frames = await Promise.all(data.solveFrames.map(loadImg));
@@ -617,6 +651,7 @@ function setMode(m) {
   $("#solvebar").classList.toggle("hidden", m !== "solved");
   $("#playbar").classList.toggle("hidden", m !== "playing");
   $("#hint").classList.toggle("hidden", m !== "playing");
+  if (m === "idle" || m === "generating") setRoomBadge(null);
 }
 function startPlayback() {
   const scrub = $("#tp-scrub");
@@ -644,6 +679,7 @@ function showFrame(i) {
   if (state.frames[i]) drawImg(state.frames[i]);
   $("#tp-scrub").value = i;
   $("#tp-count").textContent = i + " / " + (state.frames.length - 1);
+  if (state.frameRooms) setRoomBadge(state.frameRooms[i]);
 }
 function stopPlayback() { clearTimeout(state.timer); state.playing = false; }
 
@@ -681,6 +717,7 @@ async function doStep(action) {
   stepping = false;
   if (!r || !r.ok) { toast((r && r.error) || "step failed"); return; }
   const img = await loadImg(r.frame); drawImg(img);
+  if (r.roomIndex != null) setRoomBadge(r.roomIndex);
   $("#play-count").textContent = r.steps + " step" + (r.steps === 1 ? "" : "s");
   if (r.success) { banner("✓ you win — " + r.steps + " steps", "win"); $("#play-status").textContent = "solved!"; }
   else if (r.done && r.terminal) { banner("✗ you died — " + r.event.replace("die_",""), "dead"); $("#play-status").textContent = "press Reset to retry"; }

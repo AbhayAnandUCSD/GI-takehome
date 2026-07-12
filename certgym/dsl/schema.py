@@ -34,6 +34,7 @@ Pos = Tuple[int, int]  # (x, y): x = column 0..width-1, y = row 0..height-1
 class Substrate(str, Enum):
     GRID = "grid"
     PLATFORMER = "platformer"
+    DUNGEON = "dungeon"      # a linear chain of grid rooms (screen-per-room)
 
 
 class ObjectiveType(str, Enum):
@@ -110,6 +111,7 @@ class GeneratorSpec:
     n_teleporters: int = 0      # teleporter PAIRS
     carry_item: bool = False    # place an ITEM + TARGET (pick-and-place)
     enemy_chase: bool = False   # enemies HOME IN on the agent (reactive, not patrol)
+    backtrack: float = 0.0      # DUNGEON: prob a room's key lives one room back (0 => forward-linear)
 
 
 @dataclass(frozen=True)
@@ -267,8 +269,54 @@ class Level:
         return p
 
 
-def derive_mechanics(level: Level) -> List[Mechanic]:
-    """Ground-truth mechanic set present in a Level (used by coverage metrics)."""
+# --------------------------------------------------------------------------- #
+# Dungeon — a chain of grid rooms (the DUNGEON substrate's concrete level)      #
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class RoomLink:
+    """A one-way doorway: stepping onto ``from_tile`` in room ``from_room`` warps
+    the agent to ``to_tile`` in room ``to_room``. Bidirectional passages are just
+    two links. Analogous to a cross-room teleporter."""
+    from_room: int
+    from_tile: Pos
+    to_room: int
+    to_tile: Pos
+
+
+@dataclass(frozen=True)
+class Dungeon:
+    """A screen-per-room world: a tuple of grid ``Level`` rooms joined by
+    ``RoomLink`` doorways. The agent occupies one room at a time; only the goal
+    room carries the real ``goal``. Shared inventory (keys) is tracked live by the
+    engine, not stored here. Flows through the substrate-agnostic pipeline exactly
+    like a grid ``Level`` or a ``PlatformerLevel`` (duck-typed)."""
+    rooms: Tuple[Level, ...]
+    links: Tuple[RoomLink, ...]
+    start_room: int = 0
+    goal_room: int = 0
+    width: int = 0            # uniform room dims (all rooms share these in v1)
+    height: int = 0
+    horizon: int = 400
+    seed: int = 0
+
+    def resolved_stages(self) -> Tuple[Tuple[ObjectiveSpec, ...], ...]:
+        """One pseudo-stage per room, so the degeneracy floor
+        (``min_solution_len * n_stages``) scales with dungeon length — a dungeon
+        can't ship on a witness that skips rooms. Only ``len()`` is read."""
+        leaf = (ObjectiveSpec(ObjectiveType.REACH_GOAL),)
+        return tuple(leaf for _ in self.rooms)
+
+
+def derive_mechanics(level) -> List[Mechanic]:
+    """Ground-truth mechanic set present in a Level (used by coverage metrics).
+    Handles a ``Dungeon`` by unioning its rooms' mechanics + MULTI_ROOM."""
+    if isinstance(level, Dungeon):
+        seen: List[Mechanic] = [Mechanic.MULTI_ROOM]
+        for room in level.rooms:
+            for mech in derive_mechanics(room):
+                if mech not in seen:
+                    seen.append(mech)
+        return seen
     m: List[Mechanic] = []
     if level.walls:
         m.append(Mechanic.WALLS)

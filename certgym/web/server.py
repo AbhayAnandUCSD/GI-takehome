@@ -69,8 +69,9 @@ def _get_session(sid: str) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 def generate(body: Dict[str, Any]) -> Dict[str, Any]:
     from ..config import RunConfig
-    from ..dsl.schema import derive_mechanics
+    from ..dsl.schema import Substrate, derive_mechanics
     from ..engine.registry import engine_for
+    from ..generation.mock import wants_dungeon
     from ..generation.repair import generate_and_certify
     from ..recording.recorder import record_actions
 
@@ -83,8 +84,17 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         seed = 0
 
+    # substrate: explicit selector wins; "auto" (default) routes dungeon prompts.
+    want = str(body.get("substrate", "auto")).lower()
+    if want == "dungeon":
+        substrate = Substrate.DUNGEON
+    elif want == "grid":
+        substrate = Substrate.GRID
+    else:
+        substrate = Substrate.DUNGEON if wants_dungeon(prompt) else Substrate.GRID
+
     cfg = dataclasses.replace(RunConfig(), offline=offline, seed=seed)
-    r = generate_and_certify(prompt, cfg, seed=seed)
+    r = generate_and_certify(prompt, cfg, seed=seed, substrate=substrate)
 
     funnel = [
         {
@@ -106,6 +116,7 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
         "funnel": funnel,
         "objective": r.spec.objective.type.value,
         "template": r.spec.generator.template.value,
+        "substrate": substrate.value,
     }
 
     if not r.shipped:
@@ -131,7 +142,7 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
             "session": sid,
             "width": r.level.width,
             "height": r.level.height,
-            "horizon": r.spec.horizon,
+            "horizon": getattr(r.level, "horizon", r.spec.horizon),
             "mechanics": mechanics,
             "solutionLen": r.cert.solution_len,
             "ascii": eng.ascii(),
@@ -139,7 +150,24 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
             "solveSuccess": bool(traj.success),
         }
     )
+    if substrate == Substrate.DUNGEON:
+        # per-frame room index so the UI can show "Room i/N" as the solve animates
+        out["nRooms"] = len(r.level.rooms)
+        out["frameRooms"] = _witness_room_track(engine_cls, r.level, r.cert.witness)
     return out
+
+
+def _witness_room_track(engine_cls, level, witness):
+    """The active-room index at each recorded frame (len == len(frames))."""
+    eng = engine_cls.instantiate(level)
+    eng.reset()
+    track = [eng.active]
+    for a in witness:
+        sr = eng.step(a)
+        track.append(eng.active)
+        if sr.done:
+            break
+    return track
 
 
 def play_reset(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -169,7 +197,7 @@ def play_step(body: Dict[str, Any]) -> Dict[str, Any]:
 
     sr = eng.step(action)
     sess["steps"] += 1
-    return {
+    resp = {
         "ok": True,
         "frame": _png_b64(eng.render()),
         "done": bool(sr.done),
@@ -180,6 +208,11 @@ def play_step(body: Dict[str, Any]) -> Dict[str, Any]:
         "steps": sess["steps"],
         "horizon": eng.level.horizon,
     }
+    room = sr.info.get("room")
+    if room is not None:  # dungeon: report which room the player is in
+        resp["roomIndex"] = room
+        resp["nRooms"] = len(getattr(eng, "rooms", []))
+    return resp
 
 
 _ROUTES = {

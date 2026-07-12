@@ -44,7 +44,7 @@ def _slug(text: str) -> str:
 
 
 def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
-               use_vision_agent: bool = False):
+               use_vision_agent: bool = False, substrate: Substrate = Substrate.GRID):
     from .agent.loop import run_episode
     from .agent.policy import GreedyPolicy, LLMPolicy, VisionPolicy
     from .generation.llm_client import LLMClient
@@ -52,8 +52,8 @@ def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
     from .recording.recorder import record_actions
 
     print(f"\n=== command: {command!r} ===")
-    print(f"generator: {'offline mock' if cfg.offline else cfg.model}")
-    r = generate_and_certify(command, cfg, seed=cfg.seed)
+    print(f"generator: {'offline mock' if cfg.offline else cfg.model}  substrate: {substrate.value}")
+    r = generate_and_certify(command, cfg, seed=cfg.seed, substrate=substrate)
     if r.spec.stages:
         def _leaf(l):
             s = l.type.value
@@ -113,6 +113,8 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=6, help="parallel generation workers (online)")
     p.add_argument("--sweep-budget", action="store_true", help="oracle budget vs solvable-rate sweep")
     p.add_argument("--platformer", action="store_true", help="run the physics-platformer showcase (witness oracle)")
+    p.add_argument("--dungeon", action="store_true",
+                   help="generate a screen-per-room DUNGEON (chain of certified grid rooms)")
     p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
     p.add_argument("--hybrid", action="store_true",
                    help="with --freeform: apply structural_repair (connectivity/hazard fix) to the drawing")
@@ -182,8 +184,9 @@ def main(argv=None):
         return
 
     if args.command:
+        substrate = Substrate.DUNGEON if args.dungeon else Substrate.GRID
         run_single(args.command, cfg, use_llm_agent=args.llm_agent,
-                   use_vision_agent=args.vision_agent)
+                   use_vision_agent=args.vision_agent, substrate=substrate)
         return
 
     from .pipeline.run_batch import run_batch

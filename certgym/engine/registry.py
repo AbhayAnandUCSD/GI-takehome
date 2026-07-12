@@ -15,4 +15,7 @@ def engine_for(substrate: Substrate) -> Type[Engine]:
     if substrate == Substrate.PLATFORMER:
         from .platformer.engine import PlatformerEngine
         return PlatformerEngine
+    if substrate == Substrate.DUNGEON:
+        from .dungeon.engine import DungeonEngine
+        return DungeonEngine
     raise ValueError(f"unknown substrate: {substrate}")

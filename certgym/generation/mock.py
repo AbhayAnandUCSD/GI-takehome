@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 
 from ..dsl.schema import (
     EnvSpec,
@@ -21,6 +22,8 @@ from ..dsl.schema import (
     Template,
 )
 
+_WORD_NUM = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
 
 def _stable_seed(command: str, seed: int) -> int:
     h = int(hashlib.sha1(command.lower().encode()).hexdigest()[:8], 16)
@@ -29,6 +32,25 @@ def _stable_seed(command: str, seed: int) -> int:
 
 def _has(text: str, *words: str) -> bool:
     return any(w in text for w in words)
+
+
+def wants_dungeon(text: str) -> bool:
+    """Strong signal that the command means a screen-per-room dungeon."""
+    t = text.lower()
+    return _has(t, "dungeon", "multi room", "multi-room", "room to room", "room-to-room") or (
+        _has(t, "room") and _has(t, "advance", "next room", "progress", "screen")
+    )
+
+
+def _parse_room_count(text: str):
+    """Pull the intended room count from '3 rooms' / 'four-room' / 'a 5 room ...'."""
+    m = re.search(r"(\d+)\s*[- ]?\s*room", text)
+    if m:
+        return int(m.group(1))
+    for word, n in _WORD_NUM.items():
+        if re.search(rf"\b{word}\b\s*[- ]?\s*room", text):
+            return n
+    return None
 
 
 def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID) -> EnvSpec:
@@ -130,6 +152,10 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     if enemy_chase:  # cap the grid so agent x chaser state stays tractable
         width, height = min(width, 12), min(height, 12)
     n_rooms = rng.randint(3, 5) if template == Template.ROOMS else 1
+    # DUNGEON: the room count is the chain length — honour an explicit number.
+    if substrate == Substrate.DUNGEON:
+        rc = _parse_room_count(text)
+        n_rooms = max(2, min(6, rc if rc else (n_rooms if n_rooms > 1 else 3)))
     horizon = 60 + (width * height)
 
     gen = GeneratorSpec(
