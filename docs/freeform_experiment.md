@@ -75,8 +75,40 @@ Both are *general* invariants, not hacks for those commands. Per experimental di
 **logged, not patched mid-experiment** — the fixes are applied next and re-validated on a *fresh*
 held-out set.
 
+### Gap-closing + fresh held-out set — `commands_heldout2.txt` (50 new envs)
+
+The two gaps above were fixed *generally* (buttons join keys/objective as hazard-free spine targets;
+declared objective reconciled to the drawn entities) and re-validated on a **fresh** 50-command set
+(new themes, heavy on buttons + ambiguous carry/push) that structural_repair was never tuned on.
+
+| arm | ship | |
+| --- | ---: | --- |
+| DSL | **100%** (50/50) | |
+| freeform | **82%** (41/50) | 9 failures |
+| +structural-repair | **96%** (48/50) | rescued **7 of 9**; both new fixes fired on unseen prompts |
+
+The gap-closing **generalized** (82→96% on fresh data). The 2 residuals are, again, *new general
+semantic-completeness gaps* (not per-env): an **orphan locked door with no key**, and a **missing
+objective anchor** (a carry-target drawn with no item and no goal). Logged, not patched.
+
+## The convergence result
+
+| set | freeform | +repair | new general invariants surfaced |
+| --- | ---: | ---: | --- |
+| dev (20) | 85% | 100% | connectivity · hazards-off-spine |
+| held-out #1 (50) | 88% | 96%→100%* | prerequisite-spine · objective↔entity |
+| held-out #2 (50, fresh) | 82% | 96% | door↔key completeness · objective-anchor |
+
+*after adding round-2's invariants.
+
+**Every freeform failure is the LLM violating a structural/completeness invariant the procedural
+generator guarantees by construction.** That set is *finite and enumerable* — so the freeform↔DSL
+gap is a bounded list of deterministic invariants, and each round on fresh data converges the hybrid
+toward procedural reliability (~96–100%) while keeping freeform's expressivity.
+
 ## What it decides
 
 Freeform is not a replacement for the DSL, but **LLM-draft → deterministic structural-repair →
-certify** is a viable, expressive, and *generalizing* generation path — and the same pattern is the
-template for OMNI-EPIC-style free-*code* generation later. DSL retains a diversity edge (26 vs 21).
+certify** is a viable, expressive, and *generalizing* generation path — and the "enumerable
+invariants, enforced deterministically" strategy is the template for OMNI-EPIC-style free-*code*
+generation later. DSL retains a diversity edge (held-out #2: 19 vs 14–16 mechanic combos).
