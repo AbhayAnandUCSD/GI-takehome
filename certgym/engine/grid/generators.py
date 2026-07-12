@@ -41,6 +41,29 @@ def _neighbors(p, W, H):
     return [(p[0] + dx, p[1] + dy) for dx, dy in NEI if _inb((p[0] + dx, p[1] + dy), W, H)]
 
 
+def _manh(a: Pos, b: Pos) -> int:
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
+def _spread_order(cells, rng) -> List[Pos]:
+    """Farthest-point ordering: greedily emit cells so each new one is as far as
+    possible from those already emitted. Turns a flat candidate pool into a spread
+    traversal, so collectibles cover the map instead of bunching in one corner."""
+    pool = list(cells)
+    if not pool:
+        return []
+    rng.shuffle(pool)
+    out = [pool.pop(0)]
+    while pool:
+        best_i, best_d = 0, -1
+        for i, c in enumerate(pool):
+            d = min(_manh(c, o) for o in out)
+            if d > best_d:
+                best_i, best_d = i, d
+        out.append(pool.pop(best_i))
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # connectivity                                                                #
 # --------------------------------------------------------------------------- #
@@ -194,8 +217,11 @@ def _rooms_walls(W, H, n_rooms, rng) -> Set[Pos]:
 def materialize(spec: EnvSpec) -> Level:
     g = spec.generator
     rng = random.Random(spec.seed)
-    W = _clamp(g.width, 6, 24)
-    H = _clamp(g.height, 6, 24)
+    # A chase enemy makes reachable-state ~ agent_cells x chaser_cells, so the
+    # grid is hard-capped at 12x12 to keep the complete BFS tractable.
+    hi = 12 if g.enemy_chase else 24
+    W = _clamp(g.width, 6, hi)
+    H = _clamp(g.height, 6, hi)
 
     walls = _template_walls(g.template, W, H, g.wall_density, g.n_rooms, rng)
     walls = _ensure_connected(W, H, walls)
@@ -221,36 +247,83 @@ def materialize(spec: EnvSpec) -> Level:
     reachable = [c for c in free if c in dist_agent and c != agent]
     reachable.sort(key=lambda c: -dist_agent[c])  # farthest first
 
+    # The goal/item anchor is picked RANDOMLY among the farthest third — still far
+    # from the agent (so the level stays non-trivial) but not always the same
+    # corner across seeds. A drop target is placed far from its item (a real carry).
+    far_third = reachable[: max(1, len(reachable) // 3)]
+
+    def take_far():
+        pool = list(far_third)
+        rng.shuffle(pool)
+        return take(pool=pool + reachable)
+
+    def take_away_from(anchor):
+        if anchor is None:
+            return take(pool=reachable)
+        cand = sorted((c for c in reachable if c not in occupied),
+                      key=lambda c: -_manh(c, anchor))
+        return take(pool=cand)
+
     obj = spec.objective.type
     goal: Optional[Pos] = None
     item: Optional[Pos] = None
     target: Optional[Pos] = None
     pickups: List[Pos] = []
 
-    # --- objective entities ------------------------------------------------ #
+    # --- objective anchors (goal / item / target) -------------------------- #
+    # pickups are NOT placed here — they are all placed together, spread out and
+    # clear of the goal, once the anchors are finalised (see below).
     if obj == ObjectiveType.REACH_GOAL:
-        goal = take(pool=reachable)
+        goal = take_far()
     elif obj == ObjectiveType.PICK_AND_PLACE:
-        item = take(pool=reachable)
-        target = take(pool=reachable)
-    elif obj == ObjectiveType.COLLECT_ALL:
-        n = max(g.n_pickups, 1)
-        for _ in range(n):
-            p = take(pool=reachable)
-            if p is not None:
-                pickups.append(p)
+        item = take_far()
+        target = take_away_from(item)
 
     # decoy carry item if requested but not the objective
     if g.carry_item and item is None and obj != ObjectiveType.PICK_AND_PLACE:
-        item = take(pool=reachable)
-        target = take(pool=reachable)
+        item = take_far()
+        target = take_away_from(item)
 
-    # decoy pickups for non-collect objectives
-    if obj != ObjectiveType.COLLECT_ALL:
-        for _ in range(g.n_pickups):
-            p = take(pool=reachable)
-            if p is not None:
-                pickups.append(p)
+    # --- staged top-up: place entities every leaf needs, not just the headline #
+    # (degenerate single-objective specs have no `stages`, so this is a no-op and
+    #  the layout is byte-identical to before). Ordering is enforced by the win
+    #  predicate, so this only has to make the whole quest *solvable*.
+    key_colors = list(range(g.n_keys))
+    n_buttons_eff = g.n_buttons
+    if spec.stages:
+        leaves = [l for stage in spec.stages for l in stage]
+        kinds = {l.type for l in leaves}
+        if ObjectiveType.REACH_GOAL in kinds and goal is None:
+            goal = take_far()
+        if ObjectiveType.PICK_AND_PLACE in kinds and item is None:
+            item = take_far()
+            target = take_away_from(item)
+        for c in sorted({l.ref for l in leaves
+                         if l.type == ObjectiveType.COLLECT_KEY and l.ref is not None}):
+            if c not in key_colors:
+                key_colors.append(c)
+        if ObjectiveType.PRESS_BUTTON in kinds and n_buttons_eff < 1:
+            n_buttons_eff = 1
+
+    # --- pickups: SPREAD across the map, kept clear of the goal ------------- #
+    # farthest-first placement used to bunch every pickup in the goal's corner,
+    # so "collect then reach" was a trivial sweep. Instead place them all here via
+    # farthest-point spread, with a gap from the objective anchors, so a collect
+    # quest is a genuine tour. Ordering is still enforced by the win predicate.
+    leaves_all = [l for stage in (spec.stages or ((spec.objective,),)) for l in stage]
+    collect_needs = [(l.count or g.n_pickups or 1)
+                     for l in leaves_all if l.type == ObjectiveType.COLLECT_ALL]
+    n_pick = max(collect_needs) if collect_needs else g.n_pickups
+    if n_pick > 0:
+        anchors = [c for c in (goal, item, target) if c is not None]
+        gap = max(2, (W + H) // 8)
+        cand = [c for c in reachable
+                if c not in occupied and all(_manh(c, a) >= gap for a in anchors)]
+        if len(cand) < n_pick:  # gap filter too strict on a cramped grid -> relax
+            cand = [c for c in reachable if c not in occupied]
+        for c in _spread_order(cand, rng)[:n_pick]:
+            occupied.add(c)
+            pickups.append(c)
 
     # --- reserved spine: shortest paths from agent to key objective cells --- #
     spine: Set[Pos] = {agent}
@@ -268,7 +341,7 @@ def materialize(spec: EnvSpec) -> Level:
     spine_mid = [c for c in spine if c != agent and c not in occupied]
     rng.shuffle(spine_mid)
 
-    for color in range(g.n_keys):
+    for color in key_colors:
         door_pos = None
         for c in spine_mid:
             if c not in door_cells and c not in occupied:
@@ -291,7 +364,7 @@ def materialize(spec: EnvSpec) -> Level:
 
     # --- buttons + button-doors -------------------------------------------- #
     buttons: List[Pos] = []
-    for _ in range(g.n_buttons):
+    for _ in range(n_buttons_eff):
         door_pos = None
         for c in spine_mid:
             if c not in door_cells and c not in occupied:
@@ -310,11 +383,19 @@ def materialize(spec: EnvSpec) -> Level:
         doors.append(Door(pos=door_pos, color=0, button_controlled=True))
         buttons.append(btn_pos)
 
-    # --- teleporters ------------------------------------------------------- #
+    # --- teleporters (endpoints spread apart, so a portal is a real shortcut) - #
     teleporters: List[Teleporter] = []
+    tp_pool = iter(_spread_order([c for c in reachable if c not in occupied], rng))
+
+    def _take_tp():
+        for c in tp_pool:
+            if c not in occupied:
+                occupied.add(c)
+                return c
+        return None
+
     for _ in range(g.n_teleporters):
-        a = take(pool=reachable)
-        b = take(pool=reachable)
+        a, b = _take_tp(), _take_tp()
         if a is not None and b is not None:
             teleporters.append(Teleporter(a=a, b=b))
 
@@ -336,17 +417,28 @@ def materialize(spec: EnvSpec) -> Level:
         occupied.add(c)
         boxes.append(c)
 
-    # --- enemies (short patrol; never on the agent's start cell at t=0) ----- #
+    # --- enemies ----------------------------------------------------------- #
     enemies: List[Enemy] = []
-    enemy_pool = [c for c in free if c not in occupied and c != agent]
-    rng.shuffle(enemy_pool)
-    for c in enemy_pool:
-        if len(enemies) >= g.n_enemies:
-            break
-        path = _patrol_from(c, W, H, walls, occupied, rng)
-        if len(path) >= 2 and agent not in path:
-            enemies.append(Enemy(path=tuple(path), offset=rng.randint(0, len(path) - 1)))
-            occupied.update(path)
+    if g.enemy_chase and g.n_enemies > 0:
+        # a SINGLE homing enemy (capped at 1 so BFS stays tractable), started as
+        # far from the agent as possible so the pursuit is a real threat, not a
+        # spawn-kill.
+        for c in reachable:  # reachable is farthest-first
+            if c not in occupied and c != agent:
+                enemies.append(Enemy(mode="chase", start=c, aggro=min(6, max(W, H))))
+                occupied.add(c)
+                break
+    else:
+        # short back-and-forth patrols (never on the agent's start cell at t=0)
+        enemy_pool = [c for c in free if c not in occupied and c != agent]
+        rng.shuffle(enemy_pool)
+        for c in enemy_pool:
+            if len(enemies) >= g.n_enemies:
+                break
+            path = _patrol_from(c, W, H, walls, occupied, rng)
+            if len(path) >= 2 and agent not in path:
+                enemies.append(Enemy(path=tuple(path), offset=rng.randint(0, len(path) - 1)))
+                occupied.update(path)
 
     return Level(
         width=W, height=H, agent_start=agent,
@@ -354,7 +446,7 @@ def materialize(spec: EnvSpec) -> Level:
         keys=tuple(keys), doors=tuple(doors), buttons=tuple(buttons),
         pickups=tuple(pickups), item=item, target=target,
         boxes=tuple(boxes), enemies=tuple(enemies), teleporters=tuple(teleporters),
-        objective=spec.objective, reward=spec.reward,
+        objective=spec.objective, stages=spec.stages, reward=spec.reward,
         horizon=spec.horizon, seed=spec.seed,
     )
 

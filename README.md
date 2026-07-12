@@ -116,13 +116,43 @@ Freeform maximises what's *expressible*; a DSL maximises what's *certifiable* �
 
 An `EnvSpec` (LLM intent) → `materialize()` → a concrete `Level` (tiles + entities the engine runs). The agent's action space is just `{up,down,left,right,wait}` because **every interaction auto-resolves on entering a tile** (collect a key, open a matching door, push a box, carry/place an item, die on lava) — which keeps both the oracle's branching factor and the agent's controller tiny.
 
+### Depth: staged quests + reactive chasers
+
+Two additions push past "toy maze" while keeping the gate's completeness — the goal is *harder targets the oracle still proves*, not more surface area.
+
+**Staged quests.** The objective is no longer one enum — it's an ordered list of **stages**, each a conjunction (`all_of`) of typed sub-goals (`reach_goal`, `collect_all`, `pick_and_place`, `collect_key`, `press_button`). *"Collect the keys **then** reach the exit"* is a two-stage quest the agent wins only after finishing both, **in order**. This is the challenge's "code-level objective" made literal — a verifiable *program*, not a single predicate. The engine carries one monotonic `stage` index in its snapshot, so the complete BFS stays complete (it just distinguishes "same cell, different quest progress"), and the non-triviality floor scales with the chain. The 3 classic objectives are the degenerate single-stage case — zero migration.
+
+**Reactive chasers.** Enemies can *hunt the agent* — memoryless, deterministic, line-of-sight pursuit — instead of walking a fixed cycle. This is the load-bearing case for the whole thesis: a **complete BFS proving solvability against a pursuer**. It required moving the chaser's live position *into* the search state (a chasing enemy isn't a function of `t`, so it can't be folded into `t mod P`), bounded by capping at one chaser on ≤12×12 grids so the `agent × chaser` state stays tractable.
+
+The chaser is also the sharpest demo of the **"env-solvable vs agent-weak"** signal:
+
+```
+$ certgym --command "escape the room while a monster hunts you"
+  [PASS] oracle           oracle proof: 59 steps      # a 59-step evasion path EXISTS
+  SHIPPED. mechanics: walls, enemies.
+  agent (greedy planner): dead in 21 steps            # the reactive policy gets hunted down
+```
+
+The oracle *proves* the env beatable; the weak stand-in policy gets caught. That 100%-vs-caught gap — now against a **reactive** adversary — is exactly the training signal, and it is only meaningful because the oracle is independent of the agent.
+
+**Spread, not clustered.** Collectibles are placed by *farthest-point spread* and kept clear of the goal, so a collect quest is a genuine tour of the map instead of a pile in the exit's corner (which farthest-first placement used to produce). Measurably: the same "collect the coins then reach the exit" went from a 21-step to a **49-step** certified solution once the coins were spread.
+
+**Difficulty is a curriculum lever — and it's *measured*.** A requested tier (`easy`/`medium`/`hard`/`brutal`) scales grid size + hazard clutter; the certify gate then reports the **achieved** difficulty (oracle nodes expanded, witness length), so every env carries a `(requested, achieved)` pair — the label a post-training curriculum wants. Same task, four tiers:
+
+| requested | grid | hazards | witness (achieved) |
+| --- | ---: | ---: | ---: |
+| easy | 11×9 | 0 | 40 |
+| medium | 14×14 | 0 | 87 |
+| hard | 16×14 | 3 | 124 |
+| brutal | 23×19 | 6 | **175** |
+
 ---
 
 ## The gate is oracle-agnostic — one interface, two substrates
 
 The certify pipeline never mentions a substrate. Swap the solver; everything else is unchanged.
 
-**Grid (nav + pick-and-place) — the spine.** State is discrete (`agent × inventory × doors × pickups × boxes × t`), so the oracle is a **complete BFS**: it proves SOLVABLE *and* UNSOLVABLE, and returns the shortest witness. Mechanics: walls, lava, keys+doors, buttons, pickups (collect-all), carry (pick-and-place), sokoban boxes, patrolling enemies, teleporters.
+**Grid (nav + pick-and-place) — the spine.** State is discrete (`agent × inventory × doors × pickups × boxes × quest-stage × chaser-cell × t`), so the oracle is a **complete BFS**: it proves SOLVABLE *and* UNSOLVABLE, and returns the shortest witness. Mechanics: walls, lava, keys+doors, buttons, pickups (collect-all), carry (pick-and-place), sokoban boxes, patrolling **or chasing** enemies, teleporters — composed into **staged quests** (ordered multi-step objectives).
 
 **Platformer (continuous physics, pymunk) — the layer.** State is continuous, so the oracle **forward-simulates**: A\* over macro-actions (`hold-left-k`, `jump`, …) where the *transition is literally stepping the physics engine*. It is **witness-based and positive-only** — finding a plan proves SOLVABLE (with a replayable trajectory); *not* finding one is a reject, **never** a claim of "unsolvable". So the reported platformer solvable-rate is an **honest lower bound** — we never ship a false positive.
 
@@ -133,15 +163,16 @@ The certify pipeline never mentions a substrate. Swap the solver; everything els
 
 ### The budget knee (we measured it, didn't guess it)
 
-`--sweep-budget` holds a fixed set of hard levels and varies only the oracle's expansion budget:
+`--sweep-budget` holds a fixed set of hard levels — now including a **staged quest** and a **reactive chaser**, which add whole state dimensions — and varies only the oracle's expansion budget:
 
 | max_expansions | 200 | 800 | 3 000 | 12 000 | 50 000 | 200 000 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| solvable-rate | 0% | 44% | 67% | 83% | **89%** | 89% |
+| solvable-rate | 8% | 50% | 67% | 79% | **83%** | 83% |
+| mean expanded | 191 | 511 | 1 177 | 2 678 | 6 814 | 19 314 |
 
 <p align="center"><img src="assets/sweep.png" width="60%"/></p>
 
-The knee (~12k–50k) is where extra compute stops buying coverage — the principled place to set the "how hard should the oracle try before rejecting?" constant.
+The knee (~12k–50k) is where extra compute stops buying coverage — the principled place to set the "how hard should the oracle try before rejecting?" constant. The remaining ~17% are correctly *rejected* within budget, not shipped broken.
 
 ---
 

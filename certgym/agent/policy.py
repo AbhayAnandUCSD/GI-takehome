@@ -80,26 +80,45 @@ class GreedyPolicy:
     # subgoal selection
     # ------------------------------------------------------------------ #
     def _subgoals(self, state: dict, holding_item: bool) -> List[Cell]:
+        # Prefer the CURRENT stage's unmet leaves (a staged quest); the engine
+        # resolves each leaf to a target cell. For collect_all we expand to every
+        # uncollected pickup so the planner can route to whichever is reachable.
+        stage_goals = state.get("stage_goals")
+        if stage_goals:
+            cells: List[Cell] = []
+            for leaf in stage_goals:
+                if not isinstance(leaf, dict) or leaf.get("done"):
+                    continue
+                if leaf.get("type") == "collect_all":
+                    for pk in state.get("pickups", []) or []:
+                        if isinstance(pk, dict) and not pk.get("collected", False):
+                            c = self._as_cell(pk.get("pos"))
+                            if c is not None:
+                                cells.append(c)
+                else:
+                    c = self._as_cell(leaf.get("target"))
+                    if c is not None:
+                        cells.append(c)
+            if cells:
+                return cells
+
+        # Legacy / degenerate fallback (single objective, no stage_goals).
         objective = state.get("objective")
-        if objective == "reach_goal":
-            g = self._as_cell(state.get("goal"))
-            return [g] if g is not None else []
-        if objective == "pick_and_place":
-            if holding_item:
-                t = self._as_cell(state.get("target"))
-                return [t] if t is not None else []
+        if objective == "pick_and_place" and not holding_item:
             item = state.get("item") or {}
             p = self._as_cell(item.get("pos")) if isinstance(item, dict) else None
             return [p] if p is not None else []
         if objective == "collect_all":
-            cells: List[Cell] = []
+            cells = []
             for pk in state.get("pickups", []) or []:
                 if isinstance(pk, dict) and not pk.get("collected", False):
                     c = self._as_cell(pk.get("pos"))
                     if c is not None:
                         cells.append(c)
             return cells
-        # Unknown objective: fall back to goal if present.
+        if objective == "pick_and_place" and holding_item:
+            t = self._as_cell(state.get("target"))
+            return [t] if t is not None else []
         g = self._as_cell(state.get("goal"))
         return [g] if g is not None else []
 

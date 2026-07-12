@@ -54,7 +54,19 @@ def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
     print(f"\n=== command: {command!r} ===")
     print(f"generator: {'offline mock' if cfg.offline else cfg.model}")
     r = generate_and_certify(command, cfg, seed=cfg.seed)
-    print(f"\nspec: obj={r.spec.objective.type.value} template={r.spec.generator.template.value} "
+    if r.spec.stages:
+        def _leaf(l):
+            s = l.type.value
+            if l.count is not None:
+                s += f"x{l.count}"
+            if l.ref is not None:
+                s += f"(color {l.ref})"
+            return s
+        quest = " -> ".join(" & ".join(_leaf(l) for l in stage) for stage in r.spec.stages)
+        obj_line = f"quest: {quest}"
+    else:
+        obj_line = f"obj={r.spec.objective.type.value}"
+    print(f"\nspec: {obj_line}  |  template={r.spec.generator.template.value} "
           f"{r.spec.generator.width}x{r.spec.generator.height} horizon={r.spec.horizon}")
     print("certify funnel:")
     for s in r.cert.stages:
