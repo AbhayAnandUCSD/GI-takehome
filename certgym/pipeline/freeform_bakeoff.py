@@ -212,6 +212,7 @@ def run_bakeoff(commands: List[str], cfg: RunConfig, seeds: int = 1, samples: in
     from ..generation.freeform import generate_and_certify_freeform
     from ..generation.llm_client import LLMClient
     from ..generation.repair import generate_and_certify
+    from ..oracle.registry import oracle_for
     from ..recording.gif import save_gif
     from ..recording.recorder import record_actions
 
@@ -222,6 +223,7 @@ def run_bakeoff(commands: List[str], cfg: RunConfig, seeds: int = 1, samples: in
 
     client = LLMClient(cfg)
     engine_cls = engine_for(Substrate.GRID)
+    oracle = oracle_for(Substrate.GRID)
     out = cfg.output_dir / "freeform"
     raw_dir = out / "raw"
     gif_dir = out / "gifs"
@@ -239,7 +241,7 @@ def run_bakeoff(commands: List[str], cfg: RunConfig, seeds: int = 1, samples: in
         for s in range(seeds):
             dsl = generate_and_certify(cmd, cfg, s, client=client)
             ff = generate_and_certify_freeform(cmd, cfg, s, client=client)
-            hy = _hybrid_from_raw(ff, cfg, engine_cls, oracle_for(Substrate.GRID), s)  # reuses ff's drawing, no new API call
+            hy = _hybrid_from_raw(ff, cfg, engine_cls, oracle, s)  # reuses ff's drawing, no new API call
             dsl_results.append(dsl)
             ff_results.append(ff)
             hy_results.append(hy)
