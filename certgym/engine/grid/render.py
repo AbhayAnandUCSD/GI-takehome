@@ -3,6 +3,12 @@
 Pure PIL/numpy, no display/SDL — so it runs headless and identically everywhere.
 Frames are always available because they are the reward-model-bridge artifact
 (every logged step carries the pixels the reward was computed from).
+
+Entities render as **recognizable icons** (molten lava, a key, a goal flag, a coin, a
+monster, a crate, a portal) rather than flat colours: a vision policy can then lean on a
+pretrained model's visual priors — lava *looks* like lava — instead of learning arbitrary
+colour→meaning mappings. This is the "object context" the reward-model bridge cares about.
+All icon geometry is a fixed function of the cell (no RNG), so rendering stays deterministic.
 """
 
 from __future__ import annotations
@@ -10,20 +16,18 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image, ImageDraw
 
-CELL = 28
+CELL = 32
 COLORS = {
     "floor": (238, 238, 234),
     "grid": (214, 214, 208),
     "wall": (54, 60, 70),
-    "hazard": (214, 69, 65),
     "goal": (74, 187, 106),
     "key": (240, 191, 74),
     "door": (150, 96, 52),
     "door_open": (206, 178, 150),
     "button": (150, 96, 190),
-    "pickup": (66, 175, 205),
-    "box": (206, 140, 70),
-    "target": (120, 200, 130),
+    "box": (176, 118, 60),
+    "target": (70, 170, 96),
     "item": (206, 92, 180),
     "enemy": (150, 32, 40),
     "teleport": (86, 118, 220),
@@ -33,65 +37,168 @@ COLORS = {
 
 def render_frame(engine) -> np.ndarray:
     lv = engine.level
-    W, H = lv.width * CELL, lv.height * CELL
+    S = CELL
+    W, H = lv.width * S, lv.height * S
     img = Image.new("RGB", (W, H), COLORS["floor"])
     d = ImageDraw.Draw(img)
 
-    def cell_box(p, pad=0):
-        x, y = p
-        return [x * CELL + pad, y * CELL + pad, (x + 1) * CELL - 1 - pad, (y + 1) * CELL - 1 - pad]
+    def org(p):
+        return p[0] * S, p[1] * S
 
-    # grid lines
     for x in range(lv.width + 1):
-        d.line([x * CELL, 0, x * CELL, H], fill=COLORS["grid"])
+        d.line([x * S, 0, x * S, H], fill=COLORS["grid"])
     for y in range(lv.height + 1):
-        d.line([0, y * CELL, W, y * CELL], fill=COLORS["grid"])
+        d.line([0, y * S, W, y * S], fill=COLORS["grid"])
 
     for w in lv.walls:
-        d.rectangle(cell_box(w), fill=COLORS["wall"])
+        _wall(d, *org(w), S)
     for h in lv.hazards:
-        d.rectangle(cell_box(h, 2), fill=COLORS["hazard"])
-        # spikes hint
-        b = cell_box(h, 4)
-        d.line([b[0], b[3], (b[0] + b[2]) / 2, b[1]], fill=(255, 255, 255))
-        d.line([(b[0] + b[2]) / 2, b[1], b[2], b[3]], fill=(255, 255, 255))
+        _lava(d, *org(h), S)
     for tp in lv.teleporters:
-        for p in (tp.a, tp.b):
-            d.ellipse(cell_box(p, 4), outline=COLORS["teleport"], width=3)
-
+        _portal(d, *org(tp.a), S)
+        _portal(d, *org(tp.b), S)
     if lv.goal is not None:
-        d.rectangle(cell_box(lv.goal, 3), fill=COLORS["goal"])
+        _flag(d, *org(lv.goal), S)
     if lv.target is not None:
-        d.rectangle(cell_box(lv.target, 3), outline=COLORS["target"], width=3)
-
+        _target(d, *org(lv.target), S)
     for i, k in enumerate(lv.keys):
         if i not in engine.keys_collected:
-            d.ellipse(cell_box(k.pos, 7), fill=_shade(COLORS["key"], k.color))
+            _key(d, *org(k.pos), S, _shade(COLORS["key"], k.color))
     for i, dr in enumerate(lv.doors):
-        col = COLORS["door_open"] if i in engine.doors_open else COLORS["door"]
-        d.rectangle(cell_box(dr.pos, 1), fill=col)
+        _door(d, *org(dr.pos), S, i in engine.doors_open, _shade(COLORS["door"], dr.color))
     for b in lv.buttons:
-        d.ellipse(cell_box(b, 8), fill=COLORS["button"])
+        _button(d, *org(b), S)
     for i, p in enumerate(lv.pickups):
         if i not in engine.pickups_collected:
-            d.ellipse(cell_box(p, 8), fill=COLORS["pickup"])
+            _coin(d, *org(p), S)
     for bx in engine.boxes:
-        d.rectangle(cell_box(bx, 4), fill=COLORS["box"])
+        _crate(d, *org(bx), S)
     if engine.item_pos is not None and not engine.item_placed:
-        d.rectangle(cell_box(engine.item_pos, 8), fill=COLORS["item"])
+        _parcel(d, *org(engine.item_pos), S)
     for e in engine.enemy_positions():
-        d.ellipse(cell_box(e, 4), fill=COLORS["enemy"])
-
-    # agent as a filled circle
-    d.ellipse(cell_box(engine.agent, 5), fill=COLORS["agent"])
-    if engine.holding_item:
-        d.rectangle(cell_box(engine.agent, 10), fill=COLORS["item"])
+        _monster(d, *org(e), S)
+    _agent(d, *org(engine.agent), S, engine.holding_item)
 
     return np.asarray(img, dtype=np.uint8)
 
 
+# --------------------------------------------------------------------------- #
+# icon primitives (ox, oy = cell top-left; S = cell size)                     #
+# --------------------------------------------------------------------------- #
+def _lw(S):
+    return max(2, S // 12)
+
+
+def _wall(d, ox, oy, S):
+    d.rectangle([ox, oy, ox + S - 1, oy + S - 1], fill=COLORS["wall"])
+    seam = (74, 82, 94)
+    d.line([ox, oy + S // 2, ox + S, oy + S // 2], fill=seam)
+    d.line([ox + S // 2, oy, ox + S // 2, oy + S // 2], fill=seam)
+    d.line([ox + S // 3, oy + S // 2, ox + S // 3, oy + S], fill=seam)
+
+
+def _lava(d, ox, oy, S):
+    d.rectangle([ox + 1, oy + 1, ox + S - 2, oy + S - 2], fill=(190, 45, 25))
+    for fx, fy, fr in ((0.32, 0.34, 0.15), (0.66, 0.52, 0.20), (0.44, 0.74, 0.12)):
+        cx, cy, r = ox + S * fx, oy + S * fy, S * fr
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 140, 35))
+        d.ellipse([cx - r * 0.5, cy - r * 0.5, cx + r * 0.3, cy + r * 0.3], fill=(255, 226, 120))
+    d.line([ox + 1, oy + 3, ox + S - 2, oy + 3], fill=(120, 22, 10), width=2)
+
+
+def _flag(d, ox, oy, S):
+    px = ox + S * 0.32
+    d.line([px, oy + S * 0.18, px, oy + S * 0.86], fill=(92, 72, 52), width=_lw(S))
+    d.polygon([(px, oy + S * 0.2), (px, oy + S * 0.52), (ox + S * 0.8, oy + S * 0.36)],
+              fill=COLORS["goal"])
+
+
+def _key(d, ox, oy, S, col):
+    r = S * 0.17
+    cx, cy = ox + S * 0.33, oy + S * 0.5
+    w = _lw(S)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col, width=w)
+    d.line([cx + r * 0.6, cy, ox + S * 0.82, cy], fill=col, width=w)
+    d.line([ox + S * 0.68, cy, ox + S * 0.68, cy + S * 0.16], fill=col, width=w)
+    d.line([ox + S * 0.82, cy, ox + S * 0.82, cy + S * 0.16], fill=col, width=w)
+
+
+def _door(d, ox, oy, S, is_open, col):
+    if is_open:
+        d.rectangle([ox + 3, oy + 2, ox + S - 4, oy + S - 3], outline=COLORS["door_open"], width=2)
+        d.line([ox + S - 8, oy + 3, ox + S - 8, oy + S - 4], fill=COLORS["door_open"], width=2)
+        return
+    d.rectangle([ox + 3, oy + 2, ox + S - 4, oy + S - 2], fill=col)
+    d.rectangle([ox + 6, oy + 5, ox + S - 7, oy + S - 5], outline=(28, 18, 8))
+    ky = oy + S * 0.5
+    d.ellipse([ox + S - 11, ky - 2, ox + S - 7, ky + 2], fill=(244, 222, 120))
+
+
+def _button(d, ox, oy, S):
+    d.rectangle([ox + 4, oy + 4, ox + S - 5, oy + S - 5], fill=(92, 92, 112))
+    r = S * 0.22
+    cx, cy = ox + S * 0.5, oy + S * 0.5
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=COLORS["button"])
+
+
+def _coin(d, ox, oy, S):
+    r = S * 0.28
+    cx, cy = ox + S * 0.5, oy + S * 0.5
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(242, 198, 66), outline=(182, 142, 40), width=2)
+    d.ellipse([cx - r * 0.55, cy - r * 0.55, cx + r * 0.55, cy + r * 0.55], outline=(182, 142, 40))
+
+
+def _crate(d, ox, oy, S):
+    d.rectangle([ox + 3, oy + 3, ox + S - 4, oy + S - 4], fill=COLORS["box"], outline=(120, 78, 36), width=2)
+    d.line([ox + 3, oy + 3, ox + S - 4, oy + S - 4], fill=(120, 78, 36), width=2)
+    d.line([ox + S - 4, oy + 3, ox + 3, oy + S - 4], fill=(120, 78, 36), width=2)
+
+
+def _parcel(d, ox, oy, S):
+    d.rectangle([ox + 5, oy + 5, ox + S - 6, oy + S - 6], fill=COLORS["item"], outline=(150, 50, 130), width=2)
+    d.line([ox + S * 0.5, oy + 5, ox + S * 0.5, oy + S - 6], fill=(255, 222, 242), width=2)
+    d.line([ox + 5, oy + S * 0.5, ox + S - 6, oy + S * 0.5], fill=(255, 222, 242), width=2)
+
+
+def _target(d, ox, oy, S):
+    cx, cy = ox + S * 0.5, oy + S * 0.5
+    r = S * 0.3
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=COLORS["target"], width=2)
+    d.line([cx - r, cy, cx + r, cy], fill=COLORS["target"])
+    d.line([cx, cy - r, cx, cy + r], fill=COLORS["target"])
+
+
+def _monster(d, ox, oy, S):
+    d.ellipse([ox + 3, oy + 5, ox + S - 4, oy + S - 3], fill=COLORS["enemy"])
+    for fx in (0.32, 0.5, 0.68):
+        d.polygon([(ox + S * (fx - 0.09), oy + 8), (ox + S * fx, oy + 1),
+                   (ox + S * (fx + 0.09), oy + 8)], fill=COLORS["enemy"])
+    for ex in (0.38, 0.62):
+        d.ellipse([ox + S * ex - 3, oy + S * 0.46 - 3, ox + S * ex + 3, oy + S * 0.46 + 3], fill=(255, 255, 255))
+        d.ellipse([ox + S * ex - 1, oy + S * 0.46 - 1, ox + S * ex + 1, oy + S * 0.46 + 1], fill=(0, 0, 0))
+
+
+def _portal(d, ox, oy, S):
+    cx, cy = ox + S * 0.5, oy + S * 0.5
+    for i, fr in enumerate((0.34, 0.23, 0.12)):
+        rr = S * fr
+        col = COLORS["teleport"] if i % 2 == 0 else (156, 126, 232)
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=col, width=2)
+
+
+def _agent(d, ox, oy, S, holding):
+    r = S * 0.32
+    cx, cy = ox + S * 0.5, oy + S * 0.5
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=COLORS["agent"], outline=(20, 40, 110), width=2)
+    for ex in (0.4, 0.6):
+        d.ellipse([ox + S * ex - 3, oy + S * 0.44 - 3, ox + S * ex + 3, oy + S * 0.44 + 3], fill=(255, 255, 255))
+        d.ellipse([ox + S * ex - 1, oy + S * 0.44 - 1, ox + S * ex + 1, oy + S * 0.44 + 1], fill=(20, 30, 60))
+    if holding:
+        d.rectangle([cx - 4, cy + 3, cx + 4, cy + 10], fill=COLORS["item"])
+
+
 def _shade(base, k: int):
-    """Slightly vary a color by key/door color index so pairs are distinguishable."""
+    """Slightly vary a colour by key/door index so colour-paired keys and doors stay matchable."""
     r, g, b = base
     shift = (k * 47) % 120 - 60
     return (max(0, min(255, r + shift)), max(0, min(255, g - shift)), b)
