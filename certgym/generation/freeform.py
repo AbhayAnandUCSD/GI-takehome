@@ -281,7 +281,12 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
 # the oracle stage): sealed/disconnected regions and hazards walling the path. #
 # --------------------------------------------------------------------------- #
 def _spine_segments(level: Level) -> List[Tuple[Pos, Pos]]:
-    """The (src, dst) routes that must be hazard-free for the objective to be solvable."""
+    """The (src, dst) routes that must be hazard-free for the objective to be solvable.
+
+    Includes mechanic *prerequisites*, not just the objective: a button-door's goal is
+    unreachable until the agent reaches the button, and a locked door until the agent fetches
+    its key — so those cells are on the true solution path and must be hazard-free too.
+    """
     a = level.agent_start
     obj = level.objective.type
     segs: List[Tuple[Pos, Pos]] = []
@@ -291,25 +296,48 @@ def _spine_segments(level: Level) -> List[Tuple[Pos, Pos]]:
         segs += [(a, p) for p in level.pickups]
     elif level.goal is not None:
         segs.append((a, level.goal))
-    segs += [(a, k.pos) for k in level.keys]  # keys must be fetchable hazard-free too
+    segs += [(a, k.pos) for k in level.keys]      # keys must be fetchable hazard-free
+    segs += [(a, b) for b in level.buttons]       # buttons are prerequisites for their doors
     return segs
+
+
+def _has_required_entities(level: Level, ot: ObjectiveType) -> bool:
+    if ot == ObjectiveType.REACH_GOAL:
+        return level.goal is not None
+    if ot == ObjectiveType.COLLECT_ALL:
+        return len(level.pickups) > 0
+    if ot == ObjectiveType.PICK_AND_PLACE:
+        return level.item is not None and level.target is not None
+    return True
 
 
 def structural_repair(level: Level) -> Tuple[Level, List[str]]:
     """Apply the procedural generator's structural guarantees to an already-drawn Level.
 
-    Two minimal, deterministic fixes that target freeform's observed failure modes:
+    Deterministic, general fixes that target freeform's structural failure modes:
+    0. Objective↔entity reconciliation — if the declared objective lacks its required entities
+       (e.g. ``pick_and_place`` drawn with no item/target), reclassify it to match what was drawn.
     1. Connectivity — carve the fewest walls so every floor cell is one reachable region
        (unseals chambers, joins maze pockets). Reuses ``_ensure_connected``.
-    2. Hazard-free spine — clear only the hazards that sit on a shortest walls-only route to
-       each objective/key cell (mirrors the generator's "hazards off the spine" invariant).
+    2. Hazard-free spine — clear only the hazards on a shortest walls-only route to each objective,
+       key, and *button* cell (mirrors the generator's "hazards off the spine" invariant, now
+       prerequisite-aware).
 
-    The LLM still owns the layout and every non-structural choice; this only guarantees the
-    boring invariants procedural code would. Returns the (possibly unchanged) level + notes.
+    The LLM still owns the layout and every non-structural choice; this only guarantees the boring
+    invariants procedural code would. Returns the (possibly unchanged) level + notes.
     """
     W, H = level.width, level.height
     notes: List[str] = []
 
+    # 0. reconcile the declared objective with the entities actually drawn (semantic)
+    ot = level.objective.type
+    if not _has_required_entities(level, ot):
+        new_ot = _infer_objective(level.goal, level.pickups, level.item, level.target)
+        if new_ot != ot:
+            notes.append(f"objective: '{ot.value}' lacked its entities -> reclassified '{new_ot.value}'")
+            level = replace(level, objective=ObjectiveSpec(type=new_ot, count=level.objective.count))
+
+    # 1. connectivity
     walls = set(level.walls)
     connected = _ensure_connected(W, H, walls)
     carved = len(walls) - len(connected)
@@ -317,6 +345,7 @@ def structural_repair(level: Level) -> Tuple[Level, List[str]]:
         notes.append(f"connectivity: carved {carved} wall(s) to unseal/connect the map")
     walls = connected
 
+    # 2. hazard-free spine (objective + key + button prerequisites)
     hazards = set(level.hazards)
     spine: Set[Pos] = set()
     for src, dst in _spine_segments(level):

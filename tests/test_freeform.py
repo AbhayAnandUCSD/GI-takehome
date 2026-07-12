@@ -129,6 +129,46 @@ def test_structural_repair_noop_on_clean_level():
     assert fixed is lvl  # unchanged object returned when nothing to fix
 
 
+# --- gap-closing fixes (surfaced by the 50-env held-out test) --------------- #
+# (1) objective<->entity reconciliation: declared pick_and_place but drawn with boxes + a goal
+#     and NO item/target -> raw fails at static; structural_repair reclassifies to reach_goal.
+CRATES_DOC = """```
+##########
+#@..xx...#
+#........#
+#...x..G.#
+##########
+```
+{"objective": "pick_and_place", "horizon": 120}"""
+
+
+def test_structural_repair_reconciles_objective():
+    lvl = parse_freeform(CRATES_DOC, seed=0)
+    assert lvl.objective.type == ObjectiveType.PICK_AND_PLACE  # as the LLM declared
+    assert not _certify(lvl).shipped                            # raw: missing item/target -> static reject
+    fixed, notes = structural_repair(lvl)
+    assert fixed.objective.type == ObjectiveType.REACH_GOAL     # reconciled to match what was drawn
+    assert any("objective" in n for n in notes)
+    assert _certify(fixed).shipped
+
+
+# (2) prerequisite-aware spine: a button is a prerequisite for its door, so it must be a spine target.
+def test_spine_segments_includes_buttons():
+    from certgym.generation.freeform import _spine_segments
+    doc = """```
+##########
+#@.....b.#
+#........#
+#..B...G.#
+##########
+```
+{"objective": "reach_goal"}"""
+    lvl = parse_freeform(doc, seed=0)
+    assert lvl.buttons, "a button should have parsed"
+    segs = _spine_segments(lvl)
+    assert any(dst == lvl.buttons[0] for _, dst in segs), "button must be a hazard-free spine target"
+
+
 def test_objective_inferred_when_json_missing():
     # pickups present, no JSON objective -> collect_all inferred
     doc = """```
