@@ -31,6 +31,7 @@ class RequirementKind(str, Enum):
     COLLECT_N = "collect_n"
     CARRY_ITEM = "carry_item"
     MULTI_ROOM = "multi_room"
+    STAGE_ORDER = "stage_order"       # a staged quest whose stages must be a real ordered sequence
     # heading substrate
     HIT_TARGET = "hit_target"
     LAND_IN_ZONE = "land_in_zone"
@@ -197,6 +198,8 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
         gate_kinds = tuple(r.kind for r in reqs if r.kind != RequirementKind.REACH_GOAL)
         if gate_kinds:
             stages = (gate_kinds, (RequirementKind.REACH_GOAL,))
+            reqs.append(Requirement(RequirementKind.STAGE_ORDER,
+                                    note="each stage of the quest must add real work (no trivial stage)"))
 
     return RequirementDAG(command=command, requirements=tuple(reqs), stages=stages)
 

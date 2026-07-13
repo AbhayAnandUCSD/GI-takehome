@@ -90,6 +90,11 @@ def test_plain_maze_only_requires_reach_goal():
 
 
 # --- staged order (the DAG edges) ------------------------------------------- #
+def test_staged_prompt_emits_stage_order_requirement():
+    assert extract("collect all the coins then reach the exit").get(RK.STAGE_ORDER) is not None
+    assert extract("a twisty maze to the exit").get(RK.STAGE_ORDER) is None
+
+
 def test_staged_order_button_then_goal():
     dag = extract("step on the button to open the gate, then reach the goal")
     order = dag.ordered_stages()

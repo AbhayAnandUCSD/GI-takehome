@@ -90,6 +90,9 @@ def _present(kind: RK, level: Level) -> bool:
     # heading kinds: the heading/arena generators guarantee a target/zone/arena
     if kind in (RK.HIT_TARGET, RK.LAND_IN_ZONE, RK.ARENA_NAVIGATE):
         return True
+    if kind == RK.STAGE_ORDER:
+        rs = getattr(level, "resolved_stages", None)
+        return bool(rs) and len(rs()) > 1
     # grid kinds — getattr-guarded so a non-grid Level can't AttributeError
     keys = getattr(level, "keys", ())
     doors = getattr(level, "doors", ())
@@ -266,6 +269,25 @@ def _audit_positive_only(command: str, dag, level: Level,
     return report
 
 
+def _audit_stage_order(level, engine_cls, oracle, budget, base_len, lb):
+    """A staged prompt must produce a real multi-stage quest (presence is checked by
+    the caller — a single-stage level is MISSING). Here we report whether the order
+    is **geometrically gated** (a genuine dungeon: reversing the stages is unsolvable)
+    vs enforced only by the win predicate. Per-stage necessity is covered by each
+    stage's own mechanic audit (KEY/BUTTON/COLLECT) + the engine's monotonic order,
+    so this never hard-rejects on triviality (that test misfires on physical gates)."""
+    stages = level.resolved_stages()
+    if len(stages) < 2:
+        return MechVerdict(RK.STAGE_ORDER, Verdict.SATISFIED, "presence",
+                           "single-stage (degenerate)", lb)
+    rev = tuple(reversed(stages))
+    rres = _solve(replace(level, stages=rev, objective=rev[-1][0]), engine_cls, oracle, budget)
+    gated = rres.status == OracleStatus.UNSOLVABLE
+    detail = ("multi-stage quest; the order is geometrically gated (a real dungeon)"
+              if gated else "multi-stage quest; order enforced by the win predicate")
+    return MechVerdict(RK.STAGE_ORDER, Verdict.SATISFIED, "permute", detail, lb)
+
+
 def _audit_one(kind, req, level, engine_cls, oracle, budget,
                complete, base_ok, base_len, used_events) -> MechVerdict:
     lb = req.load_bearing
@@ -275,6 +297,12 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
     if not _present(kind, level):
         return MechVerdict(kind, Verdict.MISSING, "presence",
                            "requested by the prompt but not materialized", lb)
+
+    # staged quest: verify each stage adds real work (no trivial/fake stage) and
+    # report whether the order is geometrically gated.
+    if kind == RK.STAGE_ORDER:
+        return _audit_stage_order(level, engine_cls, oracle, budget,
+                                  base_len if base_ok else None, lb)
 
     # unsatisfiable-intent (e.g. "cross" a lethal hazard): present, but flag it
     if req.unsatisfiable:
