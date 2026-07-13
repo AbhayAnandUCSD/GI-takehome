@@ -70,6 +70,8 @@ class Mechanic(str, Enum):
     ENEMIES = "enemies"        # patrolling deadly entities
     TELEPORTERS = "teleporters"
     MULTI_ROOM = "multi_room"
+    ICE = "ice"                   # slide terrain
+    MUD = "mud"                   # slow terrain
 
 
 # --------------------------------------------------------------------------- #
@@ -267,6 +269,13 @@ class Level:
     reward: RewardSpec = field(default_factory=RewardSpec)
     horizon: int = 200
     seed: int = 0
+    # Floor family (terrain effects). Appended at the end so positional Level
+    # construction is unaffected. ICE = slide (hybrid: the agent keeps moving in the
+    # entry direction until it reaches non-ice floor OR a wall/obstacle). MUD = slow
+    # (a step INTO mud costs 2 ticks). Both are pure functions of terrain, so the
+    # oracle stays complete and witnesses stay reproducible.
+    ice: Tuple[Pos, ...] = ()
+    mud: Tuple[Pos, ...] = ()
 
     # -- convenience -------------------------------------------------------- #
     def resolved_stages(self) -> Tuple[Tuple[ObjectiveSpec, ...], ...]:
@@ -284,6 +293,14 @@ class Level:
     @property
     def hazard_set(self):
         return frozenset(self.hazards)
+
+    @property
+    def ice_set(self):
+        return frozenset(self.ice)
+
+    @property
+    def mud_set(self):
+        return frozenset(self.mud)
 
     def enemy_period_lcm(self) -> int:
         p = 1
@@ -322,6 +339,10 @@ def derive_mechanics(level: Level) -> List[Mechanic]:
         m.append(Mechanic.ENEMIES)
     if level.teleporters:
         m.append(Mechanic.TELEPORTERS)
+    if level.ice:
+        m.append(Mechanic.ICE)
+    if level.mud:
+        m.append(Mechanic.MUD)
     return m
 
 

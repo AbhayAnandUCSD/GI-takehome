@@ -69,6 +69,7 @@ class Event(str, Enum):
     TELEPORT = "teleport"
     PICK_ITEM = "pick_item"
     PLACE_ITEM = "place_item"
+    SLIDE = "slide"                 # ice: the agent slid across ice terrain
     DIE_HAZARD = "die_hazard"
     DIE_ENEMY = "die_enemy"
     WIN = "win"
