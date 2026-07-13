@@ -29,6 +29,7 @@ from ..checks.coherence import Verdict, audit_coherence
 from ..config import RunConfig
 from ..dsl.schema import Substrate, derive_mechanics
 from ..engine.registry import engine_for
+from ..generation import usage
 from ..generation.llm_client import LLMClient
 from ..generation.repair import generate_and_certify
 from ..oracle.registry import oracle_for
@@ -74,7 +75,8 @@ def _verdict_dict(mv) -> dict:
 def run_library_sweep(
     corpus: List[dict], cfg: RunConfig, *, seeds=(0,), out_dir: Optional[Path] = None,
     use_llm: bool = False, model: Optional[str] = None, play: bool = True,
-    limit: Optional[int] = None, progress: Callable[[str], None] = print,
+    limit: Optional[int] = None, max_cost: Optional[float] = None, workers: int = 1,
+    progress: Callable[[str], None] = print,
 ) -> Dict:
     out_dir = Path(out_dir) if out_dir else (cfg.output_dir / "library")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -85,25 +87,53 @@ def run_library_sweep(
     mode = f"LLM {gen_cfg.model}" if use_llm else "offline mock"
     progress(f"library sweep: {len(tasks)} (prompt,seed) via {mode} -> {out_dir}")
 
-    entries: List[LibraryEntry] = []
-    for i, (it, seed) in enumerate(tasks):
+    def _safe(task):
+        it, seed = task
         try:
-            entries.append(_run_one(it, seed, gen_cfg, client, out_dir, play))
+            return _run_one(it, seed, gen_cfg, client, out_dir, play)
         except Exception as e:  # noqa: BLE001 — one bad env must not sink the sweep
-            prompt = it.get("prompt", "?")
-            entries.append(LibraryEntry(id=_slug(prompt), prompt=prompt,
-                                        substrate=it.get("substrate", "grid"),
-                                        seed=seed, error=repr(e)))
-        if (i + 1) % 10 == 0 or i + 1 == len(tasks):
-            n_ship = sum(1 for e in entries if e.shipped)
-            n_cos = sum(1 for e in entries if e.coherence_ok is False)
-            progress(f"  [{i+1}/{len(tasks)}] shipped={n_ship} incoherent={n_cos}")
+            return LibraryEntry(id=_slug(it.get("prompt", "?")), prompt=it.get("prompt", "?"),
+                                substrate=it.get("substrate", "grid"), seed=seed, error=repr(e))
+
+    def _tick(done):
+        n_ship = sum(1 for e in entries if e.shipped)
+        n_cos = sum(1 for e in entries if e.coherence_ok is False)
+        extra = f" ${usage.cost():.2f}" if use_llm else ""
+        progress(f"  [{done}/{len(tasks)}] shipped={n_ship} incoherent={n_cos}{extra}")
+
+    entries: List[LibraryEntry] = []
+    aborted = False
+    if use_llm and workers > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        chunk = max(workers * 2, workers)
+        for start in range(0, len(tasks), chunk):
+            if max_cost is not None and usage.over(max_cost):
+                progress(f"  !! spend cap ${max_cost} reached (${usage.cost():.2f}); stopping at {start}/{len(tasks)}")
+                aborted = True
+                break
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                entries.extend(ex.map(_safe, tasks[start:start + chunk]))
+            _tick(min(start + chunk, len(tasks)))
+    else:
+        for i, task in enumerate(tasks):
+            if use_llm and max_cost is not None and usage.over(max_cost):
+                progress(f"  !! spend cap ${max_cost} reached (${usage.cost():.2f}); stopping at {i}/{len(tasks)}")
+                aborted = True
+                break
+            entries.append(_safe(task))
+            if (i + 1) % 10 == 0 or i + 1 == len(tasks):
+                _tick(i + 1)
 
     summary = summarize(entries)
+    summary["aborted_on_budget"] = aborted
+    summary["mode"] = mode
+    spend = usage.snapshot() if use_llm else {}
+    summary["spend"] = spend
     (out_dir / "index.json").write_text(json.dumps(
         {"summary": summary, "entries": [_entry_public(e) for e in entries]}, indent=2))
     progress(f"library sweep done: {summary['shipped']}/{summary['n']} shipped, "
-             f"{summary['coherent']}/{summary['shipped']} coherent")
+             f"{summary['coherent']}/{summary['shipped']} coherent"
+             + (f", spend ${spend.get('total_cost', 0)}" if use_llm else ""))
     return {"summary": summary, "entries": entries, "out_dir": out_dir}
 
 
