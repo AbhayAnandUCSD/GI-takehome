@@ -25,6 +25,8 @@ from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
 
+from .entities import EnemyKind
+
 Pos = Tuple[int, int]  # (x, y): x = column 0..width-1, y = row 0..height-1
 
 
@@ -214,7 +216,7 @@ class Enemy:
     """
     path: Tuple[Pos, ...] = ()
     offset: int = 0
-    mode: str = "patrol"            # "patrol" | "chase"
+    kind: EnemyKind = EnemyKind.PATROL   # PATROL (time-deterministic) | CHASE (agent-reactive)
     start: Optional[Pos] = None     # chase: initial cell
     aggro: int = 6                  # chase: line-of-sight range (Manhattan)
 
@@ -227,7 +229,7 @@ class Enemy:
 
     @property
     def is_chase(self) -> bool:
-        return self.mode == "chase"
+        return self.kind is EnemyKind.CHASE
 
 
 @dataclass(frozen=True)

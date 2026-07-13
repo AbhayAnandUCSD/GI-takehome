@@ -11,6 +11,7 @@ import pytest
 
 from certgym.checks.pipeline import certify
 from certgym.config import RunConfig
+from certgym.dsl.entities import EnemyKind
 from certgym.dsl.schema import (
     Door, Enemy, EnvSpec, GeneratorSpec, Key, Level, ObjectiveSpec, ObjectiveType,
     RewardSpec, Substrate, Template,
@@ -475,7 +476,7 @@ def test_chase_enemy_homes_in_on_agent():
     # open 7x5; agent at (0,2), chaser at (6,2). If the agent WAITs, the chaser
     # must close the Manhattan distance every step (deterministic pursuit).
     lv = Level(width=7, height=5, agent_start=(0, 2), goal=(0, 0), horizon=50,
-               enemies=(Enemy(mode="chase", start=(6, 2), aggro=20),),
+               enemies=(Enemy(kind=EnemyKind.CHASE, start=(6, 2), aggro=20),),
                objective=ObjectiveSpec(ObjectiveType.REACH_GOAL))
     e = GridEngine.instantiate(lv); e.reset()
     d = 6
@@ -489,7 +490,7 @@ def test_chase_enemy_homes_in_on_agent():
 
 def _chase_level(**kw):
     base = dict(width=7, height=5, agent_start=(0, 2), goal=(6, 0), horizon=40,
-                enemies=(Enemy(mode="chase", start=(6, 2), aggro=10),),
+                enemies=(Enemy(kind=EnemyKind.CHASE, start=(6, 2), aggro=10),),
                 objective=ObjectiveSpec(ObjectiveType.REACH_GOAL))
     base.update(kw)
     return Level(**base)
@@ -521,7 +522,7 @@ def test_chase_snapshot_restore_and_dedup_distinguish_positions():
 def test_chase_idle_when_out_of_aggro_range():
     # aggro 2, chaser 8 cells away -> holds until the agent comes into view
     lv = Level(width=9, height=3, agent_start=(0, 1), goal=(0, 0), horizon=30,
-               enemies=(Enemy(mode="chase", start=(8, 1), aggro=2),),
+               enemies=(Enemy(kind=EnemyKind.CHASE, start=(8, 1), aggro=2),),
                objective=ObjectiveSpec(ObjectiveType.REACH_GOAL))
     e = GridEngine.instantiate(lv); e.reset()
     e.step(Action.WAIT)
@@ -533,7 +534,7 @@ def test_chase_level_unsolvable_is_provable():
     # exhausts the reachable set and proves UNSOLVABLE (completeness preserved).
     lv = Level(width=6, height=6, agent_start=(5, 5), goal=(0, 0),
                walls=((1, 0), (1, 1), (0, 1)), horizon=80,
-               enemies=(Enemy(mode="chase", start=(3, 3), aggro=10),),
+               enemies=(Enemy(kind=EnemyKind.CHASE, start=(3, 3), aggro=10),),
                objective=ObjectiveSpec(ObjectiveType.REACH_GOAL))
     res = certify(lv, GridEngine, GridBFSOracle(), CFG)
     assert not res.shipped and res.reject_stage == "oracle"
@@ -545,7 +546,7 @@ def test_mixed_patrol_and_chase_bfs_terminates_and_replays():
     # terminate with a definitive status and any witness must replay.
     lv = Level(width=8, height=6, agent_start=(0, 0), goal=(7, 5), horizon=120,
                enemies=(Enemy(path=((3, 2), (3, 3)), offset=0),
-                        Enemy(mode="chase", start=(7, 0), aggro=4)),
+                        Enemy(kind=EnemyKind.CHASE, start=(7, 0), aggro=4)),
                objective=ObjectiveSpec(ObjectiveType.REACH_GOAL))
     e = GridEngine.instantiate(lv); e.reset()
     res = GridBFSOracle().solve(e, CFG.budget)
