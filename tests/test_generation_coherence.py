@@ -42,6 +42,20 @@ def test_generated_teleporter_env_is_load_bearing():
     assert n >= 5, f"only {n}/8 teleporters load-bearing: {[(v.verdict.value) if v else None for v in vs]}"
 
 
+def test_generated_mud_env_is_load_bearing():
+    cmd = "slog through the muddy swamp to reach the exit"
+    vs = [_verdict(cmd, s, RK.MUD_PRESENT) for s in range(6)]
+    n = sum(v is not None and v.verdict == Verdict.SATISFIED for v in vs)
+    assert n >= 5, f"only {n}/6 mud crossings load-bearing: {[(v.verdict.value) if v else None for v in vs]}"
+
+
+def test_generated_ice_env_is_load_bearing():
+    cmd = "cross the icy frozen maze to the exit"
+    vs = [_verdict(cmd, s, RK.ICE_PRESENT) for s in range(6)]
+    n = sum(v is not None and v.verdict == Verdict.SATISFIED for v in vs)
+    assert n >= 4, f"only {n}/6 ice slides load-bearing: {[(v.verdict.value) if v else None for v in vs]}"
+
+
 def test_patrol_is_a_real_corridor_pace():
     # the guard should pace a real corridor (>=4 distinct cells, 2 directions), not
     # a 2-cell wiggle you walk right past.

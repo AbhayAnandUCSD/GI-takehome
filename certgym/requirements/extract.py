@@ -32,6 +32,8 @@ class RequirementKind(str, Enum):
     CARRY_ITEM = "carry_item"
     MULTI_ROOM = "multi_room"
     STAGE_ORDER = "stage_order"       # a staged quest whose stages must be a real ordered sequence
+    ICE_PRESENT = "ice_present"       # slide terrain the solution must ride
+    MUD_PRESENT = "mud_present"       # slow terrain a required crossing must pass
     # heading substrate
     HIT_TARGET = "hit_target"
     LAND_IN_ZONE = "land_in_zone"
@@ -83,6 +85,8 @@ _ENEMY = ("enemy", "enemies", "guard", "guards", "patrol", "patrolling",
           "monster", "sentry", "robber", "soldier", "zombie", "ghost",
           "guardian", "drone")
 _TELE = ("teleport", "teleporter", "portal", "warp")
+_ICE = ("ice", "icy", "slippery", "frozen", "slick", "slide")
+_MUD = ("mud", "muddy", "swamp", "bog", "sludge", "marsh", "quagmire")
 _COLLECT = ("collect", "gather", "coins", "coin", "gems", "gem", "pickups",
             "pickup", "every ", "all the")
 _CARRY = ("carry", "deliver", "bring", "pick-and-place", "pick and place",
@@ -168,6 +172,13 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
     if _has(text, *_TELE):
         reqs.append(Requirement(RequirementKind.TELEPORTER_USED,
                                 note="the teleporter should be the (near-)shortest route"))
+
+    if _has(text, *_ICE):
+        reqs.append(Requirement(RequirementKind.ICE_PRESENT,
+                                note="ice must force a slide the solution rides"))
+    if _has(text, *_MUD):
+        reqs.append(Requirement(RequirementKind.MUD_PRESENT,
+                                note="mud must slow a crossing the solution is forced through"))
 
     is_collect = _has(text, *_COLLECT)
     is_carry = _has(text, *_CARRY)

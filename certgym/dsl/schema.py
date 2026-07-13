@@ -134,6 +134,8 @@ class GeneratorSpec:
     n_teleporters: int = 0      # teleporter PAIRS
     carry_item: bool = False    # place an ITEM + TARGET (pick-and-place)
     enemy_chase: bool = False   # enemies HOME IN on the agent (reactive, not patrol)
+    n_ice: int = 0              # floor family: ice (slide) tiles
+    n_mud: int = 0              # floor family: mud (slow) tiles
     # heading substrate only; None for grid/platformer (dropped from to_dict so
     # existing spec_hash values are unchanged)
     heading: Optional["HeadingSpec"] = None
@@ -158,6 +160,12 @@ class EnvSpec:
         # nested `heading` block, so drop it when absent (preserves spec_hash).
         if self.generator.heading is None:
             d["generator"].pop("heading", None)
+        # Same for the floor-family knobs — drop when unused so pre-floor grid specs
+        # hash identically (from_dict defaults them back to 0).
+        if self.generator.n_ice == 0:
+            d["generator"].pop("n_ice", None)
+        if self.generator.n_mud == 0:
+            d["generator"].pop("n_mud", None)
         return d
 
     @staticmethod

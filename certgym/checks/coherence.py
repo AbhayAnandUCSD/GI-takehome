@@ -110,6 +110,10 @@ def _present(kind: RK, level: Level) -> bool:
         return any(getattr(e, "is_chase", False) for e in getattr(level, "enemies", ()))
     if kind == RK.TELEPORTER_USED:
         return bool(getattr(level, "teleporters", ()))
+    if kind == RK.ICE_PRESENT:
+        return bool(getattr(level, "ice", ()))
+    if kind == RK.MUD_PRESENT:
+        return bool(getattr(level, "mud", ()))
     if kind == RK.COLLECT_N:
         return bool(getattr(level, "pickups", ()))
     if kind == RK.CARRY_ITEM:
@@ -126,6 +130,9 @@ def _mech_class(kind: RK) -> str:
         RK.KEY_GATES_DOOR: _BLOCKING, RK.BUTTON_GATES_DOOR: _BLOCKING, RK.BOX_PUSH: _BLOCKING,
         RK.HAZARD_PRESENT: _CONSTRAINT, RK.PATROL_ENEMY: _CONSTRAINT, RK.CHASE_ENEMY: _CONSTRAINT,
         RK.TELEPORTER_USED: _SHORTCUT,
+        # ice/mud are load-bearing iff the crossing is FORCED (only path) -> BLOCKING:
+        # make the tiles impassable, unsolvable => you must cross them.
+        RK.ICE_PRESENT: _BLOCKING, RK.MUD_PRESENT: _BLOCKING,
         RK.COLLECT_N: _OBJECTIVE, RK.CARRY_ITEM: _OBJECTIVE, RK.REACH_GOAL: _OBJECTIVE,
         RK.MULTI_ROOM: _STRUCTURAL,
     }.get(kind, _STRUCTURAL)
@@ -148,6 +155,10 @@ def _ablate(kind: RK, level: Level) -> Level:
         return replace(level, enemies=tuple(e for e in level.enemies if not e.is_chase))
     if kind == RK.TELEPORTER_USED:
         return replace(level, teleporters=())
+    if kind == RK.ICE_PRESENT:      # ice -> impassable wall (test forced crossing)
+        return replace(level, walls=tuple(sorted(set(level.walls) | set(level.ice))), ice=())
+    if kind == RK.MUD_PRESENT:      # mud -> impassable wall
+        return replace(level, walls=tuple(sorted(set(level.walls) | set(level.mud))), mud=())
     return level
 
 

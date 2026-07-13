@@ -75,6 +75,8 @@ _TABLE = {
     ],
     "teleporter": [((), "🌀", "portal")],
     "button": [((), "🔘", "button")],
+    "ice": [(("frozen", "glacier"), "❄️", "frost"), ((), "🧊", "ice")],
+    "mud": [(("swamp", "bog", "marsh"), "🥾", "swamp"), ((), "🟤", "mud")],
 }
 
 

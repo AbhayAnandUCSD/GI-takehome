@@ -437,7 +437,8 @@ def materialize(spec: EnvSpec) -> Level:
     # have room — but never the ceiling (bigger grids blow the oracle's search budget
     # on staged/collect quests). Simple envs stay small (fast, tight).
     n_gadgets = (bool(g.n_keys) + bool(g.n_boxes) + bool(g.n_hazards)
-                 + bool(g.n_teleporters) + bool(g.n_buttons))
+                 + bool(g.n_teleporters) + bool(g.n_buttons)
+                 + bool(g.n_ice) + bool(g.n_mud))
     lo = min(hi, 6 + 3 * n_gadgets)
     W = _clamp(g.width, lo, hi)
     H = _clamp(g.height, lo, hi)
@@ -681,7 +682,40 @@ def materialize(spec: EnvSpec) -> Level:
                 spine.update(pe)
             boxes.append(G)
 
-    # --- teleporters -------------------------------------------------------- #
+    # --- floor family: ice (slide) / mud (slow) on a forced crossing -------- #
+    # Carve a chokepoint (a cut on the way to the goal) and fill the gap + a short
+    # straight run with the floor tile, so the agent MUST cross it. Load-bearing by
+    # construction: the tile ablation (ice/mud -> wall) closes the cut -> unsolvable.
+    # One floor gate only, and not stacked on a box gate (avoids over-constraint).
+    ice: List[Pos] = []
+    mud: List[Pos] = []
+    floor_kind = ("mud", mud, g.n_mud) if g.n_mud > 0 else (("ice", ice, g.n_ice) if g.n_ice > 0 else None)
+    if floor_kind is not None and gate_target is not None and not box_gate_placed:
+        _kname, _klist, _kn = floor_kind
+        carved = _carve_choke(agent, gate_target, walls, occupied, door_cells, W, H,
+                              extra_block=hazard_set | set(boxes), rng=rng)
+        if carved is not None:
+            gap, new_walls = carved
+            newly = new_walls - walls
+            walls = new_walls
+            free[:] = [c for c in free if c not in newly]
+            reachable[:] = [c for c in reachable if c not in newly]
+            # the gap + up to _kn-1 free spine-neighbours along a straight run
+            cells = [gap]
+            path = _bfs_path(agent, gate_target, W, H, walls | hazard_set) or []
+            if gap in path:
+                gi = path.index(gap)
+                for j in range(gi + 1, min(gi + _kn, len(path))):    # extend toward goal
+                    c = path[j]
+                    if c in occupied or c in door_cells or c == gate_target:
+                        break
+                    cells.append(c)
+            for c in cells:
+                occupied.add(c)
+                _klist.append(c)
+            spine.update(cells)
+            if path:
+                spine.update(path)
     teleporters: List[Teleporter] = []
     # ONE load-bearing portal: seal the goal in a pocket whose only entrance is the
     # teleporter (remove it => goal unreachable). In a fully-connected grid a portal
@@ -781,6 +815,7 @@ def materialize(spec: EnvSpec) -> Level:
         keys=tuple(keys), doors=tuple(doors), buttons=tuple(buttons),
         pickups=tuple(pickups), item=item, target=target,
         boxes=tuple(boxes), enemies=tuple(enemies), teleporters=tuple(teleporters),
+        ice=tuple(sorted(ice)), mud=tuple(sorted(mud)),
         objective=spec.objective, stages=spec.stages, reward=spec.reward,
         horizon=spec.horizon, seed=spec.seed,
     )
