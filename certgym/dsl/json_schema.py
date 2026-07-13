@@ -173,11 +173,13 @@ def build_env_schema(substrate: Substrate = Substrate.GRID) -> dict:
             "enemy_chase": {"type": "boolean", "description": "If true, enemies HOME IN on the "
                             "agent (reactive pursuit) instead of patrolling; use for chase/hunt "
                             "themes. Forces a single chaser and a grid <=12x12."},
+            "n_ice": _int("Ice (slide) tiles — the agent slides across them (0-6).", maximum=6),
+            "n_mud": _int("Mud (slow) tiles — a step into mud costs 2 ticks (0-6).", maximum=6),
         },
         "required": [
             "template", "width", "height", "wall_density", "n_rooms", "n_hazards",
             "n_keys", "n_buttons", "n_pickups", "n_boxes", "n_enemies",
-            "n_teleporters", "carry_item", "enemy_chase",
+            "n_teleporters", "carry_item", "enemy_chase", "n_ice", "n_mud",
         ],
     }
 
@@ -258,6 +260,7 @@ def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: st
             n_pickups=g["n_pickups"], n_boxes=g["n_boxes"], n_enemies=g["n_enemies"],
             n_teleporters=g["n_teleporters"], carry_item=g["carry_item"],
             enemy_chase=g.get("enemy_chase", False),
+            n_ice=g.get("n_ice", 0), n_mud=g.get("n_mud", 0),
         ),
         reward=RewardSpec(
             sparse_goal_value=r["sparse_goal_value"], log_dense=r["log_dense"],

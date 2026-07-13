@@ -35,6 +35,8 @@ class GridEngine(Engine):
         # static lookups
         self._walls = level.wall_set
         self._hazards = level.hazard_set
+        self._ice = level.ice_set          # slide terrain (empty => no behavior change)
+        self._mud = level.mud_set          # slow terrain (a move INTO mud costs 2 ticks)
         self._key_at: Dict[Pos, int] = {k.pos: i for i, k in enumerate(level.keys)}
         self._door_at: Dict[Pos, int] = {d.pos: i for i, d in enumerate(level.doors)}
         self._button_at: Dict[Pos, int] = {b: i for i, b in enumerate(level.buttons)}
@@ -268,7 +270,35 @@ class GridEngine(Engine):
 
         # plain move onto floor / special tile
         self.agent = tgt
-        return self._enter_effects(tgt)
+        event = self._enter_effects(tgt)
+        # ICE: if we landed on ice (and didn't teleport off it), slide.
+        if tgt in self._ice and not self.dead and self.agent == tgt:
+            event = self._slide(dx, dy)
+        # MUD: a move that comes to rest ON mud costs an extra tick (slow).
+        if not self.dead and self.agent in self._mud:
+            self.t += 1
+        return event
+
+    def _slide(self, dx, dy) -> Event:
+        """Hybrid ice slide: keep moving in (dx, dy) while on ice; stop on the first
+        non-ice walkable cell, or on the last ice cell before a wall/box/closed-door/
+        edge. Resolves tile effects at each cell entered; a slid-into hazard is death;
+        a teleport ends the slide."""
+        while True:
+            cur = self.agent
+            nxt = (cur[0] + dx, cur[1] + dy)
+            if (not self.level.in_bounds(nxt) or nxt in self._walls
+                    or nxt in set(self.boxes)
+                    or (nxt in self._door_at and self._door_at[nxt] not in self.doors_open)):
+                return Event.SLIDE                     # blocked ahead -> stop on this ice cell
+            if nxt in self._hazards:
+                self.agent = nxt
+                self.dead = True
+                return Event.DIE_HAZARD                 # slid into lava
+            self.agent = nxt
+            self._enter_effects(nxt)                    # collect/key/button/item/teleport
+            if self.agent != nxt or nxt not in self._ice:
+                return Event.SLIDE                       # teleported OR reached solid ground
 
     def _enter_effects(self, cell: Pos, allow_teleport: bool = True) -> Event:
         event = Event.MOVE

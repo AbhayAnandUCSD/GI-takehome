@@ -25,12 +25,21 @@ _ADVICE = {
     "degeneracy_post": "The solution was trivial (too few steps). Increase the grid size or the "
                        "distance between the start and the objective so it takes real effort. A "
                        "multi-stage quest must make EACH stage require real traversal.",
+    "coherence": "A requested mechanic was COSMETIC — the level is solvable while ignoring it "
+                 "(so the prompt isn't honored). The mechanic must be LOAD-BEARING: a key must "
+                 "gate the only path to the goal; a box must block the sole passage; a hazard must "
+                 "force a detour; a guard must threaten the route. Use a BIGGER grid, higher "
+                 "wall_density, and a ROOMS or CORRIDORS template so a genuine chokepoint exists, "
+                 "and don't add mechanics the objective doesn't need.",
 }
 
 
 def describe_failure(cert: CertResult) -> str:
     stage = cert.reject_stage or "unknown"
     advice = _ADVICE.get(stage, "Regenerate a simpler, clearly-solvable environment.")
+    # coherence names the exact offending mechanic — surface it verbatim.
+    if stage == "coherence" and cert.coherence is not None and cert.coherence.reject_reason:
+        advice = f"{cert.coherence.reject_reason}. {advice}"
     return (
         f"Your previous environment was REJECTED at the '{stage}' check.\n"
         f"Reason: {cert.reject_reason}\n"

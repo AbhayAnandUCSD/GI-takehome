@@ -47,9 +47,15 @@ def generate_and_certify(command: str, cfg: RunConfig, seed: int,
     feedback = None
     spec = level = cert = None
     for attempt in range(cfg.max_repairs + 1):
-        spec = generate_spec(command, cfg, seed, feedback, client=client, substrate=substrate)
+        # Bump the materialize seed per attempt: the load-bearing construction is a
+        # deterministic function of the spec, so re-materializing the SAME spec gives
+        # the SAME (cosmetic) level ⇒ zero repair lift. A fresh seed explores a new
+        # geometry where the carve/detour/verify can succeed (works for the offline
+        # mock too, which ignores the LLM feedback text).
+        gen_seed = seed * (cfg.max_repairs + 1) + attempt   # disjoint per-seed ranges
+        spec = generate_spec(command, cfg, gen_seed, feedback, client=client, substrate=substrate)
         level = materialize(spec)
-        cert = certify(level, engine_cls, oracle, cfg)
+        cert = certify(level, engine_cls, oracle, cfg, command=command)
         if cert.shipped:
             return GenResult(command, spec, level, cert, attempt, True)
         feedback = describe_failure(cert)

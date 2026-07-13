@@ -121,6 +121,8 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     n_boxes = rng.randint(1, 2) if _has(text, "push", "sokoban", "crate", "block", "box") else 0
     n_enemies = rng.randint(1, 2) if _has(text, "enemy", "enemies", "guard", "monster", "patrol") else 0
     n_teleporters = rng.randint(1, 1) if _has(text, "teleport", "portal", "warp") else 0
+    n_ice = rng.randint(2, 4) if _has(text, "ice", "icy", "slippery", "frozen", "slick", "slide") else 0
+    n_mud = rng.randint(2, 3) if _has(text, "mud", "muddy", "swamp", "bog", "sludge", "marsh") else 0
 
     # reactive (homing) enemy instead of a fixed patrol
     enemy_chase = _has(text, "chase", "hunt", "pursue", "seek", "hunter", "chaser", "stalk", "homing")
@@ -199,6 +201,7 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
         n_rooms=n_rooms, n_hazards=n_hazards, n_keys=n_keys, n_buttons=n_buttons,
         n_pickups=n_pickups, n_boxes=n_boxes, n_enemies=n_enemies,
         n_teleporters=n_teleporters, carry_item=carry_item, enemy_chase=enemy_chase,
+        n_ice=n_ice, n_mud=n_mud,
     )
     return EnvSpec(
         substrate=substrate,

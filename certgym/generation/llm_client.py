@@ -13,10 +13,15 @@ import json
 from typing import List, Optional
 
 from ..config import RunConfig
+from . import usage
 
 
 class LLMError(RuntimeError):
     pass
+
+
+# Reasoning models (gpt-5 family, o-series) reject a non-default temperature.
+_FIXED_TEMP_PREFIXES = ("gpt-5", "o1", "o3", "o4")
 
 
 def _png_data_uri(frame, min_side: int = 480) -> str:
@@ -61,6 +66,12 @@ class LLMClient:
             self._client = OpenAI(api_key=self.cfg.api_key(), base_url=self.cfg.resolved_base_url())
         return self._client
 
+    def _temp(self, value: float) -> dict:
+        """Temperature kwarg — omitted for reasoning models that reject it."""
+        if self.cfg.model.startswith(_FIXED_TEMP_PREFIXES):
+            return {}
+        return {"temperature": value}
+
     # ------------------------------------------------------------------ #
     def structured(self, *, system: str, user: str, schema: dict, schema_name: str,
                    max_retries: int = 2) -> dict:
@@ -81,8 +92,9 @@ class LLMClient:
                         "type": "json_schema",
                         "json_schema": {"name": schema_name, "schema": schema, "strict": True},
                     },
-                    temperature=0.7,
+                    **self._temp(0.7),
                 )
+                usage.record(self.cfg.model, getattr(resp, "usage", None))
                 content = resp.choices[0].message.content
                 return json.loads(content)
             except Exception as e:  # noqa: BLE001
@@ -109,8 +121,9 @@ class LLMClient:
                         {"role": "system", "content": system},
                         {"role": "user", "content": user},
                     ],
-                    temperature=0.7,
+                    **self._temp(0.7),
                 )
+                usage.record(self.cfg.model, getattr(resp, "usage", None))
                 content = resp.choices[0].message.content
                 if not content:
                     raise LLMError("empty completion")
@@ -154,8 +167,9 @@ class LLMClient:
                         "type": "json_schema",
                         "json_schema": {"name": schema_name, "schema": schema, "strict": True},
                     },
-                    temperature=0.3,
+                    **self._temp(0.3),
                 )
+                usage.record(self.cfg.model, getattr(resp, "usage", None))
                 out = json.loads(resp.choices[0].message.content)
                 act = out.get("action")
                 if act not in options:

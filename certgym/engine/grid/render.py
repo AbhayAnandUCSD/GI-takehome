@@ -32,6 +32,8 @@ COLORS = {
     "enemy": (150, 32, 40),
     "teleport": (86, 118, 220),
     "agent": (52, 96, 210),
+    "ice": (178, 224, 246),
+    "mud": (122, 96, 66),
 }
 
 
@@ -50,6 +52,14 @@ def render_frame(engine) -> np.ndarray:
     for y in range(lv.height + 1):
         d.line([0, y * S, W, y * S], fill=COLORS["grid"])
 
+    # floor-family terrain (drawn first, under everything)
+    for c in lv.ice:
+        ox, oy = org(c)
+        d.rectangle([ox, oy, ox + S - 1, oy + S - 1], fill=COLORS["ice"])
+        d.line([ox + 2, oy + S - 3, ox + S - 3, oy + 2], fill=(230, 245, 252), width=1)
+    for c in lv.mud:
+        ox, oy = org(c)
+        d.rectangle([ox, oy, ox + S - 1, oy + S - 1], fill=COLORS["mud"])
     for w in lv.walls:
         _wall(d, *org(w), S)
     for h in lv.hazards:

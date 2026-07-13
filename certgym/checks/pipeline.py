@@ -23,6 +23,7 @@ from ..engine.base import Engine
 from ..engine.types import Action
 from ..oracle.base import Oracle
 from ..oracle.result import OracleResult, OracleStatus
+from .coherence import CoherenceReport, audit_coherence
 from .degeneracy import already_solved, is_trivial, naive_solvable
 
 
@@ -41,6 +42,7 @@ class CertResult:
     stages: List[CheckOutcome] = field(default_factory=list)
     witness: Optional[List[Action]] = None
     oracle_result: Optional[OracleResult] = None
+    coherence: Optional[CoherenceReport] = None
     reject_stage: Optional[str] = None
     reject_reason: str = ""
 
@@ -49,7 +51,8 @@ class CertResult:
         return len(self.witness) if self.witness else 0
 
 
-def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConfig) -> CertResult:
+def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConfig,
+            command: str = "") -> CertResult:
     res = CertResult(shipped=False, level=level)
 
     def record(stage: str, passed: bool, detail: dict, t0: float) -> bool:
@@ -131,6 +134,27 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
                   {"reason": f"trivial: solved in {replay_len} < {min_len} steps"}
                   if trivial else {"len": replay_len}, t0):
         return res
+
+    # 7. coherence: every requested mechanic must be LOAD-BEARING. Runs LAST (it's
+    #    the priciest — N ablation oracle runs — and only fully-passing envs pay it).
+    #    Grid BFS is complete so the verdict is a proof ⇒ HARD-REJECT a cosmetic/
+    #    missing/mis-ordered mechanic. Positive-only substrates (platformer/heading)
+    #    can't PROVE necessity, so their coherence report is a WARN, never a reject.
+    if cfg.gate_coherence:
+        t0 = time.perf_counter()
+        report = audit_coherence(command, level, engine_cls, oracle, cfg.budget,
+                                 witness=res.witness)
+        res.coherence = report
+        is_grid = engine_cls.__name__.lower().startswith("grid")
+        if is_grid:
+            if not record("coherence", report.ok,
+                          {"reason": report.reject_reason} if not report.ok else {}, t0):
+                return res
+        else:  # warn only — never blocks a positive-only substrate
+            res.stages.append(CheckOutcome(
+                "coherence", True,
+                {"warn": report.reject_reason} if not report.ok else {},
+                (time.perf_counter() - t0) * 1000))
 
     res.shipped = True
     return res

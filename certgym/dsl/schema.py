@@ -70,6 +70,8 @@ class Mechanic(str, Enum):
     ENEMIES = "enemies"        # patrolling deadly entities
     TELEPORTERS = "teleporters"
     MULTI_ROOM = "multi_room"
+    ICE = "ice"                   # slide terrain
+    MUD = "mud"                   # slow terrain
 
 
 # --------------------------------------------------------------------------- #
@@ -132,6 +134,8 @@ class GeneratorSpec:
     n_teleporters: int = 0      # teleporter PAIRS
     carry_item: bool = False    # place an ITEM + TARGET (pick-and-place)
     enemy_chase: bool = False   # enemies HOME IN on the agent (reactive, not patrol)
+    n_ice: int = 0              # floor family: ice (slide) tiles
+    n_mud: int = 0              # floor family: mud (slow) tiles
     # heading substrate only; None for grid/platformer (dropped from to_dict so
     # existing spec_hash values are unchanged)
     heading: Optional["HeadingSpec"] = None
@@ -156,6 +160,12 @@ class EnvSpec:
         # nested `heading` block, so drop it when absent (preserves spec_hash).
         if self.generator.heading is None:
             d["generator"].pop("heading", None)
+        # Same for the floor-family knobs — drop when unused so pre-floor grid specs
+        # hash identically (from_dict defaults them back to 0).
+        if self.generator.n_ice == 0:
+            d["generator"].pop("n_ice", None)
+        if self.generator.n_mud == 0:
+            d["generator"].pop("n_mud", None)
         return d
 
     @staticmethod
@@ -267,6 +277,13 @@ class Level:
     reward: RewardSpec = field(default_factory=RewardSpec)
     horizon: int = 200
     seed: int = 0
+    # Floor family (terrain effects). Appended at the end so positional Level
+    # construction is unaffected. ICE = slide (hybrid: the agent keeps moving in the
+    # entry direction until it reaches non-ice floor OR a wall/obstacle). MUD = slow
+    # (a step INTO mud costs 2 ticks). Both are pure functions of terrain, so the
+    # oracle stays complete and witnesses stay reproducible.
+    ice: Tuple[Pos, ...] = ()
+    mud: Tuple[Pos, ...] = ()
 
     # -- convenience -------------------------------------------------------- #
     def resolved_stages(self) -> Tuple[Tuple[ObjectiveSpec, ...], ...]:
@@ -284,6 +301,14 @@ class Level:
     @property
     def hazard_set(self):
         return frozenset(self.hazards)
+
+    @property
+    def ice_set(self):
+        return frozenset(self.ice)
+
+    @property
+    def mud_set(self):
+        return frozenset(self.mud)
 
     def enemy_period_lcm(self) -> int:
         p = 1
@@ -322,6 +347,10 @@ def derive_mechanics(level: Level) -> List[Mechanic]:
         m.append(Mechanic.ENEMIES)
     if level.teleporters:
         m.append(Mechanic.TELEPORTERS)
+    if level.ice:
+        m.append(Mechanic.ICE)
+    if level.mud:
+        m.append(Mechanic.MUD)
     return m
 
 

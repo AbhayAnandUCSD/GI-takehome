@@ -1,0 +1,21 @@
+{
+  "command": "a robber hunts you through the maze to the exit",
+  "ok": false,
+  "reason": "chase_enemy is cosmetic: no effect on the optimal path (len 21==21)",
+  "verdicts": [
+    {
+      "requirement": "chase_enemy",
+      "verdict": "cosmetic",
+      "method": "ablation",
+      "detail": "no effect on the optimal path (len 21==21)",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

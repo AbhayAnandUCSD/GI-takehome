@@ -1,0 +1,21 @@
+{
+  "command": "use the teleporter to reach the exit",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "teleporter_used",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "the shortcut was the only route",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}
