@@ -731,9 +731,11 @@ def materialize(spec: EnvSpec) -> Level:
     # --- enemies ----------------------------------------------------------- #
     enemies: List[Enemy] = []
     if g.enemy_chase and g.n_enemies > 0:
-        # a SINGLE homing enemy (capped at 1 so BFS stays tractable), started as
-        # far from the agent as possible so the pursuit is a real threat, not a
-        # spawn-kill.
+        # a SINGLE homing enemy (capped at 1 so BFS stays tractable), started as far
+        # from the agent as possible so the pursuit is a real threat, not a spawn-kill.
+        # (A mid-path spawn seals the corridor -> unsolvable; making the chaser
+        #  genuinely load-bearing AND solvable needs oracle-verify — deferred; the
+        #  coherence gate flags a cosmetic chaser and repair re-rolls.)
         for c in reachable:  # reachable is farthest-first
             if c not in occupied and c != agent:
                 enemies.append(Enemy(kind=EnemyKind.CHASE, start=c, aggro=min(6, max(W, H))))
