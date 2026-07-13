@@ -248,6 +248,52 @@ def test_lofted_throw_lands_in_zone_and_certifies():
         assert won, f"loft seed {seed}: witness did not replay to a win"
 
 
+def test_twinstick_arena_navigates_and_fires():
+    """Phase 3: twin-stick. A MOBILE agent must navigate around cover (which blocks
+    the start->target LOS), turn to aim, and fire. The gate ships it and the witness
+    replays; the agent-reactive chaser is threaded in the key (NEVER folded)."""
+    from certgym.engine.heading.arena import ArenaEngine
+    from certgym.engine.heading.level import seg_blocked
+
+    def _spec_arena(seed, chase=False):
+        return EnvSpec(
+            substrate=Substrate.HEADING,
+            objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+            generator=GeneratorSpec(template=Template.OPEN, width=16, height=12,
+                                    heading=HeadingSpec(world_plane="topdown_arena",
+                                                        target_motion="chase" if chase else "static")),
+            reward=RewardSpec(), horizon=800, seed=seed, command="twin-stick arena")
+
+    for seed in range(4):
+        level = materialize(_spec_arena(seed))
+        # instantiate() dispatches HEADING -> ArenaEngine for arena levels
+        eng = HeadingEngine.instantiate(level)
+        assert isinstance(eng, ArenaEngine)
+        # non-trivial by construction: the direct start->target line is blocked
+        assert seg_blocked(level.agent_start[0], level.agent_start[1],
+                           level.target.rect.cx, level.target.rect.cy, level.obstacles)
+        res = HeadingSearchOracle().solve(HeadingEngine.instantiate(level), _budget())
+        assert res.status == OracleStatus.SOLVABLE and res.witness, f"arena seed {seed} not solved"
+        fresh = HeadingEngine.instantiate(level); fresh.reset()
+        won = False
+        for a in res.witness:
+            sr = fresh.step(a)
+            if sr.terminated:
+                won = sr.success
+                break
+        assert won, f"arena seed {seed}: witness did not replay to a win"
+
+    # chaser is genuine state: moving it changes the visited key (never folded)
+    clevel = materialize(_spec_arena(0, chase=True))
+    assert clevel.chaser is not None
+    e = HeadingEngine.instantiate(clevel); e.reset()
+    b = _budget()
+    k0 = e.abstract_key(b.pos_cell, b.vel_bucket)
+    for _ in range(10):
+        e.step(Action.THRUST)                    # move; the chaser reacts -> key changes
+    assert e.abstract_key(b.pos_cell, b.vel_bucket) != k0
+
+
 def test_naive_win_is_rejected_by_the_gate():
     """A level whose DEFAULT aim already hits must be rejected at degeneracy_naive
     (never shipped) — the difficulty gate on a positive-only substrate."""

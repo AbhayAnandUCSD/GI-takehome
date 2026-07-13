@@ -535,3 +535,34 @@ class HeadingPolicy:
         des_ax = min(max(des_ax, 1), aim_max)
         des_ay = min(max(des_ay, -aim_max), 2)
         return des_ax, des_ay
+
+
+class ArenaPolicy:
+    """Twin-stick reactive controller (Family 3). DELIBERATELY greedy: it turns to
+    face the target and thrusts straight at it, firing when close — but it does NOT
+    navigate around cover (so it fires into walls and misses) and does NOT evade the
+    chaser (so it gets caught). The oracle proves the level beatable; this agent
+    usually doesn't. ``act`` never raises."""
+
+    def act(self, state: dict) -> Action:
+        try:
+            return self._act(state)
+        except Exception:
+            return Action.WAIT
+
+    def _act(self, state: dict) -> Action:
+        import math
+        if state.get("target_destroyed"):
+            return Action.WAIT
+        ax, ay = state["agent"]
+        tr = state["target"]
+        tx, ty = float(tr[0]) + float(tr[2]) / 2.0, float(tr[1]) + float(tr[3]) / 2.0
+        desired = math.degrees(math.atan2(-(ty - ay), tx - ax))
+        err = (desired - float(state.get("heading_deg", 0.0)) + 180.0) % 360.0 - 180.0
+        if abs(err) > 10.0:
+            # heading_deg increases when heading turns 'up' => TURN_LEFT raises it
+            return Action.TURN_LEFT if err > 0 else Action.TURN_RIGHT
+        dist = math.hypot(tx - ax, ty - ay)
+        if dist < 260.0 and state.get("bullet") is None:
+            return Action.FIRE          # fires even if a wall blocks LOS (the blind spot)
+        return Action.THRUST

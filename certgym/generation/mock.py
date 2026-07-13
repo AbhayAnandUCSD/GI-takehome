@@ -65,6 +65,12 @@ def _heading_spec(text: str, command: str, seed: int, rng: random.Random) -> Env
     if _has(text, "cornhole", "beanbag", "bean bag", "toss", "lob into", "into the hole",
             "into the bucket", "landing zone", "drop zone", "top-down", "top down"):
         world_plane, projectile_mode, target_motion = "topdown_loft", "lofted", "static"
+    # twin-stick arena: a mobile agent that steers to navigate + fires straight
+    elif _has(text, "twin-stick", "twin stick", "turret", "tank", "navigate and shoot",
+              "steer and shoot", "arena", "run and gun", "flank", "cover"):
+        world_plane, projectile_mode = "topdown_arena", "straight"
+        target_motion = "chase" if _has(text, "chase", "hunt", "pursue", "hunter",
+                                        "stalk", "guard", "drone chases") else "static"
     else:
         world_plane, projectile_mode = "sideview", "ballistic"
 

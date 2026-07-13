@@ -40,6 +40,9 @@ class HeadingEngine(Engine):
     # ------------------------------------------------------------------ #
     @classmethod
     def validate(cls, level: HeadingLevel) -> List[str]:
+        if level.world_plane == "topdown_arena":
+            from .arena import ArenaEngine
+            return ArenaEngine.validate(level)
         r: List[str] = []
         if level.world_w <= 0 or level.world_h <= 0:
             r.append("non-positive world dimensions")
@@ -58,15 +61,19 @@ class HeadingEngine(Engine):
         return r
 
     @classmethod
-    def instantiate(cls, level: HeadingLevel) -> "HeadingEngine":
+    def instantiate(cls, level: HeadingLevel):
+        if level.world_plane == "topdown_arena":
+            from .arena import ArenaEngine
+            return ArenaEngine(level)
         return cls(level)
 
     @classmethod
     def naive_policies(cls):
         """Brain-dead baselines the difficulty gate probes. If ANY trivially wins,
-        certify rejects the level — so a shipped heading env provably needs
-        deliberate aim. These fire a few FIXED aims; the generator guarantees none
-        of them (in particular the default aim) already hits."""
+        certify rejects the level. Returns BOTH the aim-launch baselines and the
+        twin-stick arena baselines: each engine treats actions from the other family
+        as no-ops, so the combined list is safe whichever world_plane instantiate()
+        dispatched to (naive_policies has no level to branch on)."""
         def fire_now(obs):
             return Action.FIRE
 
@@ -75,13 +82,15 @@ class HeadingEngine(Engine):
                 return nudge if int(obs.get("t", 0)) < k else Action.FIRE
             return act
 
-        return [
+        launch = [
             ("fire-default-aim", fire_now),
             ("up4+fire", sweep_fire(Action.AIM_UP, 4)),
             ("down4+fire", sweep_fire(Action.AIM_DOWN, 4)),
             ("right4+fire", sweep_fire(Action.AIM_RIGHT, 4)),
             ("left4+fire", sweep_fire(Action.AIM_LEFT, 4)),
         ]
+        from .arena import ArenaEngine
+        return launch + ArenaEngine.naive_policies()
 
     # ------------------------------------------------------------------ #
     def reset(self) -> Observation:

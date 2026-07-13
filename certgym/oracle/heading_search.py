@@ -52,13 +52,11 @@ class HeadingSearchOracle(Oracle):
                 return result
         return result
 
-    def _solve_once(self, engine, budget: SearchBudget) -> OracleResult:
+    def _launch_setup(self, engine, budget):
+        """Family 1/2 (aim-launch): aim-nudge macros + FIRE-to-resolution, guided by
+        a 'point at the target' heuristic in aim-unit space."""
         lv = engine.level
-        fire_macro = [Action.FIRE] + [Action.WAIT] * (lv.flight_cap + 2)
-        macros = _AIM_MACROS + [fire_macro]
-
-        # aim that points straight at the target (gravity-ignoring) — a cheap
-        # heuristic goal in aim-unit space; the launch macro then nudges to it.
+        macros = _AIM_MACROS + [[Action.FIRE] + [Action.WAIT] * (lv.flight_cap + 2)]
         lx, ly = lv.launcher
         tx, ty = lv.target.rect.cx, lv.target.rect.cy
         span = math.hypot(tx - lx, ty - ly) or 1.0
@@ -68,6 +66,33 @@ class HeadingSearchOracle(Oracle):
         def heuristic() -> float:
             ax, ay = engine.aim
             return 0.5 * (abs(ax - des_ax) + abs(ay - des_ay))
+        return macros, heuristic
+
+    def _arena_setup(self, engine, budget):
+        """Family 3 (twin-stick): turn/thrust/wait nav macros + a FIRE-to-resolution
+        straight shot, guided by distance-to-target (get close => usually LOS)."""
+        lv = engine.level
+        k = budget.macro_frames
+        bullet_cap = int(math.hypot(lv.world_w, lv.world_h) / max(1.0, lv.bullet_speed * lv.dt)) + 4
+        macros = [
+            [Action.TURN_LEFT] * k, [Action.TURN_RIGHT] * k, [Action.THRUST] * k,
+            [Action.WAIT],
+            [Action.FIRE] + [Action.WAIT] * bullet_cap,
+        ]
+        px_per_frame = max(lv.move_speed * lv.dt, 1e-6)
+
+        def heuristic() -> float:
+            ax, ay = engine.pos
+            tr = engine._target()
+            return math.hypot(tr.cx - ax, tr.cy - ay) / px_per_frame
+        return macros, heuristic
+
+    def _solve_once(self, engine, budget: SearchBudget) -> OracleResult:
+        lv = engine.level
+        if getattr(lv, "world_plane", "") == "topdown_arena":
+            macros, heuristic = self._arena_setup(engine, budget)
+        else:
+            macros, heuristic = self._launch_setup(engine, budget)
 
         def replay(prefix: List[Action]):
             engine.reset()

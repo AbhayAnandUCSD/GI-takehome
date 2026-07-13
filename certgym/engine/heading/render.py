@@ -14,7 +14,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .level import launch_velocity, step_projectile
+from .level import heading_dir, launch_velocity, step_projectile
 
 SKY = (222, 236, 247)
 GROUND = (70, 78, 92)
@@ -74,10 +74,50 @@ def _power_bar(d, engine):
     d.rectangle([8, 8, 8 + int(100 * frac), 18], fill=POWER_FG)
 
 
+ARENA_BG = (196, 204, 214)
+WALL = (66, 72, 86)
+CHASER = (198, 60, 56)
+BULLET = (34, 38, 48)
+
+
 def render_frame(engine) -> np.ndarray:
-    if engine.level.world_plane == "topdown_loft":
+    plane = engine.level.world_plane
+    if plane == "topdown_loft":
         return _render_topdown(engine)
+    if plane == "topdown_arena":
+        return _render_arena(engine)
     return _render_side(engine)
+
+
+def _render_arena(engine) -> np.ndarray:
+    lv = engine.level
+    W, H = int(lv.world_w), int(lv.world_h)
+    img = Image.new("RGB", (W, H), WIN_FLASH if engine.hit else ARENA_BG)
+    d = ImageDraw.Draw(img)
+
+    for o in lv.obstacles:                          # cover walls (block movement + LOS)
+        d.rectangle([o.x, o.y, o.x + o.w, o.y + o.h], fill=WALL)
+
+    tr = lv.target.rect_at(engine.t)                # target
+    _bullseye(d, tr.cx, tr.cy, min(tr.w, tr.h) / 2)
+
+    if engine.bullet is not None:                   # straight-line bullet
+        bx, by, bvx, bvy = engine.bullet
+        mag = math.hypot(bvx, bvy) or 1.0
+        d.line([bx - bvx / mag * 10, by - bvy / mag * 10, bx, by], fill=BULLET, width=3)
+
+    if engine.chaser_pos is not None:               # reactive chaser (menacing)
+        cx, cy = engine.chaser_pos
+        d.ellipse([cx - 11, cy - 11, cx + 11, cy + 11], fill=CHASER, outline=(90, 20, 20))
+        for ex in (cx - 4, cx + 4):
+            d.ellipse([ex - 2, cy - 3, ex + 2, cy + 1], fill=(255, 255, 255))
+
+    ax, ay = engine.pos                             # agent + real heading arrow
+    r = lv.agent_radius
+    dx, dy = heading_dir(lv, engine.heading_u)
+    d.ellipse([ax - r, ay - r, ax + r, ay + r], fill=LAUNCH, outline=(20, 40, 110))
+    d.line([ax, ay, ax + dx * (r + 14), ay + dy * (r + 14)], fill=BARREL, width=4)
+    return np.asarray(img, dtype=np.uint8)
 
 
 def _render_side(engine) -> np.ndarray:

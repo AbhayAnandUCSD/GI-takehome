@@ -17,7 +17,7 @@ import dataclasses
 from pathlib import Path
 from typing import List, Optional
 
-from ..agent.policy import HeadingPolicy
+from ..agent.policy import ArenaPolicy, HeadingPolicy
 from ..config import RunConfig
 from ..dsl.schema import Substrate
 from ..engine.registry import engine_for
@@ -38,6 +38,8 @@ SHOWCASE = [
     "hit the flying drone",                          # Phase 2a
     "cornhole beanbag toss into the drop zone",      # Phase 2b: top-down loft (deltaY = loft)
     "lob into the landing zone in low gravity",      # Phase 2b
+    "twin-stick: flank the target behind cover",     # Phase 3: navigate + aim + fire
+    "tank arena, hunt the target while a drone chases you",  # Phase 3: + reactive chaser
 ]
 
 
@@ -59,7 +61,6 @@ def _agent_actions(engine_cls, level, policy, cap: int) -> List[Action]:
 def heading_showcase(cfg: RunConfig, commands: Optional[List[str]] = None, seeds: int = 1,
                      single_command: Optional[str] = None):
     engine_cls = engine_for(Substrate.HEADING)
-    policy = HeadingPolicy()
     out = cfg.output_dir / "heading"
     out.mkdir(parents=True, exist_ok=True)
     gif_dir = out / "gifs"
@@ -83,6 +84,7 @@ def heading_showcase(cfg: RunConfig, commands: Optional[List[str]] = None, seeds
                 print(f"  [   ] {cmd[:38]:38s} s{s}: reject@{g.cert.reject_stage}")
                 continue
             oracle_traj = record_actions(engine_cls, g.level, g.cert.witness)
+            policy = ArenaPolicy() if g.level.world_plane == "topdown_arena" else HeadingPolicy()
             agent_acts = _agent_actions(engine_cls, g.level, policy, g.level.horizon)
             agent_traj = record_actions(engine_cls, g.level, agent_acts)
             agent_wins += int(agent_traj.success)

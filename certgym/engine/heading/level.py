@@ -100,6 +100,16 @@ class HeadingLevel:
     projectile_mode: str = "ballistic"  # ballistic (side-view arc) | lofted (top-down fake-z)
     loft_k: float = 0.62               # lofted: vz launched = loft_k * |ground velocity|
 
+    # --- twin-stick arena (Family 3: mobile steer-navigate + fire) -----------
+    agent_start: FPos = (0.0, 0.0)     # arena: mobile agent start
+    agent_heading0_u: int = 0          # arena: initial heading (integer units)
+    head_units: int = 24               # arena: heading resolution (24 => 15 deg steps)
+    turn_step_u: int = 1               # arena: heading units per TURN action
+    move_speed: float = 190.0          # arena: THRUST speed (px/s)
+    bullet_speed: float = 900.0        # arena: straight-fire bullet speed (px/s)
+    agent_radius: float = 11.0
+    chaser: Optional[Tuple[float, float, float, float]] = None  # (x0,y0,aggro,speed) reactive, <=1
+
     # --- fixed control/physics constants (=> deterministic, replayable) ------
     aim_max_u: int = 12                # aim vector component bound (integer units)
     aim_unit: float = 60.0             # px/s per aim unit  (power_max ~= aim_max_u * aim_unit)
@@ -248,6 +258,31 @@ def any_aim_hits(level: HeadingLevel, fire_t: int = 0) -> Optional[Tuple[int, in
             if hit:
                 return (ax, ay)
     return None
+
+
+# --------------------------------------------------------------------------- #
+# Twin-stick arena geometry helpers (Family 3) — shared by engine, oracle, render #
+# --------------------------------------------------------------------------- #
+def heading_dir(level: HeadingLevel, heading_u: int) -> FPos:
+    """Unit direction for an integer heading (0 => +x). y grows downward."""
+    import math
+    th = (heading_u % level.head_units) / level.head_units * 2.0 * math.pi
+    return (math.cos(th), math.sin(th))
+
+
+def circle_blocked(cx: float, cy: float, r: float, obstacles) -> bool:
+    """Does circle (cx,cy,r) overlap any obstacle rect? (agent-wall collision)."""
+    for o in obstacles:
+        nx = min(max(cx, o.x), o.x + o.w)
+        ny = min(max(cy, o.y), o.y + o.h)
+        if (cx - nx) ** 2 + (cy - ny) ** 2 <= r * r:
+            return True
+    return False
+
+
+def seg_blocked(x0: float, y0: float, x1: float, y1: float, obstacles) -> bool:
+    """Is the segment blocked by any obstacle? (bullet path / line-of-sight)."""
+    return any(_seg_rect_hit(x0, y0, x1, y1, o) for o in obstacles)
 
 
 def landing_point(level: HeadingLevel, ax_u: int, ay_u: int, fire_t: int = 0):

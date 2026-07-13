@@ -15,8 +15,8 @@ from typing import List, Optional, Tuple
 
 from ...dsl.schema import (EnvSpec, HeadingSpec, ObjectiveSpec, ObjectiveType,
                            RewardSpec)
-from .level import (HeadingLevel, Rect, Target, find_hitting_shot, landing_point,
-                    simulate_shot)
+from .level import (HeadingLevel, Rect, Target, circle_blocked, find_hitting_shot,
+                    landing_point, seg_blocked, simulate_shot)
 
 _TARGET_WH = {"small": (20.0, 20.0), "medium": (30.0, 30.0), "large": (46.0, 46.0)}
 _ZONE_WH = {"small": (42.0, 42.0), "medium": (58.0, 58.0), "large": (78.0, 78.0)}
@@ -109,11 +109,62 @@ def _materialize_loft(spec: EnvSpec, hs: HeadingSpec, rng: random.Random) -> Hea
     return _finalize(_loft_base(hs, world_w, world_h, thrower, zone), spec)
 
 
+def _arena_base(hs, W, H, agent_start, target, obstacles, chaser) -> HeadingLevel:
+    return HeadingLevel(
+        world_w=W, world_h=H, launcher=agent_start, target=target, obstacles=obstacles,
+        ground_y=H, world_plane="topdown_arena", projectile_mode="straight",
+        gravity=0.0, wind=0.0, objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+        reward=RewardSpec(), horizon=800, seed=0,
+        agent_start=agent_start, agent_heading0_u=0, head_units=24, turn_step_u=1,
+        move_speed=200.0, bullet_speed=900.0, agent_radius=11.0, chaser=chaser,
+        dt=1.0 / 50.0, substeps=2,
+    )
+
+
+def _materialize_arena(spec: EnvSpec, hs: HeadingSpec, rng: random.Random) -> HeadingLevel:
+    """Family 3: twin-stick. The agent must NAVIGATE around cover to get line-of-
+    sight, TURN to aim, and FIRE. The cover wall BLOCKS the start->target LOS (with a
+    navigable gap), so a fixed spin-and-fire from spawn can't win — it's non-trivial
+    by construction. Optional capped chaser on a small arena."""
+    W, H = 620.0, 460.0
+    a = (60.0, H / 2.0)
+    tw = th = {"small": 30.0, "medium": 40.0, "large": 54.0}.get(hs.target_size, 40.0)
+    want_chase = hs.target_motion == "chase"
+    if want_chase:                              # small arena keeps agent x chaser tractable
+        W, H = 460.0, 360.0
+        a = (55.0, H / 2.0)
+
+    for _ in range(60):
+        ty = rng.uniform(90, H - 90)
+        target = Target(rect=Rect(W - 100, ty - th / 2, tw, th))
+        gap_bottom = rng.random() < 0.5
+        wx = rng.uniform(W * 0.42, W * 0.60)
+        wall_h = H * 0.60
+        wy = (H - wall_h) if gap_bottom else 0.0
+        obstacles = (Rect(wx, wy, 26.0, wall_h),)
+        if circle_blocked(a[0], a[1], 12.0, obstacles) or \
+                circle_blocked(target.rect.cx, target.rect.cy, 6.0, obstacles):
+            continue
+        # non-trivial: the direct start->target line MUST be blocked (forces nav)
+        if not seg_blocked(a[0], a[1], target.rect.cx, target.rect.cy, obstacles):
+            continue
+        chaser = None
+        if want_chase:
+            chaser = (W - 90.0, ty, 260.0, 120.0)   # (x0,y0,aggro,speed), <=1, slower than agent
+        return _finalize(_arena_base(hs, W, H, a, target, obstacles, chaser), spec)
+
+    # fallback: open arena, target angularly offset so fire-at-start still misses
+    target = Target(rect=Rect(W - 100, H * 0.28, tw, th))
+    return _finalize(_arena_base(hs, W, H, a, target, (), None), spec)
+
+
 def materialize(spec: EnvSpec) -> HeadingLevel:
     rng = random.Random(spec.seed * 7919 + 17)
     hs = spec.generator.heading or HeadingSpec()
     if hs.world_plane == "topdown_loft":
         return _materialize_loft(spec, hs, rng)
+    if hs.world_plane == "topdown_arena":
+        return _materialize_arena(spec, hs, rng)
 
     world_w, world_h = 680.0, 420.0
     ground_y = world_h - 24.0
