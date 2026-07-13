@@ -91,8 +91,21 @@ The extractor is the **ground-truth spec-oracle**: it never trusts the generator
 
 ## 6. Environment library + sweeps
 
+**The library is a literal on-disk directory** (`library/`), one browsable subfolder per generated+tested env, so a human can open any entry and see the world, its proof, the agent playing it, and its coherence verdict:
+
+```
+library/<prompt-slug>__seed<N>/
+  spec.json        # the EnvSpec (intent)
+  level.txt        # ASCII layout of the materialized Level
+  witness.json     # the oracle's proof solution (action list)
+  play.gif         # side-by-side GIF: oracle proof | agent play (reuses recording/gif.py)
+  coherence.json   # requirement DAG + per-requirement load-bearing verdicts
+  README.md        # human summary: prompt, mechanics, coherence verdict, theme skin
+```
+
+- **Enemies** are `chase` (homing) or `patrol` (fixed set pattern) — modeled as distinct requirement kinds (`CHASE_ENEMY` / `PATROL_ENEMY`), each with its own load-bearing test.
 - **Corpus** (`corpus/`): a structured matrix — each mechanic × each template × difficulty × a few phrasings, plus combos ("key + patrol + hazard", staged quests, multi-dungeon-ish). Deterministic offline generation, seeds 0..N.
-- **Offline sweep** (free): materialize→certify→extract→coherence for every corpus entry. Catalogue: ships? each requirement satisfied/cosmetic/missing? Aggregate the coherence matrix.
+- **Offline sweep** (free): materialize→certify→extract→coherence for every corpus entry, **emitting a `library/` entry per env**. Catalogue: ships? each requirement satisfied/cosmetic/missing? Aggregate the coherence matrix.
 - **LLM sweep** (≤$100, live spend tracking): run curated + `commands*.txt` through the real generator; escalate `gpt-4.1-mini → gpt-4.1 → gpt-5` on rejected/incoherent specs. Measures **spec quality** (does the LLM pick the right knobs/objective/staging for a prompt) — orthogonal to the placement bug. Compare offline vs LLM coherence.
 - **Report** (`docs/` + an HTML Artifact): coverage matrix, ship-rate, **coherence-rate before/after fixes**, top failure modes, themed thumbnails.
 
