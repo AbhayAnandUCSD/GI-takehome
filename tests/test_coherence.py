@@ -123,6 +123,27 @@ def test_report_ok_when_required_mechanic_loadbearing():
 
 
 # --- determinism ------------------------------------------------------------- #
+def test_heading_audit_is_honest_and_does_not_crash():
+    # positive-only substrate: the audit must not touch grid-only Level fields and
+    # must report necessity as UNKNOWN (never a false load-bearing proof).
+    from certgym.dsl.schema import Substrate
+    from certgym.engine.compose import materialize
+    from certgym.engine.registry import engine_for
+    from certgym.generation.mock import mock_spec
+    from certgym.oracle.registry import oracle_for
+    cmd = "hit the target"
+    level = materialize(mock_spec(cmd, seed=0, substrate=Substrate.HEADING))
+    report = audit_coherence(cmd, level, engine_for(Substrate.HEADING),
+                             oracle_for(Substrate.HEADING), CFG.budget,
+                             substrate=Substrate.HEADING)
+    from certgym.requirements.extract import RequirementKind as RK
+    v = report.verdict_for(RK.HIT_TARGET)
+    assert v is not None, "should extract the heading HIT_TARGET requirement"
+    # present (not MISSING) but necessity is honestly UNKNOWN on a positive-only oracle
+    assert v.verdict == Verdict.UNKNOWN_NECESSITY
+    assert report.ok is True, "positive-only unknown-necessity must not hard-reject"
+
+
 def test_audit_is_deterministic():
     level = build(["@DG",
                    "...",

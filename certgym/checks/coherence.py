@@ -87,28 +87,34 @@ def _non_button_doors(level: Level):
 
 
 def _present(kind: RK, level: Level) -> bool:
+    # heading kinds: the heading/arena generators guarantee a target/zone/arena
+    if kind in (RK.HIT_TARGET, RK.LAND_IN_ZONE, RK.ARENA_NAVIGATE):
+        return True
+    # grid kinds — getattr-guarded so a non-grid Level can't AttributeError
+    keys = getattr(level, "keys", ())
+    doors = getattr(level, "doors", ())
     if kind == RK.KEY_GATES_DOOR:
-        return bool(level.keys) and bool(_non_button_doors(level))
+        return bool(keys) and any(not d.button_controlled for d in doors)
     if kind == RK.BUTTON_GATES_DOOR:
-        return bool(level.buttons) and any(d.button_controlled for d in level.doors)
+        return bool(getattr(level, "buttons", ())) and any(d.button_controlled for d in doors)
     if kind == RK.BOX_PUSH:
-        return bool(level.boxes)
+        return bool(getattr(level, "boxes", ()))
     if kind == RK.HAZARD_PRESENT:
-        return bool(level.hazards)
+        return bool(getattr(level, "hazards", ()))
     if kind == RK.PATROL_ENEMY:
-        return any(not e.is_chase for e in level.enemies)
+        return any(not e.is_chase for e in getattr(level, "enemies", ()))
     if kind == RK.CHASE_ENEMY:
-        return any(e.is_chase for e in level.enemies)
+        return any(e.is_chase for e in getattr(level, "enemies", ()))
     if kind == RK.TELEPORTER_USED:
-        return bool(level.teleporters)
+        return bool(getattr(level, "teleporters", ()))
     if kind == RK.COLLECT_N:
-        return bool(level.pickups)
+        return bool(getattr(level, "pickups", ()))
     if kind == RK.CARRY_ITEM:
-        return level.item is not None and level.target is not None
+        return getattr(level, "item", None) is not None and getattr(level, "target", None) is not None
     if kind == RK.REACH_GOAL:
-        return level.goal is not None
+        return getattr(level, "goal", None) is not None
     if kind == RK.MULTI_ROOM:
-        return bool(level.walls)
+        return bool(getattr(level, "walls", ()))
     return False
 
 
@@ -193,6 +199,13 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
     substrate = substrate or _substrate_of(engine_cls)
     complete = bool(getattr(oracle, "complete", False))
     dag = extract(command, substrate)
+
+    # positive-only substrates: ablation can only ever prove COSMETIC, never
+    # necessity. Report honestly (present -> UNKNOWN_NECESSITY, absent -> MISSING)
+    # rather than risk a false load-bearing claim. (Grid uses the full ablation.)
+    if substrate != Substrate.GRID:
+        return _audit_positive_only(command, dag, level)
+
     report = CoherenceReport(command=command)
 
     # baseline shortest solution (reuse a provided witness if given)
@@ -216,6 +229,28 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
         first = bad[0]
         report.reject_reason = (
             f"{first.kind.value} is {first.verdict.value}: {first.detail}")
+    return report
+
+
+def _audit_positive_only(command: str, dag, level: Level) -> CoherenceReport:
+    """Honest audit for positive-only substrates (platformer/heading): presence is
+    checkable, but the oracle never returns UNSOLVABLE so necessity is UNKNOWN."""
+    report = CoherenceReport(command=command)
+    for req in dag.requirements:
+        if _present(req.kind, level):
+            report.verdicts.append(MechVerdict(
+                req.kind, Verdict.UNKNOWN_NECESSITY, "positive-only",
+                "present; necessity not provable on a positive-only oracle "
+                "(ablation can only prove cosmetic here)", req.load_bearing))
+        else:
+            report.verdicts.append(MechVerdict(
+                req.kind, Verdict.MISSING, "presence",
+                "requested by the prompt but not materialized", req.load_bearing))
+    bad = [v for v in report.verdicts
+           if v.load_bearing_required and v.verdict == Verdict.MISSING]
+    if bad:
+        report.ok = False
+        report.reject_reason = f"{bad[0].kind.value} is missing"
     return report
 
 
