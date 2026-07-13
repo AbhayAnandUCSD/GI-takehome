@@ -14,6 +14,7 @@ import random
 from collections import deque
 from typing import Dict, List, Optional, Set, Tuple
 
+from ...dsl.entities import EnemyKind
 from ...dsl.schema import (
     Door,
     Enemy,
@@ -425,7 +426,7 @@ def materialize(spec: EnvSpec) -> Level:
         # spawn-kill.
         for c in reachable:  # reachable is farthest-first
             if c not in occupied and c != agent:
-                enemies.append(Enemy(mode="chase", start=c, aggro=min(6, max(W, H))))
+                enemies.append(Enemy(kind=EnemyKind.CHASE, start=c, aggro=min(6, max(W, H))))
                 occupied.add(c)
                 break
     else:

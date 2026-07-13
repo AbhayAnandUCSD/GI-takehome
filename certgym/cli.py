@@ -113,6 +113,8 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=6, help="parallel generation workers (online)")
     p.add_argument("--sweep-budget", action="store_true", help="oracle budget vs solvable-rate sweep")
     p.add_argument("--platformer", action="store_true", help="run the physics-platformer showcase (witness oracle)")
+    p.add_argument("--heading", action="store_true",
+                   help="run the aim-launch (mouse-delta) showcase; add --command for one LLM-designed env")
     p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
     p.add_argument("--hybrid", action="store_true",
                    help="with --freeform: apply structural_repair (connectivity/hazard fix) to the drawing")
@@ -141,6 +143,12 @@ def main(argv=None):
     if args.platformer:
         from .pipeline.platformer_demo import platformer_showcase
         platformer_showcase(cfg)
+        return
+
+    if args.heading:
+        # quarantined entrypoint (never routes through run_single / derive_mechanics)
+        from .pipeline.heading_demo import heading_showcase
+        heading_showcase(cfg, single_command=args.command)
         return
 
     if args.hybrid_analysis:

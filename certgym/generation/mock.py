@@ -14,6 +14,7 @@ import random
 from ..dsl.schema import (
     EnvSpec,
     GeneratorSpec,
+    HeadingSpec,
     ObjectiveSpec,
     ObjectiveType,
     RewardSpec,
@@ -31,9 +32,69 @@ def _has(text: str, *words: str) -> bool:
     return any(w in text for w in words)
 
 
+def _heading_spec(text: str, command: str, seed: int, rng: random.Random) -> EnvSpec:
+    """Offline HEADING spec (Family 1: side-view aim-launch). Keywords tune the
+    aim difficulty (target size / wind / gravity) exactly as the grid mock tunes
+    its difficulty lever, so `--heading` runs end-to-end with no API key."""
+    if _has(text, "brutal", "insane", "nightmare", "hard", "tough", "tiny",
+            "pinpoint", "precise", "far", "sniper", "distant"):
+        target_size = "small"
+    elif _has(text, "easy", "simple", "big", "large", "close", "point-blank", "gentle"):
+        target_size = "large"
+    else:
+        target_size = "medium"
+
+    wind = 0.0
+    if _has(text, "windy", "gust", "gale", "storm", "wind"):
+        wind = rng.choice([-90.0, -70.0, 70.0, 90.0])
+    elif _has(text, "breeze", "draft"):
+        wind = rng.choice([-45.0, 45.0])
+
+    gravity = 900.0
+    if _has(text, "moon", "low gravity", "low-gravity", "floaty", "space", "lunar"):
+        gravity = 520.0
+    elif _has(text, "heavy", "dense", "high gravity", "high-gravity"):
+        gravity = 1240.0
+
+    target_motion = "static"
+    if _has(text, "moving", "move", "lead the", "drone", "flying", "patrol",
+            "tracking", "strafing", "runner"):
+        target_motion = "patrol"
+    chaser = False
+
+    # top-down lofted throw (cornhole / beanbag / lob into a zone)
+    if _has(text, "cornhole", "beanbag", "bean bag", "toss", "lob into", "into the hole",
+            "into the bucket", "landing zone", "drop zone", "top-down", "top down"):
+        world_plane, projectile_mode, target_motion = "topdown_loft", "lofted", "static"
+    # twin-stick arena: a MOBILE agent (aircraft/vehicle) that steers to navigate + fires
+    elif _has(text, "twin-stick", "twin stick", "turret", "tank", "aircraft", "vehicle",
+              "drive", "dogfight", "navigate and shoot", "steer and shoot", "arena",
+              "run and gun", "flank", "cover"):
+        world_plane, projectile_mode = "topdown_arena", "straight"
+        # a MOVING enemy the mobile agent must lead + reposition for, vs a static one
+        target_motion = "patrol" if _has(text, "moving", "flying", "patrol", "strafing",
+                                         "runner", "dogfight", "drone", "moving enemy") else "static"
+        chaser = _has(text, "chase", "hunt", "pursue", "hunter", "stalk", "chased", "chases")
+    else:
+        world_plane, projectile_mode = "sideview", "ballistic"
+
+    hs = HeadingSpec(world_plane=world_plane, control_mode="launch",
+                     projectile_mode=projectile_mode, gravity=gravity, wind=wind,
+                     power_max=760.0, target_size=target_size, target_motion=target_motion,
+                     chaser=chaser)
+    return EnvSpec(
+        substrate=Substrate.HEADING,
+        objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+        generator=GeneratorSpec(template=Template.OPEN, width=16, height=12, heading=hs),
+        reward=RewardSpec(), horizon=300, seed=seed, command=command,
+    )
+
+
 def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID) -> EnvSpec:
     text = command.lower()
     rng = random.Random(_stable_seed(command, seed))
+    if substrate == Substrate.HEADING:
+        return _heading_spec(text, command, seed, rng)
 
     # --- template -------------------------------------------------------- #
     if _has(text, "maze"):

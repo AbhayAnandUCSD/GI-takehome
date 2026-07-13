@@ -15,4 +15,7 @@ def engine_for(substrate: Substrate) -> Type[Engine]:
     if substrate == Substrate.PLATFORMER:
         from .platformer.engine import PlatformerEngine
         return PlatformerEngine
+    if substrate == Substrate.HEADING:
+        from .heading.engine import HeadingEngine
+        return HeadingEngine
     raise ValueError(f"unknown substrate: {substrate}")

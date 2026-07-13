@@ -38,6 +38,7 @@ With an OpenAI key (put `OPENAI_API_KEY=...` in `.env`), the LLM designs the env
 python -m certgym.cli --command "a maze where I grab a key, unlock the door, and dodge lava to the exit"
 python -m certgym.cli --batch commands.txt --seeds 5      # the 100-env metrics run
 python -m certgym.cli --platformer                        # physics-platformer showcase
+python -m certgym.cli --heading                           # aim-launch showcase (GI's mouse-delta channel)
 python -m certgym.cli --sweep-budget                      # oracle budget vs solvable-rate curve
 ```
 
@@ -148,13 +149,15 @@ The oracle *proves* the env beatable; the weak stand-in policy gets caught. That
 
 ---
 
-## The gate is oracle-agnostic — one interface, two substrates
+## The gate is oracle-agnostic — one interface, three substrates
 
 The certify pipeline never mentions a substrate. Swap the solver; everything else is unchanged.
 
 **Grid (nav + pick-and-place) — the spine.** State is discrete (`agent × inventory × doors × pickups × boxes × quest-stage × chaser-cell × t`), so the oracle is a **complete BFS**: it proves SOLVABLE *and* UNSOLVABLE, and returns the shortest witness. Mechanics: walls, lava, keys+doors, buttons, pickups (collect-all), carry (pick-and-place), sokoban boxes, patrolling **or chasing** enemies, teleporters — composed into **staged quests** (ordered multi-step objectives).
 
 **Platformer (continuous physics, pymunk) — the layer.** State is continuous, so the oracle **forward-simulates**: A\* over macro-actions (`hold-left-k`, `jump`, …) where the *transition is literally stepping the physics engine*. It is **witness-based and positive-only** — finding a plan proves SOLVABLE (with a replayable trajectory); *not* finding one is a reject, **never** a claim of "unsolvable". So the reported platformer solvable-rate is an **honest lower bound** — we never ship a false positive.
+
+**Heading (aim-launch physics) — GI's mouse-delta channel.** GI's vision policy outputs `move fwd/back/left/right` **+ `mouse deltaX/deltaY`** — locomotion *plus a look/aim channel*. Grid and platformer only drive locomotion; nothing exercised the aim channel. The `heading` substrate (`certgym --heading`) closes that: a stationary side-view launcher whose agent nudges a 2D **integer aim vector** (deltaX/deltaY) and `FIRE`s a ballistic projectile at a code-defined target (archery / cannon / Angry-Birds). Same certify gate, same positive-only witness oracle — but a genuinely different *interaction model* (aim, not walk), which is the sharper proof the gate is substrate-agnostic. The projectile is **fully analytic** and integrated by a single primitive shared by the engine *and* the generator's hittable-by-construction check, so generator prediction and witness replay are byte-identical. The side-by-side GIF is the oracle's clean parabolic arc onto the bullseye vs a reactive agent that aims straight-line-with-loft (no wind/obstacle model) and so misses the arcs the oracle proves hittable — the same oracle→agent training signal, now on the aim channel.
 
 <p align="center"><img src="assets/platformer.gif" width="70%"/></p>
 <p align="center"><em>The oracle's own witness trajectory — proof this physics level is beatable — running the pymunk dynamics the agent would face.</em></p>
@@ -231,6 +234,7 @@ python -m certgym.cli --repl            # interactive prompt → env
 python -m certgym.cli --command "..."   # one env, full funnel + GIF
 python -m certgym.cli --batch commands.txt --seeds 5   # the 100-env metrics table
 python -m certgym.cli --platformer      # physics showcase + witness GIFs
+python -m certgym.cli --heading         # aim-launch showcase (mouse-delta channel) + side-by-side GIFs
 python -m certgym.cli --sweep-budget    # budget knee
 pytest -q                               # determinism / oracle-soundness / invariants
 ```

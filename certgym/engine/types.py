@@ -19,20 +19,41 @@ class Action(str, Enum):
     LEFT = "left"
     RIGHT = "right"
     WAIT = "wait"
+    # --- heading substrate (aim/steer/throw) -----------------------------
+    # Additive verbs for the `heading` substrate's controller. Grid/platformer
+    # never return these from action_space(), so they are inert there; `.delta`
+    # returns (0, 0) for all of them so a stray lookup can't KeyError.
+    AIM_LEFT = "aim_left"      # nudge aim vector -x (mouse deltaX-)
+    AIM_RIGHT = "aim_right"    # nudge aim vector +x (mouse deltaX+)
+    AIM_UP = "aim_up"          # nudge aim vector up  (mouse deltaY-)
+    AIM_DOWN = "aim_down"      # nudge aim vector down (mouse deltaY+)
+    FIRE = "fire"              # release the projectile along the current aim
+    # twin-stick (top-down arena): a MOBILE heading agent steers + moves + fires
+    TURN_LEFT = "turn_left"    # rotate heading CCW (mouse deltaX-)
+    TURN_RIGHT = "turn_right"  # rotate heading CW  (mouse deltaX+)
+    THRUST = "thrust"          # move forward along the current heading
 
     @property
     def delta(self) -> Tuple[int, int]:
-        # y grows downward (row index), matching raster rendering.
+        # y grows downward (row index), matching raster rendering. Non-movement
+        # verbs (heading aim/turn/thrust/fire) resolve to (0, 0) — they never move a
+        # grid cell.
         return {
             Action.UP: (0, -1),
             Action.DOWN: (0, 1),
             Action.LEFT: (-1, 0),
             Action.RIGHT: (1, 0),
             Action.WAIT: (0, 0),
-        }[self]
+        }.get(self, (0, 0))
 
 
 GRID_ACTIONS = (Action.UP, Action.DOWN, Action.LEFT, Action.RIGHT, Action.WAIT)
+# The heading substrate's aim-launch controller (Family 1/2): 2D aim + fire + idle.
+HEADING_ACTIONS = (Action.AIM_LEFT, Action.AIM_RIGHT, Action.AIM_UP,
+                   Action.AIM_DOWN, Action.FIRE, Action.WAIT)
+# The twin-stick controller (Family 3): turn + thrust + fire + idle.
+ARENA_ACTIONS = (Action.TURN_LEFT, Action.TURN_RIGHT, Action.THRUST,
+                 Action.FIRE, Action.WAIT)
 
 
 class Event(str, Enum):
