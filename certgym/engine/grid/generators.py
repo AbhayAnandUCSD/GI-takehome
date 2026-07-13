@@ -202,6 +202,61 @@ def _carve_choke(agent, target, walls, occupied, door_cells, W, H):
     return None
 
 
+def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H):
+    """Make a box a LOAD-BEARING sokoban gate. Return ``(G, P, F, Cp, new_walls)``
+    or None. The box sits on a 1-wide cut ``G``; the agent (standing at push-from
+    ``Cp = G+p``) shoves it into a **dead-end pocket** ``P = G-p`` and continues to
+    the target through the forward cell ``F = G+f`` (``f`` toward target, ``p`` ⟂
+    ``f``). Verified with plain BFS: with the box treated as a wall at ``G`` the
+    target is unreachable (load-bearing = exactly ``_ablate(BOX_PUSH)``), yet with
+    the box present the single shove clears the only path (solvable). Deterministic
+    (BFS + fixed layer/gap/orientation order, no RNG)."""
+    if target is None:
+        return None
+    walls = set(walls)
+    dist = _bfs_dist(target, W, H, walls)
+    if agent not in dist or dist[agent] < 3:
+        return None
+    protect = set(occupied) | set(door_cells) | {agent, target}
+    Da = dist[agent]
+    for L in sorted(range(1, Da), key=lambda l: (abs(l - max(1, Da // 3)), l)):
+        shell = [c for c, d in dist.items() if d == L]
+        if not shell or any(c in protect for c in shell):
+            continue
+        for G in sorted(shell):
+            for f in NEI:                              # forward: one step toward target
+                F = (G[0] + f[0], G[1] + f[1])
+                if dist.get(F) != L - 1 or F in walls:
+                    continue
+                for p in NEI:                          # perpendicular escape axis
+                    if p[0] * f[0] + p[1] * f[1] != 0:
+                        continue
+                    P = (G[0] - p[0], G[1] - p[1])     # dead-end pocket (shove destination)
+                    Cp = (G[0] + p[0], G[1] + p[1])    # push-from (agent side)
+                    if not (_inb(P, W, H) and _inb(Cp, W, H)):
+                        continue
+                    if P in protect or Cp in protect:
+                        continue
+                    new_walls = (walls | (set(shell) - {G})) - {P, Cp, F}
+                    if any(x in new_walls for x in (G, P, Cp, F)):
+                        continue
+                    # P must be a dead-end (only exit is G) so it's not a bypass
+                    if any(n != G and n not in new_walls for n in _neighbors(P, W, H)):
+                        continue
+                    # load-bearing: box == wall at G ⇒ target unreachable
+                    if target in _reach(agent, W, H, new_walls | {G}):
+                        continue
+                    # solvable: reach the push-from, shove G→P, then G→F→target
+                    if Cp not in _reach(agent, W, H, new_walls | {G}):
+                        continue
+                    if target not in _reach(G, W, H, new_walls | {P}):
+                        continue
+                    if not protect <= _reach(agent, W, H, new_walls | {P}):
+                        continue
+                    return G, P, F, Cp, new_walls
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # templates                                                                   #
 # --------------------------------------------------------------------------- #
@@ -481,6 +536,29 @@ def materialize(spec: EnvSpec) -> Level:
         if p:
             spine.update(p)
 
+    # --- load-bearing box gate (sokoban chokepoint) ------------------------ #
+    # One box made genuinely required: a 1-wide cut the agent must shove aside.
+    # (Ablation walls ALL boxes, so a single gating box already makes BOX_PUSH
+    #  load-bearing; the rest, below, stay decorative.)
+    boxes: List[Pos] = []
+    if g.n_boxes > 0:
+        bg = _carve_box_gate(agent, gate_target, walls, occupied, door_cells, W, H)
+        if bg is not None:
+            G, P, F, Cp, new_walls = bg
+            newly = new_walls - walls
+            walls = new_walls
+            free[:] = [c for c in free if c not in newly]
+            reachable[:] = [c for c in reachable if c not in newly]
+            occupied.update({G, P})                     # box cell + reserved pocket
+            spine.update({G, P, F, Cp})                 # protect the gate from hazards
+            pa = _bfs_path(agent, Cp, W, H, walls)      # approach to the push-from cell
+            if pa:
+                spine.update(pa)
+            pe = _bfs_path(G, gate_target, W, H, walls | {P})  # exit after the shove
+            if pe:
+                spine.update(pe)
+            boxes.append(G)
+
     # --- teleporters (endpoints spread apart, so a portal is a real shortcut) - #
     teleporters: List[Teleporter] = []
     tp_pool = iter(_spread_order([c for c in reachable if c not in occupied], rng))
@@ -505,8 +583,7 @@ def materialize(spec: EnvSpec) -> Level:
         occupied.add(c)
         hazards.append(c)
 
-    # --- boxes (off spine, with a pushable free neighbor) ------------------ #
-    boxes: List[Pos] = []
+    # --- remaining boxes (decorative, off spine) --------------------------- #
     box_pool = [c for c in free if c not in spine and c not in occupied and c not in set(hazards)]
     rng.shuffle(box_pool)
     for c in box_pool:

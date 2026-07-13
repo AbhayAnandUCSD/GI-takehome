@@ -21,6 +21,19 @@ def _solvable(level):
     return GridBFSOracle().solve(eng, CFG.budget).status != OracleStatus.UNSOLVABLE
 
 
+def test_generated_box_env_box_is_load_bearing():
+    cmd = "push the box out of the way to reach the exit"
+    vs = [_verdict(cmd, s, RK.BOX_PUSH) for s in range(6)]
+    n = sum(v is not None and v.verdict == Verdict.SATISFIED for v in vs)
+    assert n >= 5, f"only {n}/6 boxes load-bearing: {[(v.verdict.value, v.detail) if v else None for v in vs]}"
+
+
+def test_box_gate_plus_hazard_stays_solvable():
+    cmd = "push the box aside and dodge the lava to reach the exit"
+    bad = [s for s in range(12) if not _solvable(materialize(mock_spec(cmd, seed=s)))]
+    assert not bad, f"box gate + hazard stranded the solution on seeds {bad}"
+
+
 def test_carve_never_strands_the_key_behind_hazards():
     # regression: the chokepoint carve + later off-spine hazards/boxes could seal
     # the key into a pocket -> UNSOLVABLE. The key's access path must be reserved.
@@ -30,9 +43,13 @@ def test_carve_never_strands_the_key_behind_hazards():
 
 
 def _coherent_key(cmd, seed):
+    return _verdict(cmd, seed, RK.KEY_GATES_DOOR)
+
+
+def _verdict(cmd, seed, kind):
     level = materialize(mock_spec(cmd, seed=seed))
     report = audit_coherence(cmd, level, GridEngine, GridBFSOracle(), CFG.budget)
-    return report.verdict_for(RK.KEY_GATES_DOOR)
+    return report.verdict_for(kind)
 
 
 def test_generated_key_env_key_is_load_bearing():
