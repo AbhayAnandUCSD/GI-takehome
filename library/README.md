@@ -1,30 +1,36 @@
-# Environment library (curated, demoable)
+# Environment library
 
-Each subfolder is one **LLM-generated, certified** environment. It is the full
-provenance of a single world — you can open any folder and see what was asked,
-what was built, the oracle's proof, the agent playing it, and **whether each
-requested mechanic is actually load-bearing**.
+Two things live here, per the design: a curated **gold set** (one demoable exemplar
+per mechanic type) and the full **random sweep** (kept in `outputs/`, git-ignored
+because it's ~400 folders).
+
+## `gold/` — the curated gold set (one per type)
+
+Each subfolder is one **LLM-generated, certified, coherence-*enforced*** env — the
+coherence gate is on, so every one of these **honors its prompt** (each requested
+mechanic is load-bearing, proven by ablation). Open any folder:
 
 ```
-<slug>__seed<N>/
-  spec.json        the EnvSpec the LLM emitted (intent)
+gold/<slug>__seed<N>/
+  spec.json        the EnvSpec (intent)
   level.txt/png    the materialized world (ASCII + rendered frame)
-  witness.json     the oracle's proof solution (action list)
+  witness.json     the oracle's proof solution
   coherence.json   requirement DAG + per-requirement load-bearing verdict
-  play.gif         side-by-side: oracle proof (left) | agent (right)
+  play.gif         side-by-side: oracle proof | agent
   README.md        prompt · the HYPOTHESIS it tests · theme skin · verdict table
 ```
 
-This is a **curated** set spanning the fix win (`keydoor-maze` — the key is now
-required), the honest remaining bugs (`push-box-exit`, `robber-chase`,
-`avoid-guards` — cosmetic), and all three substrates (grid / heading / platformer).
-Regenerate or scale it with:
+Spans the fixes (`keydoor-maze`, `push-box-exit`, `dodge-lava`, `two-gate-quest`,
+`teleporter-exit`, `avoid-guards`, `collect-gems`, `carry-package`, staged quests)
+and all three substrates (grid / heading / platformer).
 
-```bash
-python scripts/gif_library.py                                  # this curated set
-python scripts/llm_sweep.py outputs/lib gpt-4.1-mini 40 2      # the full corpus sweep
-python scripts/build_artifact.py library docs/report.html outputs/lib  # the HTML dashboard
-```
+## The full random sweep
 
-See `docs/coherence_findings.md` for the aggregate findings and
+`python scripts/llm_sweep.py outputs/library_gated gpt-4.1-mini 25 2` regenerates
+the ~458-env random sweep with the gate enforced (100% of shipped grid envs
+coherent, 0 cosmetic mechanics). Regenerate the gold set with
+`python scripts/gif_library.py`, and the dashboard with
+`python scripts/build_artifact.py library/gold docs/coherence_report.html outputs/library_gated outputs/library_llm_baseline`.
+
+See `docs/coherence_findings.md` for the aggregate numbers and
 `docs/superpowers/specs/2026-07-13-coherence-audit-design.md` for the design.

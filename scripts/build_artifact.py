@@ -157,13 +157,10 @@ DELTA = """
 """
 
 KNOWN_BUGS = [
-    "grid boxes are placed OFF the solution path → sokoban pushing is never required (cosmetic by construction).",
-    "grid hazards are placed off the reserved spine → 'lava you must cross' is always avoidable, and lethal hazards can't be 'crossed' at all (semantic mismatch).",
-    "grid patrol/chase enemies rarely intersect the optimal path in space-time → the guard seldom threatens the solution.",
-    "grid teleporters are decorative in a connected grid (usually not the shortest route).",
-    "grid buttons open ALL button-doors at once (one press) → multiple buttons are degenerate.",
-    "platformer lava sits only inside gaps that already kill by fall-out → lava only re-kills an already-dead agent (inert).",
-    "heading 'hit the bullseye over the wall' materializes no wall (side-view/loft hardcode no obstacles).",
+    "chase enemies: a mid-path spawn seals the corridor (unsolvable), so making a homing chaser load-bearing AND solvable needs oracle-verify — deferred; a cosmetic chaser is rejected by the gate + repair re-rolls.",
+    "floor family (ice = slide, mud = slow): a new terrain family — designed, queued as a focused engine-core pass with its own showcase.",
+    "grid buttons open ALL button-doors at once → multiple buttons are degenerate (single-button is fine; multi-button fix is witness-replay-sensitive, deferred).",
+    "platformer lava sits only inside gaps that already kill by fall-out; heading 'over the wall' makes no wall — positive-only substrate fixes, deferred (their gate is warn-only anyway).",
 ]
 
 PAGE = """<title>certgym · coherence audit</title>

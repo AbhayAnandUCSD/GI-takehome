@@ -1,0 +1,18 @@
+{
+  "len": 13,
+  "actions": [
+    "up",
+    "up",
+    "down",
+    "down",
+    "down",
+    "down",
+    "down",
+    "down",
+    "down",
+    "down",
+    "right",
+    "right",
+    "down"
+  ]
+}

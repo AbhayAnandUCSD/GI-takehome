@@ -1,0 +1,21 @@
+{
+  "command": "navigate the corridors avoiding the patrolling guards to the exit",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "patrol_enemy",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "forces a detour (13->11 when removed)",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

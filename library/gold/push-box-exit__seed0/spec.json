@@ -1,0 +1,35 @@
+{
+  "substrate": "grid",
+  "objective": {
+    "type": "reach_goal",
+    "count": null,
+    "ref": null
+  },
+  "generator": {
+    "template": "rooms",
+    "width": 12,
+    "height": 10,
+    "wall_density": 0.0,
+    "n_rooms": 3,
+    "n_hazards": 0,
+    "n_keys": 0,
+    "n_buttons": 0,
+    "n_pickups": 0,
+    "n_boxes": 3,
+    "n_enemies": 0,
+    "n_teleporters": 0,
+    "carry_item": true,
+    "enemy_chase": false
+  },
+  "reward": {
+    "sparse_goal_value": 1.0,
+    "log_dense": true,
+    "hazard_penalty": -1.0,
+    "step_penalty": -0.01,
+    "progress_weight": 0.1
+  },
+  "horizon": 200,
+  "seed": 0,
+  "command": "push the boxes out of the way to reach the exit",
+  "stages": []
+}
