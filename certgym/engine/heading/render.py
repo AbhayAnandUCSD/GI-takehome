@@ -112,11 +112,15 @@ def _render_arena(engine) -> np.ndarray:
         for ex in (cx - 4, cx + 4):
             d.ellipse([ex - 2, cy - 3, ex + 2, cy + 1], fill=(255, 255, 255))
 
-    ax, ay = engine.pos                             # agent + real heading arrow
-    r = lv.agent_radius
+    ax, ay = engine.pos                             # agent as an aircraft (triangle) facing its heading
+    r = lv.agent_radius + 3.0
     dx, dy = heading_dir(lv, engine.heading_u)
-    d.ellipse([ax - r, ay - r, ax + r, ay + r], fill=LAUNCH, outline=(20, 40, 110))
-    d.line([ax, ay, ax + dx * (r + 14), ay + dy * (r + 14)], fill=BARREL, width=4)
+    px, py = -dy, dx                                # perpendicular
+    nose = (ax + dx * r * 1.5, ay + dy * r * 1.5)
+    left = (ax - dx * r * 0.7 + px * r, ay - dy * r * 0.7 + py * r)
+    right = (ax - dx * r * 0.7 - px * r, ay - dy * r * 0.7 - py * r)
+    d.polygon([nose, left, right], fill=LAUNCH, outline=(20, 40, 110))
+    d.line([ax, ay, ax + dx * (r + 16), ay + dy * (r + 16)], fill=BARREL, width=3)  # aim line
     return np.asarray(img, dtype=np.uint8)
 
 
