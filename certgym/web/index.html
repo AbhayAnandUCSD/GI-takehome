@@ -338,6 +338,7 @@
           <option value="auto">auto</option>
           <option value="grid">grid</option>
           <option value="dungeon">dungeon</option>
+          <option value="physics_dungeon">physics</option>
         </select>
       </label>
       <div class="toggle on" id="offtoggle" title="offline uses the deterministic mock generator (no API key)">
@@ -351,7 +352,7 @@
       <button class="chip">find the key to unlock the door</button>
       <button class="chip">collect all the coins</button>
       <button class="chip">a 4 room dungeon, a key to advance each room</button>
-      <button class="chip">cross the room full of hazards to the goal</button>
+      <button class="chip">a 3 room physics dungeon with jumps and a goomba</button>
     </div>
   </div>
 
@@ -470,16 +471,18 @@ const GATE_INFO = {
 const cv = $("#world"), ctx = cv.getContext("2d");
 ctx.imageSmoothingEnabled = false;
 
-function sizeCanvas(w, h) {
-  state.gridW = w; state.gridH = h;
-  const nativeW = w * CELL, nativeH = h * CELL;
+// Size the canvas from the FRAME's own pixel dimensions — substrate-agnostic
+// (grid frames are 32px tiles, physics frames are the pixel world). Fractional
+// scale so a wide physics screen fits.
+function fitCanvas(nativeW, nativeH) {
+  state.nativeW = nativeW; state.nativeH = nativeH;
   const holdW = $("#hold").clientWidth - 52;
-  const maxW = Math.min(560, holdW), maxH = 460;
-  let s = Math.max(1, Math.floor(Math.min(maxW / nativeW, maxH / nativeH)));
+  const maxW = Math.min(620, holdW), maxH = 460;
+  const s = Math.min(maxW / nativeW, maxH / nativeH);
   state.scale = s;
   cv.width = nativeW; cv.height = nativeH;
-  cv.style.width = (nativeW * s) + "px";
-  cv.style.height = (nativeH * s) + "px";
+  cv.style.width = Math.round(nativeW * s) + "px";
+  cv.style.height = Math.round(nativeH * s) + "px";
   ctx.imageSmoothingEnabled = false;
 }
 function drawImg(img) {
@@ -552,11 +555,12 @@ async function generate() {
   state.session = data.session;
   state.nRooms = data.nRooms || 0;
   state.frameRooms = data.frameRooms || null;
-  $("#vp-title").textContent = data.substrate === "dungeon"
-    ? "dungeon · " + (data.nRooms || "?") + " rooms" : shortObjective(data.objective);
-  sizeCanvas(data.width, data.height);
+  $("#vp-title").textContent = (data.substrate === "dungeon" || data.substrate === "physics_dungeon")
+    ? (data.substrate === "physics_dungeon" ? "physics dungeon · " : "dungeon · ") + (data.nRooms || "?") + " rooms"
+    : shortObjective(data.objective);
   showCanvas();
   state.frames = await Promise.all(data.solveFrames.map(loadImg));
+  if (state.frames[0]) fitCanvas(state.frames[0].naturalWidth, state.frames[0].naturalHeight);
   setMode("solved");
   startPlayback();
 }
@@ -759,7 +763,7 @@ $("#offtoggle").onclick = () => {
   $("#modebadge").textContent = on ? "offline · mock" : "LLM · online";
 };
 document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("#prompt").value = c.textContent; generate(); });
-window.addEventListener("resize", () => { if (state.frames.length && state.gridW) { sizeCanvas(state.gridW, state.gridH); showFrame(state.idx); } });
+window.addEventListener("resize", () => { if (state.frames.length && state.nativeW) { fitCanvas(state.nativeW, state.nativeH); showFrame(state.idx); } });
 
 $("#hold").tabIndex = 0;
 

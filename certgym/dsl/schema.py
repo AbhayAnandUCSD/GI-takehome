@@ -34,7 +34,8 @@ Pos = Tuple[int, int]  # (x, y): x = column 0..width-1, y = row 0..height-1
 class Substrate(str, Enum):
     GRID = "grid"
     PLATFORMER = "platformer"
-    DUNGEON = "dungeon"      # a linear chain of grid rooms (screen-per-room)
+    DUNGEON = "dungeon"                  # a linear chain of grid rooms (screen-per-room)
+    PHYSICS_DUNGEON = "physics_dungeon"  # a linear chain of platformer rooms
 
 
 class ObjectiveType(str, Enum):
@@ -308,15 +309,32 @@ class Dungeon:
 
 
 def derive_mechanics(level) -> List[Mechanic]:
-    """Ground-truth mechanic set present in a Level (used by coverage metrics).
-    Handles a ``Dungeon`` by unioning its rooms' mechanics + MULTI_ROOM."""
-    if isinstance(level, Dungeon):
+    """Ground-truth mechanic set present in a level (used by coverage metrics).
+    Polymorphic over substrates: a progression (grid ``Dungeon`` or a physics
+    dungeon) unions its rooms' mechanics + MULTI_ROOM; a grid ``Level`` uses the
+    field checks below; a platformer level is duck-typed by its attributes (kept
+    import-free so this DSL module never imports the engine)."""
+    rooms = getattr(level, "rooms", None)
+    if rooms is not None:  # any screen-per-room progression
         seen: List[Mechanic] = [Mechanic.MULTI_ROOM]
-        for room in level.rooms:
+        for room in rooms:
             for mech in derive_mechanics(room):
                 if mech not in seen:
                     seen.append(mech)
         return seen
+    if not isinstance(level, Level):  # a platformer level (continuous)
+        pm: List[Mechanic] = []
+        if getattr(level, "platforms", ()):
+            pm.append(Mechanic.WALLS)
+        if getattr(level, "lava", ()):
+            pm.append(Mechanic.HAZARDS)
+        if getattr(level, "coins", ()):
+            pm.append(Mechanic.PICKUPS)
+        if getattr(level, "keys", ()) or getattr(level, "doors", ()):
+            pm.append(Mechanic.DOORS_KEYS)
+        if getattr(level, "enemies", ()):
+            pm.append(Mechanic.ENEMIES)
+        return pm
     m: List[Mechanic] = []
     if level.walls:
         m.append(Mechanic.WALLS)

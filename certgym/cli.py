@@ -115,6 +115,8 @@ def main(argv=None):
     p.add_argument("--platformer", action="store_true", help="run the physics-platformer showcase (witness oracle)")
     p.add_argument("--dungeon", action="store_true",
                    help="generate a screen-per-room DUNGEON (chain of certified grid rooms)")
+    p.add_argument("--physics-dungeon", action="store_true",
+                   help="generate a screen-per-room PHYSICS dungeon (chain of certified platformer rooms)")
     p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
     p.add_argument("--hybrid", action="store_true",
                    help="with --freeform: apply structural_repair (connectivity/hazard fix) to the drawing")
@@ -184,7 +186,12 @@ def main(argv=None):
         return
 
     if args.command:
-        substrate = Substrate.DUNGEON if args.dungeon else Substrate.GRID
+        if args.physics_dungeon:
+            substrate = Substrate.PHYSICS_DUNGEON
+        elif args.dungeon:
+            substrate = Substrate.DUNGEON
+        else:
+            substrate = Substrate.GRID
         run_single(args.command, cfg, use_llm_agent=args.llm_agent,
                    use_vision_agent=args.vision_agent, substrate=substrate)
         return

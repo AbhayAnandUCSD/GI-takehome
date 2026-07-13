@@ -42,6 +42,11 @@ def wants_dungeon(text: str) -> bool:
     )
 
 
+def wants_physics(text: str) -> bool:
+    """Within a dungeon request, is it a PHYSICS (platformer) dungeon?"""
+    return _has(text.lower(), "physics", "platformer", "mario", "jump", "gravity", "bounce", "spring")
+
+
 def _parse_room_count(text: str):
     """Pull the intended room count from '3 rooms' / 'four-room' / 'a 5 room ...'."""
     m = re.search(r"(\d+)\s*[- ]?\s*room", text)
@@ -152,8 +157,8 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     if enemy_chase:  # cap the grid so agent x chaser state stays tractable
         width, height = min(width, 12), min(height, 12)
     n_rooms = rng.randint(3, 5) if template == Template.ROOMS else 1
-    # DUNGEON: the room count is the chain length — honour an explicit number.
-    if substrate == Substrate.DUNGEON:
+    # DUNGEON / PHYSICS_DUNGEON: the room count is the chain length — honour a number.
+    if substrate in (Substrate.DUNGEON, Substrate.PHYSICS_DUNGEON):
         rc = _parse_room_count(text)
         n_rooms = max(2, min(6, rc if rc else (n_rooms if n_rooms > 1 else 3)))
     horizon = 60 + (width * height)

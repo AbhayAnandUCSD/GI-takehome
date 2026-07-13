@@ -16,6 +16,8 @@ def materialize(spec: EnvSpec):
         from .platformer.generators import materialize as m
     elif spec.substrate == Substrate.DUNGEON:
         from .dungeon.generators import materialize as m
+    elif spec.substrate == Substrate.PHYSICS_DUNGEON:
+        from .dungeon.physics_generators import materialize as m
     else:
         raise ValueError(f"no composer for substrate {spec.substrate}")
     return m(spec)

@@ -131,3 +131,40 @@ class PlatformerLevel:
         for e in self.enemies:
             p = _lcm(p, e.period)
         return p
+
+
+# --------------------------------------------------------------------------- #
+# Physics dungeon — a chain of platformer rooms (the PHYSICS_DUNGEON level)     #
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class PhysicsRoomLink:
+    """A doorway: when the agent's rect intersects ``from_region`` in room
+    ``from_room``, it warps to ``to_entry`` in room ``to_room``. Velocity is zeroed
+    on entry (a deliberate, replay-safe hand-off — you don't fly blind into the next
+    screen). Bidirectional passages are two links."""
+    from_room: int
+    from_region: Rect
+    to_room: int
+    to_entry: FPos
+
+
+@dataclass(frozen=True)
+class PhysicsDungeon:
+    """A screen-per-room platformer world: a tuple of ``PlatformerLevel`` rooms
+    joined by ``PhysicsRoomLink`` doorways. Only the goal room carries the real
+    goal. Flows through the substrate-agnostic pipeline like any concrete level
+    (duck-typed: exposes ``horizon`` and ``resolved_stages``)."""
+    rooms: Tuple[PlatformerLevel, ...]
+    links: Tuple[PhysicsRoomLink, ...]
+    start_room: int = 0
+    goal_room: int = 0
+    world_w: float = 0.0
+    world_h: float = 0.0
+    horizon: int = 1200
+    seed: int = 0
+
+    def resolved_stages(self):
+        """One pseudo-stage per room, so the degeneracy floor scales with dungeon
+        length (a physics dungeon can't ship on a witness that skips rooms)."""
+        leaf = (ObjectiveSpec(ObjectiveType.REACH_GOAL),)
+        return tuple(leaf for _ in self.rooms)

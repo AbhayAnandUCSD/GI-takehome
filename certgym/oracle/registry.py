@@ -16,4 +16,7 @@ def oracle_for(substrate: Substrate) -> Oracle:
     if substrate == Substrate.DUNGEON:
         from .dungeon_search import DungeonBFSOracle
         return DungeonBFSOracle()
+    if substrate == Substrate.PHYSICS_DUNGEON:
+        from .physics_dungeon_search import PhysicsDungeonOracle
+        return PhysicsDungeonOracle()
     raise ValueError(f"no oracle for substrate {substrate}")

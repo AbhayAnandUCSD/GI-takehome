@@ -71,7 +71,7 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
     from ..config import RunConfig
     from ..dsl.schema import Substrate, derive_mechanics
     from ..engine.registry import engine_for
-    from ..generation.mock import wants_dungeon
+    from ..generation.mock import wants_dungeon, wants_physics
     from ..generation.repair import generate_and_certify
     from ..recording.recorder import record_actions
 
@@ -86,12 +86,16 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
 
     # substrate: explicit selector wins; "auto" (default) routes dungeon prompts.
     want = str(body.get("substrate", "auto")).lower()
-    if want == "dungeon":
+    if want == "physics_dungeon":
+        substrate = Substrate.PHYSICS_DUNGEON
+    elif want == "dungeon":
         substrate = Substrate.DUNGEON
     elif want == "grid":
         substrate = Substrate.GRID
+    elif wants_dungeon(prompt):
+        substrate = Substrate.PHYSICS_DUNGEON if wants_physics(prompt) else Substrate.DUNGEON
     else:
-        substrate = Substrate.DUNGEON if wants_dungeon(prompt) else Substrate.GRID
+        substrate = Substrate.GRID
 
     cfg = dataclasses.replace(RunConfig(), offline=offline, seed=seed)
     r = generate_and_certify(prompt, cfg, seed=seed, substrate=substrate)
@@ -137,11 +141,19 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
     sid = uuid.uuid4().hex
     _put_session(sid, {"level": r.level, "engine_cls": engine_cls, "human": None, "steps": 0})
 
+    # width/height differ by substrate (grid = tile counts; physics = pixel world);
+    # the frontend sizes the canvas from the frame's own pixels, so this is a label.
+    lv = r.level
+    if hasattr(lv, "width") and hasattr(lv, "height"):
+        disp_w, disp_h = lv.width, lv.height
+    else:
+        disp_w, disp_h = int(getattr(lv, "world_w", 0)), int(getattr(lv, "world_h", 0))
+
     out.update(
         {
             "session": sid,
-            "width": r.level.width,
-            "height": r.level.height,
+            "width": disp_w,
+            "height": disp_h,
             "horizon": getattr(r.level, "horizon", r.spec.horizon),
             "mechanics": mechanics,
             "solutionLen": r.cert.solution_len,
@@ -150,7 +162,7 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
             "solveSuccess": bool(traj.success),
         }
     )
-    if substrate == Substrate.DUNGEON:
+    if getattr(r.level, "rooms", None) is not None:  # any progression (grid or physics dungeon)
         # per-frame room index so the UI can show "Room i/N" as the solve animates
         out["nRooms"] = len(r.level.rooms)
         out["frameRooms"] = _witness_room_track(engine_cls, r.level, r.cert.witness)
