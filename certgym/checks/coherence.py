@@ -1,0 +1,295 @@
+"""Ablation-based coherence / load-bearing audit.
+
+certify() proves an env is *solvable* and *non-trivial*, but never asks whether a
+requested mechanic is *necessary*. A level for "find the key to unlock the door"
+can be solvable without ever touching the key — the key is cosmetic.
+
+This module diffs what the prompt asked for (``requirements.extract``) against
+what the materialized ``Level`` actually *requires*, by mutating the level and
+re-running the oracle:
+
+* **Blocking** affordance (key/door, button, box): keep the barrier, delete the
+  affordance (``keys=()`` leaves the door shut; a box becomes an immovable wall).
+  Still SOLVABLE ⟹ the barrier was bypassable ⟹ **COSMETIC**; UNSOLVABLE ⟹
+  **SATISFIED** (load-bearing).
+* **Constraint** (hazard, enemy): remove it and compare the shortest length —
+  a shorter solution without it ⟹ it forced a detour ⟹ **SATISFIED**; equal ⟹
+  **COSMETIC**.
+* **Shortcut** (teleporter): remove it — longer/unsolvable ⟹ real shortcut.
+
+On the grid the BFS oracle is **complete**, so every verdict is a proof. On
+positive-only substrates (platformer/heading) an oracle can only *prove cosmetic*
+(ablated env still SOLVABLE); it can never prove necessity, so necessity there is
+reported as UNKNOWN and corroborated by the witness-usage event check.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from enum import Enum
+from typing import List, Optional, Tuple, Type
+
+from ..dsl.schema import Level, ObjectiveType, Substrate
+from ..engine.base import Engine
+from ..engine.types import Action, Event
+from ..oracle.base import Oracle
+from ..oracle.result import OracleStatus
+from ..requirements.extract import RequirementKind as RK, extract
+
+
+class Verdict(str, Enum):
+    SATISFIED = "satisfied"            # present AND load-bearing (proven, on grid)
+    COSMETIC = "cosmetic"              # present but the level is solvable ignoring it
+    MISSING = "missing"               # required by the prompt, absent from the level
+    UNKNOWN_NECESSITY = "unknown"      # positive-only substrate: can't prove necessity
+    WARN_SEMANTICS = "warn_semantics"  # present but intent unsatisfiable (e.g. "cross" lethal lava)
+
+
+# mechanic classes (how to ablate + interpret)
+_BLOCKING, _CONSTRAINT, _SHORTCUT, _OBJECTIVE, _STRUCTURAL = (
+    "blocking", "constraint", "shortcut", "objective", "structural")
+
+# RequirementKind -> the winning-trajectory event that proves it was exercised
+_EVENT_OF = {
+    RK.KEY_GATES_DOOR: Event.OPEN_DOOR,
+    RK.BUTTON_GATES_DOOR: Event.PRESS_BUTTON,
+    RK.BOX_PUSH: Event.PUSH_BOX,
+    RK.TELEPORTER_USED: Event.TELEPORT,
+    RK.COLLECT_N: Event.COLLECT_PICKUP,
+    RK.CARRY_ITEM: Event.PLACE_ITEM,
+}
+
+
+@dataclass(frozen=True)
+class MechVerdict:
+    kind: RK
+    verdict: Verdict
+    method: str = ""          # "ablation" | "witness-usage" | "presence"
+    detail: str = ""
+    load_bearing_required: bool = True
+
+
+@dataclass
+class CoherenceReport:
+    command: str
+    verdicts: List[MechVerdict] = field(default_factory=list)
+    ok: bool = True
+    reject_reason: str = ""
+
+    def verdict_for(self, kind: RK) -> Optional[MechVerdict]:
+        return next((v for v in self.verdicts if v.kind == kind), None)
+
+
+# --------------------------------------------------------------------------- #
+# presence + ablation, per requirement kind (grid)                             #
+# --------------------------------------------------------------------------- #
+def _non_button_doors(level: Level):
+    return [d for d in level.doors if not d.button_controlled]
+
+
+def _present(kind: RK, level: Level) -> bool:
+    if kind == RK.KEY_GATES_DOOR:
+        return bool(level.keys) and bool(_non_button_doors(level))
+    if kind == RK.BUTTON_GATES_DOOR:
+        return bool(level.buttons) and any(d.button_controlled for d in level.doors)
+    if kind == RK.BOX_PUSH:
+        return bool(level.boxes)
+    if kind == RK.HAZARD_PRESENT:
+        return bool(level.hazards)
+    if kind == RK.PATROL_ENEMY:
+        return any(not e.is_chase for e in level.enemies)
+    if kind == RK.CHASE_ENEMY:
+        return any(e.is_chase for e in level.enemies)
+    if kind == RK.TELEPORTER_USED:
+        return bool(level.teleporters)
+    if kind == RK.COLLECT_N:
+        return bool(level.pickups)
+    if kind == RK.CARRY_ITEM:
+        return level.item is not None and level.target is not None
+    if kind == RK.REACH_GOAL:
+        return level.goal is not None
+    if kind == RK.MULTI_ROOM:
+        return bool(level.walls)
+    return False
+
+
+def _mech_class(kind: RK) -> str:
+    return {
+        RK.KEY_GATES_DOOR: _BLOCKING, RK.BUTTON_GATES_DOOR: _BLOCKING, RK.BOX_PUSH: _BLOCKING,
+        RK.HAZARD_PRESENT: _CONSTRAINT, RK.PATROL_ENEMY: _CONSTRAINT, RK.CHASE_ENEMY: _CONSTRAINT,
+        RK.TELEPORTER_USED: _SHORTCUT,
+        RK.COLLECT_N: _OBJECTIVE, RK.CARRY_ITEM: _OBJECTIVE, RK.REACH_GOAL: _OBJECTIVE,
+        RK.MULTI_ROOM: _STRUCTURAL,
+    }.get(kind, _STRUCTURAL)
+
+
+def _ablate(kind: RK, level: Level) -> Level:
+    """Return a level with the mechanic's *affordance* removed (barrier kept)."""
+    if kind == RK.KEY_GATES_DOOR:
+        return replace(level, keys=())                       # door stays shut
+    if kind == RK.BUTTON_GATES_DOOR:
+        return replace(level, buttons=())                    # button-door stays shut
+    if kind == RK.BOX_PUSH:
+        return replace(level, walls=tuple(sorted(set(level.walls) | set(level.boxes))),
+                       boxes=())                             # box -> immovable wall
+    if kind == RK.HAZARD_PRESENT:
+        return replace(level, hazards=())
+    if kind == RK.PATROL_ENEMY:
+        return replace(level, enemies=tuple(e for e in level.enemies if e.is_chase))
+    if kind == RK.CHASE_ENEMY:
+        return replace(level, enemies=tuple(e for e in level.enemies if not e.is_chase))
+    if kind == RK.TELEPORTER_USED:
+        return replace(level, teleporters=())
+    return level
+
+
+def _references_objective(kind: RK, level: Level) -> bool:
+    """True if ablating this affordance would make the QUEST trivially unsatisfiable
+    (the key/button is itself a sub-goal) — then skip ablation, use witness-usage."""
+    leaves = [l for stage in level.resolved_stages() for l in stage]
+    kinds = {l.type for l in leaves}
+    if kind == RK.KEY_GATES_DOOR:
+        return ObjectiveType.COLLECT_KEY in kinds
+    if kind == RK.BUTTON_GATES_DOOR:
+        return ObjectiveType.PRESS_BUTTON in kinds
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# oracle helpers                                                               #
+# --------------------------------------------------------------------------- #
+def _solve(level, engine_cls, oracle, budget):
+    eng = engine_cls.instantiate(level)
+    eng.reset()
+    return oracle.solve(eng, budget)
+
+
+def _witness_events(level, engine_cls, witness) -> set:
+    eng = engine_cls.instantiate(level)
+    eng.reset()
+    evs = set()
+    for act in witness or ():
+        sr = eng.step(act)
+        evs.add(sr.event)
+        if sr.terminated:
+            break
+    return evs
+
+
+def _substrate_of(engine_cls: Type[Engine]) -> Substrate:
+    n = engine_cls.__name__.lower()
+    if "grid" in n:
+        return Substrate.GRID
+    if "platformer" in n:
+        return Substrate.PLATFORMER
+    return Substrate.HEADING
+
+
+# --------------------------------------------------------------------------- #
+# the audit                                                                    #
+# --------------------------------------------------------------------------- #
+def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
+                    oracle: Oracle, budget, witness: Optional[List[Action]] = None,
+                    substrate: Optional[Substrate] = None) -> CoherenceReport:
+    substrate = substrate or _substrate_of(engine_cls)
+    complete = bool(getattr(oracle, "complete", False))
+    dag = extract(command, substrate)
+    report = CoherenceReport(command=command)
+
+    # baseline shortest solution (reuse a provided witness if given)
+    base = _solve(level, engine_cls, oracle, budget)
+    base_ok = base.status == OracleStatus.SOLVABLE and base.witness is not None
+    base_len = len(base.witness) if base_ok else None
+    base_witness = witness if witness is not None else (base.witness if base_ok else None)
+    used_events = _witness_events(level, engine_cls, base_witness) if base_witness else set()
+
+    for req in dag.requirements:
+        kind = req.kind
+        mv = _audit_one(kind, req, level, engine_cls, oracle, budget,
+                        complete, base_ok, base_len, used_events)
+        report.verdicts.append(mv)
+
+    # aggregate: a load-bearing-required mechanic that is COSMETIC or MISSING fails.
+    bad = [v for v in report.verdicts
+           if v.load_bearing_required and v.verdict in (Verdict.COSMETIC, Verdict.MISSING)]
+    if bad:
+        report.ok = False
+        first = bad[0]
+        report.reject_reason = (
+            f"{first.kind.value} is {first.verdict.value}: {first.detail}")
+    return report
+
+
+def _audit_one(kind, req, level, engine_cls, oracle, budget,
+               complete, base_ok, base_len, used_events) -> MechVerdict:
+    lb = req.load_bearing
+    mech_class = _mech_class(kind)
+
+    # presence
+    if not _present(kind, level):
+        return MechVerdict(kind, Verdict.MISSING, "presence",
+                           "requested by the prompt but not materialized", lb)
+
+    # unsatisfiable-intent (e.g. "cross" a lethal hazard): present, but flag it
+    if req.unsatisfiable:
+        return MechVerdict(kind, Verdict.WARN_SEMANTICS, "presence",
+                           req.note, load_bearing_required=False)
+
+    # objective-enforced / structural: presence is sufficient
+    if mech_class in (_OBJECTIVE, _STRUCTURAL):
+        return MechVerdict(kind, Verdict.SATISFIED, "presence",
+                           "objective-enforced" if mech_class == _OBJECTIVE else "structural",
+                           load_bearing_required=(mech_class == _OBJECTIVE))
+
+    ev = _EVENT_OF.get(kind)
+    used = ev in used_events if ev else False
+
+    # affordance is itself a sub-goal -> ablation is trivial; fall back to usage
+    if mech_class == _BLOCKING and _references_objective(kind, level):
+        v = Verdict.SATISFIED if used else Verdict.COSMETIC
+        return MechVerdict(kind, v, "witness-usage",
+                           f"affordance is a sub-goal; event fired={used}", lb)
+
+    if not base_ok:
+        return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
+                           "baseline not solved within budget", lb)
+
+    ablated = _ablate(kind, level)
+    res = _solve(ablated, engine_cls, oracle, budget)
+    st, alen = res.status, (len(res.witness) if res.witness else None)
+
+    if mech_class == _BLOCKING:
+        if st == OracleStatus.SOLVABLE:
+            return MechVerdict(kind, Verdict.COSMETIC, "ablation",
+                               f"solvable in {alen} with affordance removed (bypassable)", lb)
+        if st == OracleStatus.UNSOLVABLE:
+            return MechVerdict(kind, Verdict.SATISFIED, "ablation",
+                               "removing the affordance makes it unsolvable", lb)
+        # UNKNOWN (positive-only or budget) -> corroborate with usage
+        v = Verdict.SATISFIED if used else Verdict.UNKNOWN_NECESSITY
+        return MechVerdict(kind, v, "witness-usage",
+                           f"ablation UNKNOWN; winning-trajectory event fired={used}", lb)
+
+    if mech_class == _CONSTRAINT:
+        if st == OracleStatus.SOLVABLE and alen is not None and base_len is not None:
+            if alen < base_len:
+                return MechVerdict(kind, Verdict.SATISFIED, "ablation",
+                                   f"forces a detour ({base_len}->{alen} when removed)", lb)
+            return MechVerdict(kind, Verdict.COSMETIC, "ablation",
+                               f"no effect on the optimal path (len {base_len}=={alen})", lb)
+        return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
+                           f"ablated status {st.value}", lb)
+
+    if mech_class == _SHORTCUT:
+        if st == OracleStatus.UNSOLVABLE:
+            return MechVerdict(kind, Verdict.SATISFIED, "ablation",
+                               "the shortcut was the only route", lb)
+        if st == OracleStatus.SOLVABLE and alen is not None and base_len is not None:
+            if alen > base_len:
+                return MechVerdict(kind, Verdict.SATISFIED, "ablation",
+                                   f"a real shortcut ({base_len}->{alen} when removed)", lb)
+            return MechVerdict(kind, Verdict.COSMETIC, "ablation",
+                               f"unused on the optimal path (len {base_len}=={alen})", lb)
+        return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
+                           f"ablated status {st.value}", lb)
+
+    return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "none", "unhandled mechanic class", lb)

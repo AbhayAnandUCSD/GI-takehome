@@ -141,6 +141,31 @@ TDD, each preserving determinism / oracle-soundness / witness-replay:
 4. Placement fixes on the branch, coherence-rate before/after.
 5. Adversarially-reviewed findings; PR opened; CLAUDE.md + memory updated for any staleness found.
 
+## 11. Map-workflow refinements (2026-07-13, 9-agent audit, 92 raw gaps)
+
+The cross-substrate map confirmed the grid findings and added:
+
+**Audit algorithm refinements**
+- **Keep-the-barrier, delete-the-affordance.** Obstacles (closed doors, boxes, hazards, walls) only *ease* the level when removed, so removing them can never flip solvability. To prove a **door** load-bearing, ablate the **key** (`replace(level, keys=())` — door stays shut) and expect `UNSOLVABLE`; for a **button**-door, `replace(level, buttons=())`. **Caveat:** if the key/button is referenced by a `COLLECT_KEY`/`PRESS_BUTTON` objective leaf, removing it makes the quest trivially unsatisfiable → skip affordance-ablation, use the witness-usage check.
+- **Witness-usage check (free, all substrates).** The winning witness is already replayed in certify (`pipeline.py:100-106`). Read `StepResult.event` (`COLLECT_KEY/OPEN_DOOR/PRESS_BUTTON/PUSH_BOX/TELEPORT`). If a materialized interactive mechanic's event never fires on the winning trajectory → not exercised → cosmetic. Highest-leverage necessity signal on platformer/heading (add spring-bounce/enemy-stomp events there).
+- **Positive-only (platformer/heading) = honest-only.** Ablation can only *prove cosmetic* (remove → still `SOLVABLE`); it can never prove necessity (removal→`UNKNOWN` is a search failure, not a proof). So on these substrates: hard-reject on demonstrated-cosmetic, prefer witness-usage for necessity, at most **WARN** on necessity. Platformer exception: its naive policies are complete/deterministic → remove an enemy and re-run `naive_solvable`; a new hold-RIGHT win proves the enemy was the sole blocker (load-bearing).
+- **Staged-order 'THEN' needs permute-and-re-solve, not ablation** (grid `engine.py:176` clears already-satisfied leading stages against cumulative state → latching-after-non-latching is winnable out of order).
+
+**Integration blockers (must fix or the stage is invisible/unsteerable)**
+- Thread `command` (or a prebuilt requirement set) into `certify()` — today `repair.py:52` calls it without the `command` it holds (`repair.py:40`), so a **missing** mechanic is structurally undetectable.
+- Append `'coherence'` to `metrics/funnel.py::STAGE_ORDER` or `build_funnel` silently drops the row.
+- Add a `'coherence'` key to `generation/feedback.py::_ADVICE` so the repair loop can steer on the reject.
+- Give `GridEngine.naive_policies()` (greedy-to-subgoal, random-walk, hold-direction) — grid inherits `[]` so `degeneracy_naive` is a **proven no-op for grid** today; a dumb win also proves a door bypassable (cheap complement to ablation).
+
+**Additional confirmed bugs (beyond the original 4)**
+- **Buttons are degenerate**: one press opens **all** button-doors (`grid/engine.py:288-293`).
+- **`derive_mechanics` never emits `MULTI_ROOM`** (enum member is dead) and **collapses patrol/chase** into one `ENEMIES` bucket → coverage can't see them. Fix both before diffing requested-vs-derived.
+- **Platformer lava is inert**: placed only inside gaps, which already kill by fall-out — lava only re-kills an already-dead agent, yet 8 `lava`/`gaps` commands are **live in `--platformer`**.
+- **Heading "hit the bullseye over the wall" produces no wall** (sideview/loft hardcode `obstacles=()`; `HeadingSpec` has no wall field) — the CLAUDE.md-advertised example is itself incoherent. Arena chaser is slower than the agent (120<200) and LOS-blocked by its own cover → toothless.
+- **Metrics label mechanic *presence* as "usage"** (`table.py`), inflating the coherence story — add a `coverage_necessary%` beside it.
+
+**Doc staleness** (delegated to a fix agent): CLAUDE.md says 6 certify stages (really 7 — `degeneracy_naive`); README says "5-part"/"6-stage" inconsistently, "19 prompts" (really 20), describes heading as one side-view family (really 3), and its repo-layout omits the whole heading substrate.
+
 ## 10. Open questions (defaulted; flag in AM if wrong)
 - Hazard semantics: keep lethal + flag "cross" as mismatch (chosen) vs introduce crossable-at-cost hazards (bigger change, deferred).
 - `coherence` stage default: **off** until fixes land, then propose flipping on in the PR.

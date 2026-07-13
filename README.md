@@ -4,13 +4,13 @@
 
 > The hard part of "infinite environment generation" isn't generation. Any LLM emits a Pygame scene. Most are broken, unsolvable, or degenerate — and a broken env is *worse than useless* to an RL pipeline: a dead env gives no reward ever, a hacked env gives reward without the task. You can't hand-inspect a million envs. So the product isn't "generate envs" — it's **generate → verify → play → measure**, and ship only what a machine can *prove* is trainable.
 
-Every environment `certgym` emits is a triple — **(env, goal predicate, reward function)** — and it only ships if it clears a five-part gate whose centrepiece is an **oracle that proves solvability independently of the agent**.
+Every environment `certgym` emits is a triple — **(env, goal predicate, reward function)** — and it only ships if it clears a seven-stage gate whose centrepiece is an **oracle that proves solvability independently of the agent**.
 
 ```
 text command
   → LLM  → structured DSL spec        (OpenAI structured outputs: schema-valid by construction)
   → procedural materialize            (code guarantees connectivity / no overlaps / reachable keys)
-  → CERTIFY  ── static → instantiate → degeneracy → ORACLE (proof) → witness-replay → non-triviality
+  → CERTIFY  ── static → instantiate → degeneracy-pre → ORACLE (proof) → witness-replay → naive-rejection → non-triviality
        │ reject → machine feedback → LLM repair → re-certify  (≤3×)
   → agent plays (observation → action)
   → log (frame, state, event, reward, action) tuples
@@ -42,7 +42,7 @@ python -m certgym.cli --heading                           # aim-launch showcase 
 python -m certgym.cli --sweep-budget                      # oracle budget vs solvable-rate curve
 ```
 
-Every run prints the ASCII layout + the 6-stage certify funnel and writes a **side-by-side GIF** to `outputs/` — left = the oracle's *proof* solution, right = the agent playing.
+Every run prints the ASCII layout + the 7-stage certify funnel and writes a **side-by-side GIF** to `outputs/` — left = the oracle's *proof* solution, right = the agent playing.
 
 ---
 
@@ -72,7 +72,7 @@ python -m certgym.cli --vision-eval                                       # meas
 
 ## What ships (results on 100 LLM-generated envs)
 
-Command: `python -m certgym.cli --batch commands.txt --seeds 5` (19 prompts × 5 seeds, `gpt-4.1-mini`).
+Command: `python -m certgym.cli --batch commands.txt --seeds 5` (20 prompts × 5 seeds, `gpt-4.1-mini`).
 
 | stage | passed | | metric | value |
 | --- | ---: | --- | --- | ---: |
@@ -81,7 +81,8 @@ Command: `python -m certgym.cli --batch commands.txt --seeds 5` (19 prompts × 5
 | non-degenerate (start) | 100/100 | | **repair lift** | **+5%** (95%→100% first-try→final) |
 | **oracle (solvable + witness)** | 100/100 | | **agent success** (greedy planner) | **83%** |
 | witness-replay verified | 100/100 | | distinct mechanic combos | **20** |
-| non-trivial (≥3 steps) | 100/100 | | mechanic evenness (norm. entropy) | **0.79** |
+| naive-rejection (baseline loses) | 100/100 | | mechanic evenness (norm. entropy) | **0.79** |
+| non-trivial (≥3 steps) | 100/100 | | | |
 
 Two things worth pausing on:
 
@@ -115,7 +116,7 @@ The generator emits a **structured spec** in a fixed vocabulary — not per-env 
 
 Freeform maximises what's *expressible*; a DSL maximises what's *certifiable* — and an RL data pipeline is buying certifiable. Diversity then comes from **composition inside the fence** (objectives × templates × mechanics × params), not from unbounded code. The LLM owns *intent*; deterministic code owns *that the layout is valid*.
 
-An `EnvSpec` (LLM intent) → `materialize()` → a concrete `Level` (tiles + entities the engine runs). The agent's action space is just `{up,down,left,right,wait}` because **every interaction auto-resolves on entering a tile** (collect a key, open a matching door, push a box, carry/place an item, die on lava) — which keeps both the oracle's branching factor and the agent's controller tiny.
+An `EnvSpec` (LLM intent) → `materialize()` → a concrete `Level` (tiles + entities the engine runs). On the grid and platformer substrates the agent's action space is just `{up,down,left,right,wait}` because **every interaction auto-resolves on entering a tile** (collect a key, open a matching door, push a box, carry/place an item, die on lava) — which keeps both the oracle's branching factor and the agent's controller tiny. The shared `Action` enum was later *extended* (not replaced) for the heading substrate — aim-launch adds `AIM_LEFT/RIGHT/UP/DOWN` + `FIRE`, and the twin-stick arena adds `TURN_LEFT/RIGHT` + `THRUST` — and each substrate's `action_space()` returns only its own subset, so grid/platformer are unaffected.
 
 ### Depth: staged quests + reactive chasers
 
@@ -157,7 +158,13 @@ The certify pipeline never mentions a substrate. Swap the solver; everything els
 
 **Platformer (continuous physics, pymunk) — the layer.** State is continuous, so the oracle **forward-simulates**: A\* over macro-actions (`hold-left-k`, `jump`, …) where the *transition is literally stepping the physics engine*. It is **witness-based and positive-only** — finding a plan proves SOLVABLE (with a replayable trajectory); *not* finding one is a reject, **never** a claim of "unsolvable". So the reported platformer solvable-rate is an **honest lower bound** — we never ship a false positive.
 
-**Heading (aim-launch physics) — GI's mouse-delta channel.** GI's vision policy outputs `move fwd/back/left/right` **+ `mouse deltaX/deltaY`** — locomotion *plus a look/aim channel*. Grid and platformer only drive locomotion; nothing exercised the aim channel. The `heading` substrate (`certgym --heading`) closes that: a stationary side-view launcher whose agent nudges a 2D **integer aim vector** (deltaX/deltaY) and `FIRE`s a ballistic projectile at a code-defined target (archery / cannon / Angry-Birds). Same certify gate, same positive-only witness oracle — but a genuinely different *interaction model* (aim, not walk), which is the sharper proof the gate is substrate-agnostic. The projectile is **fully analytic** and integrated by a single primitive shared by the engine *and* the generator's hittable-by-construction check, so generator prediction and witness replay are byte-identical. The side-by-side GIF is the oracle's clean parabolic arc onto the bullseye vs a reactive agent that aims straight-line-with-loft (no wind/obstacle model) and so misses the arcs the oracle proves hittable — the same oracle→agent training signal, now on the aim channel.
+**Heading (aim/steer/throw physics) — GI's mouse-delta channel.** GI's vision policy outputs `move fwd/back/left/right` **+ `mouse deltaX/deltaY`** — locomotion *plus a look/aim channel*. Grid and platformer only drive locomotion; nothing exercised the aim channel. The `heading` substrate (`certgym --heading`) closes that with **three families**, all certified by the same gate and all **fully analytic** (no pymunk — so reused-vs-fresh replay is trivially bit-identical):
+
+- **Family 1 — aim-launch** (side-view): a stationary launcher whose agent nudges a 2D **integer aim vector** (`AIM_LEFT/RIGHT/UP/DOWN` = mouse deltaX/deltaY) and `FIRE`s a ballistic projectile at a code-defined target (archery / cannon / Angry-Birds); an optional **moving target** adds a timing dimension (the oracle gains a `WAIT` timing macro).
+- **Family 2 — lofted throw** (top-down + **fake-z**): the same projectile primitive branches to a lofted arc that wins on landing in a target zone (`land_in_zone` — beanbag / cornhole).
+- **Family 3 — twin-stick arena** (top-down): a **mobile** agent steers (`TURN_LEFT/RIGHT`) and `THRUST`s to navigate around cover, then `FIRE`s a straight bullet to destroy the target — with an optional reactive **chaser** (capped ≤1) hunting it.
+
+Same certify gate, same positive-only witness oracle — but a genuinely different *interaction model* (aim and steer, not tile-walk), which is the sharper proof the gate is substrate-agnostic. The projectile is **fully analytic** and integrated by a single primitive shared by the engine *and* the generator's hittable-by-construction check, so generator prediction and witness replay are byte-identical. The side-by-side GIF is the oracle's clean parabolic arc onto the bullseye vs a reactive agent that aims straight-line-with-loft (no wind/obstacle model) and so misses the arcs the oracle proves hittable — the same oracle→agent training signal, now on the aim channel.
 
 <p align="center"><img src="assets/platformer.gif" width="70%"/></p>
 <p align="center"><em>The oracle's own witness trajectory — proof this physics level is beatable — running the pymunk dynamics the agent would face.</em></p>
@@ -200,16 +207,17 @@ Two policies, both playing off the **structured observation** (frames are always
 
 ```
 certgym/
-  dsl/          schema.py (the DSL) · json_schema.py (strict LLM schema) · validators.py
+  dsl/          schema.py (the DSL) · json_schema.py (strict LLM schema) · validators.py · entities.py (shared EnemyKind)
   engine/       base.py (Engine ABC) · registry · compose (substrate dispatch)
                 grid/{engine,generators,render}      platformer/{engine,generators,render,level}
-  oracle/       base · grid_bfs (complete) · platformer_search (witness) · registry
-  checks/       pipeline.py (the 5-part certify gate) · degeneracy
+                heading/{engine,arena,generators,level,render}   (aim/steer/throw substrate)
+  oracle/       base · result · grid_bfs (complete) · platformer_search (witness) · heading_search (witness) · registry
+  checks/       pipeline.py (the 7-stage certify gate) · degeneracy
   generation/   llm_client (provider-agnostic) · generator · mock (offline) · repair · feedback
   agent/        policy (Greedy + LLM) · loop
   recording/    recorder (RM-bridge tuples) · gif (side-by-side)
   metrics/      funnel · diversity (coverage + spec-distance) · table
-  pipeline/     run_batch · platformer_demo · sweep
+  pipeline/     run_batch · platformer_demo · heading_demo · freeform_bakeoff · vision_eval · sweep
   cli.py
 tests/          determinism, oracle-soundness, mechanic-invariant, reward-hacking checks
 ```
