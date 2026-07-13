@@ -7,7 +7,7 @@
       "requirement": "hazard_present",
       "verdict": "satisfied",
       "method": "ablation",
-      "detail": "forces a detour (11->9 when removed)",
+      "detail": "forces a detour (13->11 when removed)",
       "load_bearing_required": true
     },
     {

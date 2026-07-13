@@ -6,7 +6,7 @@
 > **Hypothesis (what this tests & why):** pure navigation: a perfect maze has exactly one path (non-trivial witness)
 
 - **shipped**: True (attempts: 0)
-- **mechanics present**: walls
+- **mechanics present**: walls, hazards
 - **oracle solution length**: 32
 - **agent**: True (win)
 - **coherent**: ✅ yes
@@ -25,14 +25,14 @@
 ## Layout
 ```
 .#...#.........#
-.#.#.#.#.#####.#
+.#^#.#.#.#####.#
 .#.#...#.....#.#
 .###.#######.#.#
 ...#...#.....#.#
 ##.###.#.#####.#
 .#.#...#..@..#.#
 .#.#.#######.#.#
-...#...#.....#.#
+...#...#....^#.#
 .#######.#####.#
 .........#....G#
 ################

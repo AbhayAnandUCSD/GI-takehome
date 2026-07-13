@@ -25,8 +25,8 @@
       "control_mode": "launch",
       "projectile_mode": "ballistic",
       "gravity": 900,
-      "wind": 0,
-      "power_max": 700,
+      "wind": 30,
+      "power_max": 750,
       "target_size": "medium",
       "target_motion": "patrol",
       "chaser": false

@@ -1,0 +1,21 @@
+{
+  "command": "cross the icy frozen maze, sliding across the slippery ice to the exit",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "ice_present",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "removing the affordance makes it unsolvable",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

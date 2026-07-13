@@ -6,8 +6,8 @@
 > **Hypothesis (what this tests & why):** the key must gate the exit — ablating it must make the goal unreachable, else it's a cosmetic key (this is the fix)
 
 - **shipped**: True (attempts: 0)
-- **mechanics present**: walls, doors_keys
-- **oracle solution length**: 56
+- **mechanics present**: walls, hazards, doors_keys
+- **oracle solution length**: 85
 - **agent**: True (win)
 - **coherent**: ✅ yes
 
@@ -25,14 +25,16 @@
 
 ## Layout
 ```
-.#...........#
-.#.#######.###
-.#..k#...#...#
-.#####.#.###.#
+.#....k#.....#
+.#.#####.###.#
+.#...#...^.#.#
+.###.#D#####.#
+G..#.#.#.#...#
+##.#.#.#.#.###
+.#.#.#.@^#...#
+.#.#.#.#####.#
 ...#...#.....#
-##.#.#######.#
-.#.#D#...#...#
-.#.#G#.#.#@###
-.....#.#.....#
+.#######.###.#
+.........#...#
 ##############
 ```

@@ -1,9 +1,9 @@
 {
   "summary": {
-    "n": 18,
-    "shipped": 16,
-    "ship_rate": 0.889,
-    "coherent": 16,
+    "n": 20,
+    "shipped": 19,
+    "ship_rate": 0.95,
+    "coherent": 19,
     "coherence_rate": 1.0,
     "verdict_tally": {
       "key_gates_door": {
@@ -11,8 +11,8 @@
         "unknown": 1
       },
       "reach_goal": {
-        "satisfied": 8,
-        "unknown": 1
+        "satisfied": 10,
+        "unknown": 2
       },
       "stage_order": {
         "satisfied": 2
@@ -24,7 +24,8 @@
         "satisfied": 1
       },
       "hazard_present": {
-        "satisfied": 1
+        "satisfied": 1,
+        "unknown": 1
       },
       "patrol_enemy": {
         "satisfied": 1
@@ -39,6 +40,12 @@
         "satisfied": 1
       },
       "teleporter_used": {
+        "satisfied": 1
+      },
+      "ice_present": {
+        "satisfied": 1
+      },
+      "mud_present": {
         "satisfied": 1
       },
       "hit_target": {
@@ -106,6 +113,16 @@
       },
       "reach-goal": {
         "n": 2,
+        "shipped": 2,
+        "coherent": 2
+      },
+      "floor-ice": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "floor-mud": {
+        "n": 1,
         "shipped": 1,
         "coherent": 1
       },
@@ -130,13 +147,13 @@
     "mode": "LLM gpt-4.1-mini",
     "spend": {
       "gpt-4.1-mini": {
-        "in": 34468,
-        "out": 3621,
-        "calls": 26,
-        "cost": 0.0196
+        "in": 38931,
+        "out": 4186,
+        "calls": 28,
+        "cost": 0.0223
       },
-      "total_cost": 0.0196,
-      "total_calls": 26
+      "total_cost": 0.0223,
+      "total_calls": 28
     }
   },
   "entries": [
@@ -171,10 +188,11 @@
       ],
       "mechanics": [
         "walls",
+        "hazards",
         "doors_keys"
       ],
       "expected_requirements": [],
-      "solution_len": 56,
+      "solution_len": 85,
       "agent_success": true,
       "agent_reason": "win",
       "directory": "keydoor-maze__seed0",
@@ -222,7 +240,7 @@
         "doors_keys"
       ],
       "expected_requirements": [],
-      "solution_len": 51,
+      "solution_len": 85,
       "agent_success": true,
       "agent_reason": "win",
       "directory": "two-gate-quest__seed0",
@@ -267,10 +285,11 @@
       "mechanics": [
         "walls",
         "hazards",
-        "buttons"
+        "buttons",
+        "enemies"
       ],
       "expected_requirements": [],
-      "solution_len": 38,
+      "solution_len": 65,
       "agent_success": true,
       "agent_reason": "win",
       "directory": "button-then-exit__seed0",
@@ -286,7 +305,7 @@
       "shipped": true,
       "reject_stage": null,
       "reject_reason": "",
-      "attempts": 0,
+      "attempts": 1,
       "coherence_ok": true,
       "coherence_reason": "",
       "verdicts": [
@@ -310,7 +329,7 @@
         "boxes"
       ],
       "expected_requirements": [],
-      "solution_len": 23,
+      "solution_len": 11,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "push-box-exit__seed0",
@@ -334,7 +353,7 @@
           "requirement": "hazard_present",
           "verdict": "satisfied",
           "method": "ablation",
-          "detail": "forces a detour (11->9 when removed)",
+          "detail": "forces a detour (13->11 when removed)",
           "load_bearing_required": true
         },
         {
@@ -350,7 +369,7 @@
         "hazards"
       ],
       "expected_requirements": [],
-      "solution_len": 11,
+      "solution_len": 13,
       "agent_success": true,
       "agent_reason": "win",
       "directory": "dodge-lava__seed0",
@@ -486,7 +505,6 @@
       ],
       "mechanics": [
         "walls",
-        "hazards",
         "carry"
       ],
       "expected_requirements": [],
@@ -531,7 +549,7 @@
         "teleporters"
       ],
       "expected_requirements": [],
-      "solution_len": 6,
+      "solution_len": 15,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "teleporter-exit__seed0",
@@ -560,13 +578,94 @@
         }
       ],
       "mechanics": [
-        "walls"
+        "walls",
+        "hazards"
       ],
       "expected_requirements": [],
       "solution_len": 32,
       "agent_success": true,
       "agent_reason": "win",
       "directory": "twisty-maze__seed0",
+      "error": ""
+    },
+    {
+      "id": "ice-slide",
+      "prompt": "cross the icy frozen maze, sliding across the slippery ice to the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "floor-ice",
+      "hypothesis": "ice must force a slide the solution rides \u2014 ablate ice->wall and the forced crossing is unsolvable",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "ice_present",
+          "verdict": "satisfied",
+          "method": "ablation",
+          "detail": "removing the affordance makes it unsolvable",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "ice"
+      ],
+      "expected_requirements": [],
+      "solution_len": 17,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "ice-slide__seed0",
+      "error": ""
+    },
+    {
+      "id": "mud-slog",
+      "prompt": "slog through the muddy swamp to reach the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "floor-mud",
+      "hypothesis": "mud must be a forced crossing on the only path; each step into mud costs 2 ticks (slow)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "mud_present",
+          "verdict": "satisfied",
+          "method": "ablation",
+          "detail": "removing the affordance makes it unsolvable",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "mud"
+      ],
+      "expected_requirements": [],
+      "solution_len": 18,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "mud-slog__seed0",
       "error": ""
     },
     {
@@ -593,7 +692,7 @@
       ],
       "mechanics": [],
       "expected_requirements": [],
-      "solution_len": 48,
+      "solution_len": 43,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "aim-bullseye__seed0",
@@ -623,7 +722,7 @@
       ],
       "mechanics": [],
       "expected_requirements": [],
-      "solution_len": 60,
+      "solution_len": 52,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "aim-moving-drone__seed0",
@@ -653,7 +752,7 @@
       ],
       "mechanics": [],
       "expected_requirements": [],
-      "solution_len": 34,
+      "solution_len": 43,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "cornhole-toss__seed0",
@@ -690,7 +789,7 @@
       ],
       "mechanics": [],
       "expected_requirements": [],
-      "solution_len": 45,
+      "solution_len": 59,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "arena-turret__seed0",
@@ -720,7 +819,7 @@
       ],
       "mechanics": [],
       "expected_requirements": [],
-      "solution_len": 52,
+      "solution_len": 49,
       "agent_success": false,
       "agent_reason": "timeout",
       "directory": "arena-chaser__seed0",
@@ -733,19 +832,34 @@
       "seed": 0,
       "category": "reach-goal",
       "hypothesis": "positive-only physics; KNOWN bug: platformer lava sits in gaps that already kill (inert)",
-      "shipped": false,
-      "reject_stage": "degeneracy_naive",
-      "reject_reason": "trivial: naive policy 'hold-RIGHT' wins in 69 steps",
-      "attempts": 3,
-      "coherence_ok": null,
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 2,
+      "coherence_ok": true,
       "coherence_reason": "",
-      "verdicts": [],
+      "verdicts": [
+        {
+          "requirement": "hazard_present",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "positive-only substrate; coherence not audited",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "positive-only substrate; coherence not audited",
+          "load_bearing_required": true
+        }
+      ],
       "mechanics": [],
       "expected_requirements": [],
-      "solution_len": 69,
-      "agent_success": null,
-      "agent_reason": "",
-      "directory": null,
+      "solution_len": 86,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "plat-lava-flag__seed0",
       "error": ""
     },
     {

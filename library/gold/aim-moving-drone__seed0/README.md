@@ -7,7 +7,7 @@
 
 - **shipped**: True (attempts: 0)
 - **mechanics present**: —
-- **oracle solution length**: 60
+- **oracle solution length**: 52
 - **agent**: False (timeout)
 - **coherent**: ✅ yes
 

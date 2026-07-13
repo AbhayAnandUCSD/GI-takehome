@@ -7,11 +7,11 @@
   },
   "generator": {
     "template": "open",
-    "width": 10,
+    "width": 12,
     "height": 8,
     "wall_density": 0.1,
     "n_rooms": 1,
-    "n_hazards": 2,
+    "n_hazards": 1,
     "n_keys": 0,
     "n_buttons": 0,
     "n_pickups": 0,
@@ -28,8 +28,8 @@
     "step_penalty": -0.01,
     "progress_weight": 0.1
   },
-  "horizon": 80,
-  "seed": 0,
+  "horizon": 150,
+  "seed": 2,
   "command": "jump over the lava pit to reach the flag",
   "stages": []
 }

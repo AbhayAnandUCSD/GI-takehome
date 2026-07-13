@@ -9,9 +9,9 @@
     "template": "maze",
     "width": 14,
     "height": 10,
-    "wall_density": 0,
+    "wall_density": 0.12,
     "n_rooms": 1,
-    "n_hazards": 0,
+    "n_hazards": 2,
     "n_keys": 1,
     "n_buttons": 0,
     "n_pickups": 0,
@@ -35,7 +35,7 @@
     [
       {
         "type": "collect_key",
-        "count": 1,
+        "count": null,
         "ref": 0
       }
     ],

@@ -5,9 +5,9 @@
 
 > **Hypothesis (what this tests & why):** positive-only physics; KNOWN bug: platformer lava sits in gaps that already kill (inert)
 
-- **shipped**: True (attempts: 1)
+- **shipped**: True (attempts: 2)
 - **mechanics present**: —
-- **oracle solution length**: 56
+- **oracle solution length**: 86
 - **agent**: False (timeout)
 - **coherent**: ✅ yes
 

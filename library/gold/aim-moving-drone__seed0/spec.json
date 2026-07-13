@@ -26,7 +26,7 @@
       "projectile_mode": "ballistic",
       "gravity": 900,
       "wind": 0,
-      "power_max": 750,
+      "power_max": 700,
       "target_size": "medium",
       "target_motion": "patrol",
       "chaser": false

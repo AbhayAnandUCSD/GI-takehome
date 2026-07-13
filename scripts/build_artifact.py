@@ -158,7 +158,6 @@ DELTA = """
 
 KNOWN_BUGS = [
     "chase enemies: a mid-path spawn seals the corridor (unsolvable), so making a homing chaser load-bearing AND solvable needs oracle-verify — deferred; a cosmetic chaser is rejected by the gate + repair re-rolls.",
-    "floor family (ice = slide, mud = slow): a new terrain family — designed, queued as a focused engine-core pass with its own showcase.",
     "grid buttons open ALL button-doors at once → multiple buttons are degenerate (single-button is fine; multi-button fix is witness-replay-sensitive, deferred).",
     "platformer lava sits only inside gaps that already kill by fall-out; heading 'over the wall' makes no wall — positive-only substrate fixes, deferred (their gate is warn-only anyway).",
 ]

@@ -1,5 +1,5 @@
 {
-  "len": 52,
+  "len": 49,
   "actions": [
     "aim_right",
     "aim_right",
@@ -8,10 +8,7 @@
     "aim_up",
     "aim_up",
     "aim_up",
-    "aim_up",
-    "aim_up",
     "fire",
-    "wait",
     "wait",
     "wait",
     "wait",

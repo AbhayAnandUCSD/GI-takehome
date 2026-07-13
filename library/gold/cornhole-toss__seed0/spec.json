@@ -26,7 +26,7 @@
       "projectile_mode": "lofted",
       "gravity": 900,
       "wind": 0,
-      "power_max": 600,
+      "power_max": 700,
       "target_size": "medium",
       "target_motion": "static",
       "chaser": false

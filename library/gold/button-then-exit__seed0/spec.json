@@ -16,10 +16,11 @@
     "n_buttons": 1,
     "n_pickups": 0,
     "n_boxes": 0,
-    "n_enemies": 0,
+    "n_enemies": 1,
     "n_teleporters": 0,
     "carry_item": false,
-    "enemy_chase": false
+    "enemy_chase": false,
+    "n_mud": 1
   },
   "reward": {
     "sparse_goal_value": 1,
