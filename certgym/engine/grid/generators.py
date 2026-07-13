@@ -431,8 +431,16 @@ def materialize(spec: EnvSpec) -> Level:
     # A chase enemy makes reachable-state ~ agent_cells x chaser_cells, so the
     # grid is hard-capped at 12x12 to keep the complete BFS tractable.
     hi = 12 if g.enemy_chase else 24
-    W = _clamp(g.width, 6, hi)
-    H = _clamp(g.height, 6, hi)
+    # Each load-bearing gadget (key/box/hazard/teleporter/button) carves walls and
+    # reserves cells; stacking several in a small grid over-constrains it into
+    # occasional unsolvability. Raise the size FLOOR with the gadget count so combos
+    # have room — but never the ceiling (bigger grids blow the oracle's search budget
+    # on staged/collect quests). Simple envs stay small (fast, tight).
+    n_gadgets = (bool(g.n_keys) + bool(g.n_boxes) + bool(g.n_hazards)
+                 + bool(g.n_teleporters) + bool(g.n_buttons))
+    lo = min(hi, 6 + 3 * n_gadgets)
+    W = _clamp(g.width, lo, hi)
+    H = _clamp(g.height, lo, hi)
 
     walls = _template_walls(g.template, W, H, g.wall_density, g.n_rooms, rng)
     walls = _ensure_connected(W, H, walls)
