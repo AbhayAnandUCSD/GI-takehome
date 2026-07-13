@@ -182,11 +182,13 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
         reqs.append(Requirement(RequirementKind.MULTI_ROOM, load_bearing=False,
                                 note="multiple rooms present (structural, not necessarily gating)"))
 
-    # REACH_GOAL: present when the prompt names an exit/goal, OR when no primary
-    # terminal objective (collect/carry) governs the win.
+    # REACH_GOAL: present when the prompt names an exit/goal, OR as a fallback when
+    # no primary terminal objective (collect/carry) governs the win. Only the
+    # EXPLICIT case is load-bearing-gated — the fallback must not hard-reject a
+    # collect_all / pick_and_place env whose win isn't a goal tile.
     wants_goal = _has(text, *_GOAL)
     if wants_goal or not (is_collect or is_carry):
-        reqs.append(Requirement(RequirementKind.REACH_GOAL,
+        reqs.append(Requirement(RequirementKind.REACH_GOAL, load_bearing=wants_goal,
                                 note="agent must stand on the goal tile"))
 
     # staged order: a sequencing cue makes the gate/collect precede the goal.

@@ -17,7 +17,7 @@ def test_generate_ships_and_returns_frames():
     # the certification funnel is fully reported and all stages pass on a shipped env
     stages = [g["stage"] for g in out["funnel"]]
     assert stages == ["static", "instantiate", "degeneracy_pre", "oracle",
-                      "witness_replay", "degeneracy_naive", "degeneracy_post"]
+                      "witness_replay", "degeneracy_naive", "degeneracy_post", "coherence"]
     assert all(g["passed"] for g in out["funnel"])
     # the certified oracle solution comes back as base64-PNG frames (one more than steps)
     assert out["solveFrames"] and out["solveFrames"][0].startswith("data:image/png;base64,")

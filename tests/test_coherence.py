@@ -7,7 +7,10 @@ unsolvable. Levels are hand-built from ASCII so each test pins one behavior.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from certgym.checks.coherence import audit_coherence, Verdict
+from certgym.checks.pipeline import certify
 from certgym.config import RunConfig
 from certgym.dsl.schema import (
     Door, Key, Level, ObjectiveSpec, ObjectiveType, Teleporter,
@@ -123,6 +126,36 @@ def test_report_ok_when_required_mechanic_loadbearing():
 
 
 # --- determinism ------------------------------------------------------------- #
+_COSMETIC = ["@DG", "...", "k.."]     # door bypassable -> key cosmetic
+_LOADBEARING = ["@#G", ".D.", "k#."]  # only path is through the door
+
+
+def test_certify_rejects_cosmetic_grid_env():
+    res = certify(build(_COSMETIC), GridEngine, GridBFSOracle(), RunConfig(),
+                  command="find the key to unlock the door to the exit")
+    assert res.shipped is False
+    assert res.reject_stage == "coherence"
+
+
+def test_certify_ships_coherent_grid_env():
+    res = certify(build(_LOADBEARING), GridEngine, GridBFSOracle(), RunConfig(),
+                  command="find the key to unlock the door to the exit")
+    assert res.shipped is True
+    assert res.coherence is not None and res.coherence.ok
+
+
+def test_gate_off_ships_the_cosmetic_env():
+    cfg = replace(RunConfig(), gate_coherence=False)
+    res = certify(build(_COSMETIC), GridEngine, GridBFSOracle(), cfg,
+                  command="find the key to unlock the door to the exit")
+    assert res.shipped is True  # gate disabled -> cosmetic ships (as before)
+
+
+def test_empty_command_never_falsely_rejects_at_coherence():
+    res = certify(build(_LOADBEARING), GridEngine, GridBFSOracle(), RunConfig(), command="")
+    assert res.reject_stage != "coherence"
+
+
 def test_heading_audit_is_honest_and_does_not_crash():
     # positive-only substrate: the audit must not touch grid-only Level fields and
     # must report necessity as UNKNOWN (never a false load-bearing proof).

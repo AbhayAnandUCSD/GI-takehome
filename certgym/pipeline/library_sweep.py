@@ -158,8 +158,10 @@ def _run_one(it: dict, seed: int, cfg: RunConfig, client, out_dir: Path, play: b
         return e
 
     engine_cls, oracle = engine_for(substrate), oracle_for(substrate)
-    report = audit_coherence(prompt, g.level, engine_cls, oracle, cfg.budget,
-                             witness=g.cert.witness, substrate=substrate)
+    report = g.cert.coherence  # certify already ran the audit (gate on) — reuse it
+    if report is None:         # gate disabled -> audit standalone for the library
+        report = audit_coherence(prompt, g.level, engine_cls, oracle, cfg.budget,
+                                 witness=g.cert.witness, substrate=substrate)
     e.coherence_ok, e.coherence_reason = report.ok, report.reject_reason
     e.verdicts = [_verdict_dict(v) for v in report.verdicts]
 
