@@ -684,7 +684,17 @@ def materialize(spec: EnvSpec) -> Level:
                 occupied.add(c)
                 break
     else:
-        # short back-and-forth patrols (never on the agent's start cell at t=0)
+        # ONE load-bearing patrol: a guard pacing a corridor through a mid-solution
+        # chokepoint, timed to occupy it when the agent arrives (forces a wait), then
+        # decorative patrols to fill the count.
+        if g.n_enemies > 0 and gate_target is not None:
+            sp = _bfs_path(agent, gate_target, W, H, walls | hazard_set)
+            if sp and len(sp) >= 3:
+                e = _timed_patrol(agent, sp[len(sp) // 2], walls, hazard_set, occupied, W, H)
+                if e is not None:
+                    enemies.append(e)
+                    occupied.update(e.path)
+        # decorative back-and-forth patrols (never on the agent's start cell at t=0)
         enemy_pool = [c for c in free if c not in occupied and c != agent]
         rng.shuffle(enemy_pool)
         for c in enemy_pool:
@@ -704,6 +714,45 @@ def materialize(spec: EnvSpec) -> Level:
         objective=spec.objective, stages=spec.stages, reward=spec.reward,
         horizon=spec.horizon, seed=spec.seed,
     )
+
+
+def _corridor_patrol(X, blockers, W, H):
+    """The longest straight free run (>=3 cells) through ``X`` as a ping-pong cycle,
+    or None. ``blockers`` = cells the patrol can't stand on. A real guard pacing a
+    corridor in 2 directions — not a 2-cell wiggle."""
+    best = None
+    for d in ((1, 0), (0, 1)):
+        cells = {X}
+        for sgn in (1, -1):
+            c = X
+            while True:
+                n = (c[0] + sgn * d[0], c[1] + sgn * d[1])
+                if not _inb(n, W, H) or n in blockers:
+                    break
+                cells.add(n)
+                c = n
+        line = sorted(cells)                       # ordered along the axis
+        if len(line) >= 3 and (best is None or len(line) > len(best)):
+            best = line
+    if best is None:
+        return None
+    return best + best[-2:0:-1]                    # forward then back (ping-pong)
+
+
+def _timed_patrol(agent, X, walls, hazards, occupied, W, H):
+    """A corridor patrol pacing through spine chokepoint ``X``, timed (via ``offset``)
+    to occupy ``X`` when the agent would naturally arrive — so it forces a wait/detour
+    instead of being walked past. Returns an ``Enemy`` or None."""
+    da = _bfs_dist(agent, W, H, walls | set(hazards))
+    if X not in da:
+        return None
+    tX = da[X]
+    blockers = set(walls) | set(hazards) | (set(occupied) - {X})
+    path = _corridor_patrol(X, blockers, W, H)
+    if path is None or agent in path:
+        return None
+    offset = (path.index(X) - tX) % len(path)
+    return Enemy(path=tuple(path), offset=offset)
 
 
 def _patrol_from(start: Pos, W, H, walls, occupied, rng) -> List[Pos]:

@@ -28,6 +28,19 @@ def test_generated_box_env_box_is_load_bearing():
     assert n >= 5, f"only {n}/6 boxes load-bearing: {[(v.verdict.value, v.detail) if v else None for v in vs]}"
 
 
+def test_patrol_is_a_real_corridor_pace():
+    # the guard should pace a real corridor (>=4 distinct cells, 2 directions), not
+    # a 2-cell wiggle you walk right past.
+    cmd = "navigate the corridors avoiding the patrolling guards to the exit"
+    maxlen = 0
+    for s in range(10):
+        lv = materialize(mock_spec(cmd, seed=s))
+        for e in lv.enemies:
+            if not e.is_chase:
+                maxlen = max(maxlen, len(set(e.path)))
+    assert maxlen >= 4, f"patrols still too short (max distinct cells {maxlen})"
+
+
 def test_generated_hazard_env_forces_a_detour():
     cmd = "dodge the deadly lava between you and the exit"
     vs = [_verdict(cmd, s, RK.HAZARD_PRESENT) for s in range(8)]
