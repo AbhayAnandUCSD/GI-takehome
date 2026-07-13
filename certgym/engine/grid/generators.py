@@ -170,7 +170,8 @@ def _natural_cut(agent, target, cand_cells, walls, door_cells, occupied, W, H,
     return None
 
 
-def _carve_choke(agent, target, walls, occupied, door_cells, W, H, extra_block=frozenset()):
+def _carve_choke(agent, target, walls, occupied, door_cells, W, H, extra_block=frozenset(),
+                 rng=None):
     """Wall a BFS shell around ``target`` (all but one gap cell) so the gap is the
     UNIQUE passage from ``agent`` to ``target`` — turning an over-connected open
     grid into a genuine gate. Returns ``(gap, new_walls_set)`` or None.
@@ -189,23 +190,31 @@ def _carve_choke(agent, target, walls, occupied, door_cells, W, H, extra_block=f
         return None
     protect = set(occupied) | set(door_cells) | {agent, target}
     Da = dist[agent]
-    # prefer a layer ~1/3 of the way from target (a tight gate near the goal)
-    for L in sorted(range(1, Da), key=lambda l: (abs(l - max(1, Da // 3)), l)):
+    # Collect EVERY layer that yields a valid cut, then pick one via the seeded rng
+    # so the chokepoint isn't always at the same ~1/3 depth (layout diversity).
+    cands = []
+    for L in range(1, Da):
         shell = [c for c, d in dist.items() if d == L]
         if not shell or any(c in protect for c in shell):
             continue
-        gap = next((c for c in shell
-                    if any(dist.get(n) == L - 1 for n in _neighbors(c, W, H))), None)
-        if gap is None:
-            continue
-        new_walls = walls | (set(shell) - {gap})
-        reach = _reach(agent, W, H, new_walls | xb)
-        if gap in reach and target in reach and protect <= reach:
-            return gap, new_walls
-    return None
+        gaps = [c for c in sorted(shell)
+                if any(dist.get(n) == L - 1 for n in _neighbors(c, W, H))]
+        for gap in gaps:
+            new_walls = walls | (set(shell) - {gap})
+            reach = _reach(agent, W, H, new_walls | xb)
+            if gap in reach and target in reach and protect <= reach:
+                cands.append((gap, new_walls))
+                break                      # one gap per layer is enough
+    if not cands:
+        return None
+    if rng is not None:
+        return rng.choice(cands)
+    cands.sort(key=lambda gw: abs(dist[gw[0]] - max(1, Da // 3)))   # deterministic fallback
+    return cands[0]
 
 
-def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H, extra_block=frozenset()):
+def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H, extra_block=frozenset(),
+                    rng=None):
     """Make a box a LOAD-BEARING sokoban gate. Return ``(G, P, F, Cp, new_walls)``
     or None. The box sits on a 1-wide cut ``G``; the agent (standing at push-from
     ``Cp = G+p``) shoves it into a **dead-end pocket** ``P = G-p`` and continues to
@@ -223,11 +232,19 @@ def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H, extra_bloc
         return None
     protect = set(occupied) | set(door_cells) | {agent, target}
     Da = dist[agent]
-    for L in sorted(range(1, Da), key=lambda l: (abs(l - max(1, Da // 3)), l)):
+    layers = list(range(1, Da))
+    if rng is not None:
+        rng.shuffle(layers)                             # vary the gate depth per seed
+    else:
+        layers.sort(key=lambda l: (abs(l - max(1, Da // 3)), l))
+    for L in layers:
         shell = [c for c, d in dist.items() if d == L]
         if not shell or any(c in protect for c in shell):
             continue
-        for G in sorted(shell):
+        gs = sorted(shell)
+        if rng is not None:
+            rng.shuffle(gs)                             # vary which cell is the gate
+        for G in gs:
             for f in NEI:                              # forward: one step toward target
                 F = (G[0] + f[0], G[1] + f[1])
                 if dist.get(F) != L - 1 or F in walls or F in xb:
@@ -262,7 +279,7 @@ def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H, extra_bloc
     return None
 
 
-def _place_detour_hazards(agent, target, walls, occupied, n_hazards, W, H):
+def _place_detour_hazards(agent, target, walls, occupied, n_hazards, W, H, rng=None):
     """Hazard a full shortest-path *layer* so EVERY shortest agent->target path is
     blocked, forcing a strictly longer SAFE detour (⇒ removing the hazards shortens
     the solution ⇒ load-bearing). Return the hazard cells, or [] if no layer within
@@ -279,7 +296,7 @@ def _place_detour_hazards(agent, target, walls, occupied, n_hazards, W, H):
     if D0 < 3:
         return []
     protect = set(occupied) | {agent, target}
-    best = None
+    cands = []
     for L in range(1, D0):
         # every shortest path passes exactly one cell with da==L and dt==D0-L
         layer = [c for c in da if da.get(c) == L and dt.get(c) == D0 - L]
@@ -293,9 +310,19 @@ def _place_detour_hazards(agent, target, walls, occupied, n_hazards, W, H):
             continue
         if not protect <= set(d1):                # something got sealed off
             continue
-        if best is None or len(layer) < len(best):
-            best = layer                          # prefer the narrowest bottleneck
-    return list(best) if best else []
+        cands.append(layer)
+    if not cands:
+        return []
+    # pick which bottleneck to lava via the seeded rng (varied depth/shape) so lava
+    # doesn't "work one way" across every env — but bias toward the narrower half so
+    # a wide layer doesn't over-constrain a multi-gate grid into unsolvability.
+    if rng is not None:
+        cands.sort(key=len)
+        k = max(1, (len(cands) * 2) // 3)
+        chosen = rng.choice(cands[:k])
+    else:
+        chosen = min(cands, key=len)
+    return list(chosen)
 
 
 # --------------------------------------------------------------------------- #
@@ -483,7 +510,7 @@ def materialize(spec: EnvSpec) -> Level:
     # so the reserved SAFE solution routes AROUND them ⇒ removing them shortens the
     # path ⇒ they are load-bearing (not the off-spine decoration they used to be).
     hazards: List[Pos] = []
-    for c in _place_detour_hazards(agent, gate_target, walls, occupied, g.n_hazards, W, H):
+    for c in _place_detour_hazards(agent, gate_target, walls, occupied, g.n_hazards, W, H, rng=rng):
         occupied.add(c)
         hazards.append(c)
     hazard_set: Set[Pos] = set(hazards)
@@ -511,7 +538,7 @@ def materialize(spec: EnvSpec) -> Level:
         if nc is not None:
             return nc, None
         carved = _carve_choke(agent, gate_target, walls, occupied, door_cells, W, H,
-                              extra_block=hazard_set)
+                              extra_block=hazard_set, rng=rng)
         if carved is not None:
             return carved[0], carved[1]
         for c in cands:  # fallback: any spine cell (may be cosmetic — flagged honestly)
@@ -594,7 +621,7 @@ def materialize(spec: EnvSpec) -> Level:
     boxes: List[Pos] = []
     if g.n_boxes > 0:
         bg = _carve_box_gate(agent, gate_target, walls, occupied, door_cells, W, H,
-                             extra_block=hazard_set)
+                             extra_block=hazard_set, rng=rng)
         if bg is not None:
             G, P, F, Cp, new_walls = bg
             newly = new_walls - walls
