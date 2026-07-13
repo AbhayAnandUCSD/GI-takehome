@@ -149,6 +149,59 @@ def _bfs_path(src: Pos, dst: Pos, W, H, blocked: Set[Pos]) -> Optional[List[Pos]
     return None
 
 
+def _reach(src: Pos, W, H, blocked: Set[Pos]) -> Set[Pos]:
+    return set(_bfs_dist(src, W, H, blocked).keys())
+
+
+def _natural_cut(agent, target, cand_cells, walls, door_cells, occupied, W, H):
+    """The first cell in ``cand_cells`` whose closure separates ``agent`` from
+    ``target`` (an articulation point on every agent->target path), or None.
+    Placing a locked door there makes its key genuinely load-bearing."""
+    if target is None:
+        return None
+    base = set(walls) | set(door_cells)
+    for c in cand_cells:
+        if c in door_cells or c in occupied or c == target or c == agent:
+            continue
+        if target not in _reach(agent, W, H, base | {c}):
+            return c
+    return None
+
+
+def _carve_choke(agent, target, walls, occupied, door_cells, W, H):
+    """Wall a BFS shell around ``target`` (all but one gap cell) so the gap is the
+    UNIQUE passage from ``agent`` to ``target`` — turning an over-connected open
+    grid into a genuine gate. Returns ``(gap, new_walls_set)`` or None.
+
+    Any path from a cell at target-distance >L to the target (distance 0) must
+    cross distance exactly L, so if every distance-L cell but the gap is a wall,
+    the gap is a cut. Only free, unoccupied cells are walled, and agent/target/all
+    occupied cells are verified reachable through the gap (else that layer is
+    skipped) — so a carve can never strand an entity."""
+    if target is None:
+        return None
+    walls = set(walls)
+    dist = _bfs_dist(target, W, H, walls)          # target-distance over free cells
+    if agent not in dist or dist[agent] < 2:
+        return None
+    protect = set(occupied) | set(door_cells) | {agent, target}
+    Da = dist[agent]
+    # prefer a layer ~1/3 of the way from target (a tight gate near the goal)
+    for L in sorted(range(1, Da), key=lambda l: (abs(l - max(1, Da // 3)), l)):
+        shell = [c for c, d in dist.items() if d == L]
+        if not shell or any(c in protect for c in shell):
+            continue
+        gap = next((c for c in shell
+                    if any(dist.get(n) == L - 1 for n in _neighbors(c, W, H))), None)
+        if gap is None:
+            continue
+        new_walls = walls | (set(shell) - {gap})
+        reach = _reach(agent, W, H, new_walls)
+        if gap in reach and target in reach and protect <= reach:
+            return gap, new_walls
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # templates                                                                   #
 # --------------------------------------------------------------------------- #
@@ -342,22 +395,48 @@ def materialize(spec: EnvSpec) -> Level:
     spine_mid = [c for c in spine if c != agent and c not in occupied]
     rng.shuffle(spine_mid)
 
-    for color in key_colors:
-        door_pos = None
-        for c in spine_mid:
+    # A gate should stand between the agent and the FINAL objective anchor, so its
+    # key is genuinely required (not a cosmetic door bypassable by an alternate
+    # route). Prefer a natural cut on the spine; else CARVE a chokepoint.
+    gate_target = goal if goal is not None else (target if target is not None else item)
+
+    def _choose_gate(cands):
+        """(door_pos, new_walls_or_None). new_walls set => a chokepoint to commit."""
+        nc = _natural_cut(agent, gate_target, cands, walls, door_cells, occupied, W, H)
+        if nc is not None:
+            return nc, None
+        carved = _carve_choke(agent, gate_target, walls, occupied, door_cells, W, H)
+        if carved is not None:
+            return carved[0], carved[1]
+        for c in cands:  # fallback: any spine cell (may be cosmetic — flagged honestly)
             if c not in door_cells and c not in occupied:
-                door_pos = c
-                break
+                return c, None
+        return None, None
+
+    for color in key_colors:
+        door_pos, new_walls = _choose_gate(spine_mid)
         if door_pos is None:
             break
-        # key must sit on the agent's side once this door is closed
-        blocked = set(walls) | {door_pos} | door_cells
+        # key must sit on the agent's side once this door is closed (use the carved
+        # walls if we're about to commit one)
+        eff_walls = new_walls if new_walls is not None else walls
+        blocked = set(eff_walls) | {door_pos} | door_cells
         agent_side = _bfs_dist(agent, W, H, blocked)
-        key_pool = [c for c in reachable if c in agent_side and c not in occupied and c != door_pos]
+        key_pool = [c for c in reachable if c in agent_side and c not in occupied
+                    and c != door_pos and (new_walls is None or c not in new_walls)]
         key_pool.sort(key=lambda c: -agent_side[c])
         key_pos = take(pool=key_pool)
         if key_pos is None:
             continue
+        if new_walls is not None:                 # commit the carve atomically
+            newly = new_walls - walls
+            walls = new_walls
+            free[:] = [c for c in free if c not in newly]
+            reachable[:] = [c for c in reachable if c not in newly]
+            pth = _bfs_path(agent, gate_target, W, H, walls)   # protect the choke
+            if pth:
+                spine.update(pth)
+            spine_mid = sorted(c for c in spine if c != agent and c not in occupied)
         occupied.add(door_pos)
         door_cells.add(door_pos)
         doors.append(Door(pos=door_pos, color=color))
@@ -366,19 +445,26 @@ def materialize(spec: EnvSpec) -> Level:
     # --- buttons + button-doors -------------------------------------------- #
     buttons: List[Pos] = []
     for _ in range(n_buttons_eff):
-        door_pos = None
-        for c in spine_mid:
-            if c not in door_cells and c not in occupied:
-                door_pos = c
-                break
+        door_pos, new_walls = _choose_gate(spine_mid)
         if door_pos is None:
             break
-        blocked = set(walls) | {door_pos} | door_cells
+        eff_walls = new_walls if new_walls is not None else walls
+        blocked = set(eff_walls) | {door_pos} | door_cells
         agent_side = _bfs_dist(agent, W, H, blocked)
-        btn_pool = [c for c in reachable if c in agent_side and c not in occupied and c != door_pos]
+        btn_pool = [c for c in reachable if c in agent_side and c not in occupied
+                    and c != door_pos and (new_walls is None or c not in new_walls)]
         btn_pos = take(pool=btn_pool)
         if btn_pos is None:
             continue
+        if new_walls is not None:                 # commit the carve atomically
+            newly = new_walls - walls
+            walls = new_walls
+            free[:] = [c for c in free if c not in newly]
+            reachable[:] = [c for c in reachable if c not in newly]
+            pth = _bfs_path(agent, gate_target, W, H, walls)
+            if pth:
+                spine.update(pth)
+            spine_mid = sorted(c for c in spine if c != agent and c not in occupied)
         occupied.add(door_pos)
         door_cells.add(door_pos)
         doors.append(Door(pos=door_pos, color=0, button_controlled=True))
