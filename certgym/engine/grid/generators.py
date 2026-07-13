@@ -470,6 +470,17 @@ def materialize(spec: EnvSpec) -> Level:
         doors.append(Door(pos=door_pos, color=0, button_controlled=True))
         buttons.append(btn_pos)
 
+    # --- reserve access to keys/buttons too (before hazards/boxes) ---------- #
+    # The initial `spine` only reserved paths to goal/item/target/pickups. A key
+    # or button placed deep in a carved pocket must ALSO stay reachable, or a
+    # later off-spine hazard/box could seal it in -> UNSOLVABLE. Doors are passable
+    # in pathing (not in `walls`), so the agent-side route to each affordance is
+    # hazard-protected here.
+    for _kp in [k.pos for k in keys] + list(buttons):
+        p = _bfs_path(agent, _kp, W, H, walls)
+        if p:
+            spine.update(p)
+
     # --- teleporters (endpoints spread apart, so a portal is a real shortcut) - #
     teleporters: List[Teleporter] = []
     tp_pool = iter(_spread_order([c for c in reachable if c not in occupied], rng))

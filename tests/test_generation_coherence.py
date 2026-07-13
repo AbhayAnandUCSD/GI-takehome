@@ -9,9 +9,24 @@ from certgym.engine.compose import materialize
 from certgym.engine.grid.engine import GridEngine
 from certgym.generation.mock import mock_spec
 from certgym.oracle.grid_bfs import GridBFSOracle
+from certgym.oracle.result import OracleStatus
 from certgym.requirements.extract import RequirementKind as RK
 
 CFG = RunConfig()
+
+
+def _solvable(level):
+    eng = GridEngine.instantiate(level)
+    eng.reset()
+    return GridBFSOracle().solve(eng, CFG.budget).status != OracleStatus.UNSOLVABLE
+
+
+def test_carve_never_strands_the_key_behind_hazards():
+    # regression: the chokepoint carve + later off-spine hazards/boxes could seal
+    # the key into a pocket -> UNSOLVABLE. The key's access path must be reserved.
+    cmd = "grab the key, avoid the lava, unlock the door, reach the exit"
+    bad = [s for s in range(16) if not _solvable(materialize(mock_spec(cmd, seed=s)))]
+    assert not bad, f"carve stranded the solution on seeds {bad}"
 
 
 def _coherent_key(cmd, seed):

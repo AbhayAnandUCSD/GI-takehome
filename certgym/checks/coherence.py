@@ -94,17 +94,17 @@ def _present(kind: RK, level: Level) -> bool:
     keys = getattr(level, "keys", ())
     doors = getattr(level, "doors", ())
     if kind == RK.KEY_GATES_DOOR:
-        return bool(keys) and any(not d.button_controlled for d in doors)
+        return bool(keys) and any(not getattr(d, "button_controlled", False) for d in doors)
     if kind == RK.BUTTON_GATES_DOOR:
-        return bool(getattr(level, "buttons", ())) and any(d.button_controlled for d in doors)
+        return bool(getattr(level, "buttons", ())) and any(getattr(d, "button_controlled", False) for d in doors)
     if kind == RK.BOX_PUSH:
         return bool(getattr(level, "boxes", ()))
     if kind == RK.HAZARD_PRESENT:
         return bool(getattr(level, "hazards", ()))
     if kind == RK.PATROL_ENEMY:
-        return any(not e.is_chase for e in getattr(level, "enemies", ()))
+        return any(not getattr(e, "is_chase", False) for e in getattr(level, "enemies", ()))
     if kind == RK.CHASE_ENEMY:
-        return any(e.is_chase for e in getattr(level, "enemies", ()))
+        return any(getattr(e, "is_chase", False) for e in getattr(level, "enemies", ()))
     if kind == RK.TELEPORTER_USED:
         return bool(getattr(level, "teleporters", ()))
     if kind == RK.COLLECT_N:
@@ -204,7 +204,7 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
     # necessity. Report honestly (present -> UNKNOWN_NECESSITY, absent -> MISSING)
     # rather than risk a false load-bearing claim. (Grid uses the full ablation.)
     if substrate != Substrate.GRID:
-        return _audit_positive_only(command, dag, level)
+        return _audit_positive_only(command, dag, level, substrate)
 
     report = CoherenceReport(command=command)
 
@@ -232,16 +232,28 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
     return report
 
 
-def _audit_positive_only(command: str, dag, level: Level) -> CoherenceReport:
+def _audit_positive_only(command: str, dag, level: Level,
+                         substrate: Substrate = Substrate.HEADING) -> CoherenceReport:
     """Honest audit for positive-only substrates (platformer/heading): presence is
-    checkable, but the oracle never returns UNSOLVABLE so necessity is UNKNOWN."""
+    checkable, but the oracle never returns UNSOLVABLE so necessity is UNKNOWN.
+
+    Platformer requirement-extraction is still grid-shaped, and a PlatformerLevel
+    has different fields, so we can't run the grid presence check on it — report
+    every requirement as UNKNOWN_NECESSITY rather than crash or falsely reject."""
     report = CoherenceReport(command=command)
+    # heading kinds are presence-checkable; platformer extraction is grid-shaped and
+    # can't be presence-checked on a PlatformerLevel, so treat everything as present
+    # (present-but-necessity-unknown) rather than crash or falsely mark MISSING.
+    can_check = substrate == Substrate.HEADING
     for req in dag.requirements:
-        if _present(req.kind, level):
+        present = _present(req.kind, level) if can_check else True
+        if present:
             report.verdicts.append(MechVerdict(
                 req.kind, Verdict.UNKNOWN_NECESSITY, "positive-only",
                 "present; necessity not provable on a positive-only oracle "
-                "(ablation can only prove cosmetic here)", req.load_bearing))
+                "(ablation can only prove cosmetic here)"
+                if can_check else "positive-only substrate; coherence not audited",
+                req.load_bearing))
         else:
             report.verdicts.append(MechVerdict(
                 req.kind, Verdict.MISSING, "presence",
@@ -299,10 +311,12 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
         if st == OracleStatus.UNSOLVABLE:
             return MechVerdict(kind, Verdict.SATISFIED, "ablation",
                                "removing the affordance makes it unsolvable", lb)
-        # UNKNOWN (positive-only or budget) -> corroborate with usage
-        v = Verdict.SATISFIED if used else Verdict.UNKNOWN_NECESSITY
-        return MechVerdict(kind, v, "witness-usage",
-                           f"ablation UNKNOWN; winning-trajectory event fired={used}", lb)
+        # UNKNOWN = budget exhausted on grid (BFS is complete, so this is not a
+        # necessity proof). Witness-usage is a hint, NOT a proof — never upgrade to
+        # SATISFIED here, or we'd stamp a bypassable door load-bearing without proof.
+        return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
+                           f"ablation hit the search budget (UNKNOWN); "
+                           f"winning-trajectory event fired={used}", lb)
 
     if mech_class == _CONSTRAINT:
         if st == OracleStatus.SOLVABLE and alen is not None and base_len is not None:
@@ -319,9 +333,10 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
             return MechVerdict(kind, Verdict.SATISFIED, "ablation",
                                "the shortcut was the only route", lb)
         if st == OracleStatus.SOLVABLE and alen is not None and base_len is not None:
-            if alen > base_len:
+            if alen != base_len:  # removing it changed the optimal path (shortcut OR net obstacle)
+                rel = "a real shortcut" if alen > base_len else "a net obstacle (forced warp)"
                 return MechVerdict(kind, Verdict.SATISFIED, "ablation",
-                                   f"a real shortcut ({base_len}->{alen} when removed)", lb)
+                                   f"{rel}: optimal path {base_len}->{alen} when removed", lb)
             return MechVerdict(kind, Verdict.COSMETIC, "ablation",
                                f"unused on the optimal path (len {base_len}=={alen})", lb)
         return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
