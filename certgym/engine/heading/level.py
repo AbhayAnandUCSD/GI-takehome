@@ -75,10 +75,6 @@ class Target:
     def is_moving(self) -> bool:
         return self.motion == "patrol"
 
-    @property
-    def period_or_zero(self) -> int:
-        return self.period if self.is_moving else 0
-
 
 @dataclass(frozen=True)
 class HeadingLevel:
@@ -187,6 +183,18 @@ def launch_velocity(level: HeadingLevel, ax_u: int, ay_u: int) -> Tuple[float, f
     return (vx, vy, 0.0)
 
 
+def _loft_substep(px, py, vx, vy, pz, vz, level, dt):
+    """One fake-z substep (top-down ground motion + a vertical z-arc). The SINGLE
+    integration used by both ``step_projectile`` (lofted) and ``landing_point`` so
+    they can never diverge."""
+    vx += level.wind * dt
+    px += vx * dt
+    py += vy * dt
+    vz -= level.gravity * dt
+    pz += vz * dt
+    return px, py, vx, vy, pz, vz
+
+
 def step_projectile(px: float, py: float, vx: float, vy: float, pz: float, vz: float,
                     level: HeadingLevel, t: int) -> Tuple[float, float, float, float, float, float, str]:
     """Advance a projectile ONE engine tick (all substeps). Returns the new 6-state
@@ -199,11 +207,7 @@ def step_projectile(px: float, py: float, vx: float, vy: float, pz: float, vz: f
     tgt = level.target.rect_at(t)
     if level.projectile_mode == "lofted":
         for _ in range(sub):
-            vx += level.wind * dt
-            px += vx * dt
-            py += vy * dt
-            vz -= level.gravity * dt
-            pz += vz * dt
+            px, py, vx, vy, pz, vz = _loft_substep(px, py, vx, vy, pz, vz, level, dt)
             if pz <= 0.0 and vz < 0.0:                 # landed
                 if tgt.contains_point(px, py):
                     return px, py, vx, vy, pz, vz, "hit"
@@ -295,11 +299,7 @@ def landing_point(level: HeadingLevel, ax_u: int, ay_u: int, fire_t: int = 0):
     sub = max(1, level.substeps)
     dt = level.dt / sub
     for _ in range(level.flight_cap * sub):
-        vx += level.wind * dt
-        px += vx * dt
-        py += vy * dt
-        vz -= level.gravity * dt
-        pz += vz * dt
+        px, py, vx, vy, pz, vz = _loft_substep(px, py, vx, vy, pz, vz, level, dt)
         if pz <= 0.0 and vz < 0.0:
             return (px, py)
         if px < 0 or px > level.world_w or py < 0 or py > level.world_h:

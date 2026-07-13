@@ -19,7 +19,7 @@ import numpy as np
 
 from ...dsl.schema import Level, ObjectiveType, Pos
 from ..base import Engine
-from ..types import Action, Event, Observation, StateKey, StepResult
+from ..types import Action, Event, GRID_ACTIONS, Observation, StateKey, StepResult
 
 
 def _manhattan(a: Pos, b: Pos) -> int:
@@ -81,7 +81,11 @@ class GridEngine(Engine):
 
     # ------------------------------------------------------------------ #
     def action_space(self) -> List[Action]:
-        return list(Action)
+        # ONLY the 5 grid verbs. (The shared Action enum also carries heading verbs;
+        # returning list(Action) would advertise them as legal and — on teleporter
+        # grids — a re-enter-current-cell no-op actually re-fires teleport effects,
+        # falsely certifying otherwise-unsolvable grids. Keep this pinned to GRID_ACTIONS.)
+        return list(GRID_ACTIONS)
 
     def _held_colors(self) -> frozenset:
         return frozenset(self.level.keys[i].color for i in self.keys_collected)

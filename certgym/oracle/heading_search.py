@@ -130,6 +130,12 @@ class HeadingSearchOracle(Oracle):
                     if sr.terminated:
                         won, died = sr.success, not sr.success
                         break
+                    if sr.truncated:
+                        # hit the horizon without resolving (e.g. a shot still in
+                        # flight at t>=horizon) -> a dead-end, NOT a win. This keeps
+                        # every witness <= horizon so it replays within the horizon.
+                        died = True
+                        break
                 if won:
                     witness = prefix + applied
                     return OracleResult(OracleStatus.SOLVABLE, witness=witness, expanded=expanded,

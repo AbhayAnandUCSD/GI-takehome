@@ -102,14 +102,15 @@ class HeadingSpec:
     analog). Nested optionally on ``GeneratorSpec`` so grid/platformer specs are
     byte-identical (see ``EnvSpec.to_dict``). All defaulted; the offline mock and
     the strict LLM schema both fill these."""
-    world_plane: str = "sideview"       # sideview | topdown_flat | topdown_loft (Phase 2/3)
-    control_mode: str = "launch"        # launch (stationary) | steer (mobile, Phase 3)
-    projectile_mode: str = "ballistic"  # ballistic | straight | lofted
+    world_plane: str = "sideview"       # sideview | topdown_loft | topdown_arena — the family selector
+    control_mode: str = "launch"        # reserved (the launcher-vs-mobile split is driven by world_plane)
+    projectile_mode: str = "ballistic"  # ballistic (side-view arc) | lofted (fake-z) | straight (arena bullet)
     gravity: float = 900.0              # px/s^2 (down); 0 for topdown_flat
     wind: float = 0.0                   # signed constant horizontal accel on the projectile
     power_max: float = 760.0            # launch-speed cap = aim-envelope size
     target_size: str = "medium"         # small | medium | large (hit-tolerance tier)
-    target_motion: str = "static"       # static | patrol (time-deterministic, Phase 2)
+    target_motion: str = "static"       # static | patrol (time-deterministic moving enemy)
+    chaser: bool = False                # arena only: spawn a reactive chaser (<=1)
 
 
 @dataclass(frozen=True)

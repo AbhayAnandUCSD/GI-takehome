@@ -82,13 +82,13 @@ class HeadingEngine(Engine):
                 return nudge if int(obs.get("t", 0)) < k else Action.FIRE
             return act
 
-        launch = [
-            ("fire-default-aim", fire_now),
-            ("up4+fire", sweep_fire(Action.AIM_UP, 4)),
-            ("down4+fire", sweep_fire(Action.AIM_DOWN, 4)),
-            ("right4+fire", sweep_fire(Action.AIM_RIGHT, 4)),
-            ("left4+fire", sweep_fire(Action.AIM_LEFT, 4)),
-        ]
+        # The FULL +-1..4 nudge ladder in every aim direction (not just the +-4
+        # endpoints): a target hittable by a fixed k-nudge-then-fire from the default
+        # aim is trivial, so the gate must probe every rung.
+        launch = [("fire-default-aim", fire_now)]
+        for nud in (Action.AIM_UP, Action.AIM_DOWN, Action.AIM_LEFT, Action.AIM_RIGHT):
+            for k in (1, 2, 3, 4):
+                launch.append((f"{nud.value}{k}+fire", sweep_fire(nud, k)))
         from .arena import ArenaEngine
         return launch + ArenaEngine.naive_policies()
 
@@ -97,7 +97,7 @@ class HeadingEngine(Engine):
         self.t = 0
         self.aim: Tuple[int, int] = tuple(self.level.aim0)  # (ax_u, ay_u)
         self.fired = False
-        self.proj: Optional[Tuple[float, float, float, float]] = None  # (px,py,vx,vy)
+        self.proj: Optional[Tuple[float, float, float, float, float, float]] = None  # (px,py,vx,vy,pz,vz)
         self._fire_t = 0
         self._flight = 0
         self.won = False

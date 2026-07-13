@@ -209,13 +209,15 @@ class ArenaEngine(Engine):
 
     def abstract_key(self, pos_cell: float, vel_bucket: float):
         """Visited key: agent cell + integer heading + destroyed + CHASER cell
-        (reactive => threaded, NEVER folded). Bullet is None at every macro boundary
-        (FIRE resolves within its macro). No moving target here, so no t fold."""
+        (reactive => threaded, NEVER folded) + t mod P for a time-deterministic
+        MOVING target (mover_period_lcm; P=1 for a static target so t drops out).
+        Bullet is None at every macro boundary (FIRE resolves within its macro)."""
         ch = None
         if self.chaser_pos is not None:
             ch = (round(self.chaser_pos[0] / pos_cell), round(self.chaser_pos[1] / pos_cell))
+        P = self.level.mover_period_lcm()
         return (round(self.pos[0] / pos_cell), round(self.pos[1] / pos_cell),
-                int(self.heading_u), self.hit, self.dead, ch)
+                int(self.heading_u), self.hit, self.dead, ch, self.t % P)
 
     # ------------------------------------------------------------------ #
     def state(self) -> Observation:

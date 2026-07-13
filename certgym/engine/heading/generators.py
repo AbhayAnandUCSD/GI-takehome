@@ -24,28 +24,75 @@ _AIM_MAX_U = 12
 
 
 def _naive_aims(level: HeadingLevel) -> List[Tuple[int, int]]:
-    """The aims the engine's naive_policies fire (default aim + 4-nudge sweeps),
-    clamped to the aim box — a shipped level must NOT be won by any of these."""
+    """The aims the engine's launch naive_policies reach: the default aim plus the
+    FULL +-1..4 nudge ladder in each direction (matches HeadingEngine.naive_policies).
+    A shipped level must NOT be won by any of these (for a STATIC target the fire time
+    is irrelevant, so a fire_t=0 simulate_shot check is exact)."""
     ax0, ay0 = level.aim0
     axm, axM, aym, ayM = level.aim_bounds()
 
     def clamp(ax, ay):
         return (min(max(ax, axm), axM), min(max(ay, aym), ayM))
 
-    return [clamp(ax0, ay0),
-            clamp(ax0, ay0 - 4), clamp(ax0, ay0 + 4),
-            clamp(ax0 + 4, ay0), clamp(ax0 - 4, ay0)]
+    aims = [clamp(ax0, ay0)]
+    for dx, dy in ((0, -1), (0, 1), (1, 0), (-1, 0)):   # up, down, right, left
+        for k in (1, 2, 3, 4):
+            aims.append(clamp(ax0 + dx * k, ay0 + dy * k))
+    return aims
 
 
-def _naive_wins_moving(level) -> bool:
-    """Pre-check that no brain-dead baseline wins a MOVING-target level at its
-    actual fire time (fire-now fires ~t=1; each 4-nudge sweep fires ~t=5). The
-    certify gate's degeneracy_naive is the real guarantee; this just keeps ship-rate
-    up by not proposing obviously-trivial moving levels."""
-    aims = _naive_aims(level)
-    fire_ts = [1, 5, 5, 5, 5]
-    return any(simulate_shot(level, ax, ay, ft)[0]
-               for (ax, ay), ft in zip(aims, fire_ts))
+def _naive_wins(level: HeadingLevel) -> bool:
+    """Run the ACTUAL engine naive_policies on the level (mirrors the gate's
+    degeneracy_naive exactly, incl. fire timing) — used where the fire time matters
+    (a moving target). Zero divergence from what the gate would reject."""
+    from ..types import Action  # noqa: F401  (imported for parity/clarity)
+    from .engine import HeadingEngine
+    cap = int(getattr(level, "horizon", 0) or 300)
+    for _name, act in HeadingEngine.naive_policies():
+        e = HeadingEngine.instantiate(level)
+        obs = e.reset()
+        for _ in range(cap):
+            sr = e.step(act(obs))
+            obs = sr.obs
+            if sr.terminated:
+                if sr.success:
+                    return True
+                break
+            if sr.truncated:
+                break
+    return False
+
+
+def _spawn_trivially_winnable(level) -> bool:
+    """Ground-truth non-triviality guard for an arena: can the target be destroyed
+    WITHOUT navigating — i.e. by turning to some heading from spawn, optionally
+    waiting for a moving-target phase, and firing? Drives the real ArenaEngine over
+    every (heading x fire-phase) so it exactly matches what a fixed spawn policy could
+    do (and correctly accounts for a chaser catching you first). If yes, the level is
+    trivial (a spin-and-fire would win) and must be rejected."""
+    from ..types import Action
+    from .arena import ArenaEngine
+    P = level.mover_period_lcm()
+    for h in range(level.head_units):
+        for d in range(P):
+            e = ArenaEngine(level)
+            e.reset()
+            e.heading_u = h                 # turning is free/in-place; test every facing
+            dead = False
+            for _ in range(d):              # wait out a moving-target phase, then fire
+                if e.step(Action.WAIT).terminated:
+                    dead = True
+                    break
+            if dead:
+                continue
+            sr = e.step(Action.FIRE)
+            for _ in range(level.flight_cap + 2):
+                if sr.terminated:
+                    break
+                sr = e.step(Action.WAIT)
+            if e.is_success():
+                return True
+    return False
 
 
 def _base_level(hs: HeadingSpec, world_w: float, world_h: float,
@@ -129,29 +176,44 @@ def _materialize_arena(spec: EnvSpec, hs: HeadingSpec, rng: random.Random) -> He
     W, H = 620.0, 460.0
     a = (60.0, H / 2.0)
     tw = th = {"small": 30.0, "medium": 40.0, "large": 54.0}.get(hs.target_size, 40.0)
-    want_chase = hs.target_motion == "chase"
-    if want_chase:                              # small arena keeps agent x chaser tractable
-        W, H = 460.0, 360.0
+    want_chase = hs.chaser
+    moving = hs.target_motion == "patrol"
+    if want_chase or moving:                    # smaller arena keeps the extra state dim tractable
+        W, H = 520.0, 380.0
         a = (55.0, H / 2.0)
+        if moving:
+            tw = th = max(tw, 38.0)             # a moving enemy needs a bit more tolerance
 
-    for _ in range(60):
+    for _ in range(80):
         ty = rng.uniform(90, H - 90)
-        target = Target(rect=Rect(W - 100, ty - th / 2, tw, th))
+        if moving:
+            cx = W - 120.0                      # a horizontally patrolling enemy on the right
+            band = rng.uniform(55.0, 95.0)
+            period = rng.choice([40, 52, 64])
+            target = Target(rect=Rect(cx - tw / 2, ty - th / 2, tw, th), motion="patrol",
+                            x0=cx - band, x1=cx + band, period=period,
+                            offset=rng.randint(0, period - 1))
+        else:
+            target = Target(rect=Rect(W - 100, ty - th / 2, tw, th))
+        tc = target.rect_at(0)
         gap_bottom = rng.random() < 0.5
-        wx = rng.uniform(W * 0.42, W * 0.60)
-        wall_h = H * 0.60
+        wx = rng.uniform(W * 0.40, W * 0.58)
+        wall_h = H * 0.58
         wy = (H - wall_h) if gap_bottom else 0.0
         obstacles = (Rect(wx, wy, 26.0, wall_h),)
         if circle_blocked(a[0], a[1], 12.0, obstacles) or \
-                circle_blocked(target.rect.cx, target.rect.cy, 6.0, obstacles):
+                circle_blocked(tc.cx, tc.cy, 6.0, obstacles):
             continue
         # non-trivial: the direct start->target line MUST be blocked (forces nav)
-        if not seg_blocked(a[0], a[1], target.rect.cx, target.rect.cy, obstacles):
+        if not seg_blocked(a[0], a[1], tc.cx, tc.cy, obstacles):
             continue
-        chaser = None
-        if want_chase:
-            chaser = (W - 90.0, ty, 260.0, 120.0)   # (x0,y0,aggro,speed), <=1, slower than agent
-        return _finalize(_arena_base(hs, W, H, a, target, obstacles, chaser), spec)
+        chaser = (W - 80.0, ty, 260.0, 120.0) if want_chase else None  # (x0,y0,aggro,speed), slower than agent
+        lvl = _arena_base(hs, W, H, a, target, obstacles, chaser)
+        # ground-truth teeth: reject if a fixed spawn spin-and-fire (any heading /
+        # phase) already wins — seg_blocked only covers the direct center ray.
+        if _spawn_trivially_winnable(lvl):
+            continue
+        return _finalize(lvl, spec)
 
     # fallback: open arena, target angularly offset so fire-at-start still misses
     target = Target(rect=Rect(W - 100, H * 0.28, tw, th))
@@ -206,7 +268,7 @@ def materialize(spec: EnvSpec) -> HeadingLevel:
             level = _base_level(hs, world_w, world_h, launcher, ground_y, target)
             if find_hitting_shot(level) is None:
                 continue
-            if _naive_wins_moving(level):
+            if _naive_wins(level):
                 continue
             return _finalize(level, spec)
         target = Target(rect=Rect(cx - tw / 2, cy - th / 2, tw, th))

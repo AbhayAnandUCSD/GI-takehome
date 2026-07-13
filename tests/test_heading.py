@@ -260,8 +260,7 @@ def test_twinstick_arena_navigates_and_fires():
             substrate=Substrate.HEADING,
             objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
             generator=GeneratorSpec(template=Template.OPEN, width=16, height=12,
-                                    heading=HeadingSpec(world_plane="topdown_arena",
-                                                        target_motion="chase" if chase else "static")),
+                                    heading=HeadingSpec(world_plane="topdown_arena", chaser=chase)),
             reward=RewardSpec(), horizon=800, seed=seed, command="twin-stick arena")
 
     for seed in range(4):
@@ -310,6 +309,78 @@ def test_naive_win_is_rejected_by_the_gate():
     cert = certify(trivial, HeadingEngine, HeadingSearchOracle(), RunConfig())
     assert not cert.shipped
     assert cert.reject_stage == "degeneracy_naive"
+
+
+def test_action_enum_growth_did_not_widen_grid_or_platformer():
+    """Regression guard: extending the shared Action enum with heading verbs must NOT
+    change grid/platformer action spaces (list(Action) would advertise phantom verbs
+    that, on teleporter grids, re-fire teleport effects and falsely certify)."""
+    from certgym.engine.compose import materialize as mz
+    from certgym.engine.grid.engine import GridEngine
+    from certgym.engine.platformer.engine import PlatformerEngine
+    from certgym.engine.types import GRID_ACTIONS
+    from certgym.generation.mock import mock_spec
+    ge = GridEngine.instantiate(mz(mock_spec("a maze with teleporters and a key", 0, Substrate.GRID)))
+    ge.reset()
+    assert tuple(ge.action_space()) == tuple(GRID_ACTIONS) and len(ge.action_space()) == 5
+    pe = PlatformerEngine.instantiate(mz(mock_spec("a platformer jump to the goal", 0, Substrate.PLATFORMER)))
+    pe.reset()
+    assert len(pe.action_space()) == 4     # LEFT, RIGHT, UP, WAIT — no heading verbs
+
+
+def test_arena_shipped_levels_are_not_spawn_trivial():
+    """A shipped twin-stick env must genuinely require navigation: no fixed spawn
+    turn-and-fire (any heading/phase) may already win it."""
+    from certgym.engine.heading.generators import _spawn_trivially_winnable
+    cfg = dataclasses.replace(RunConfig(), offline=True)
+    for cmd, seed in [("twin-stick flank the target behind cover", 0),
+                      ("tank arena hunt the target while a drone chases you", 0)]:
+        g = generate_and_certify(cmd, cfg, seed, substrate=Substrate.HEADING)
+        if g.shipped:
+            assert not _spawn_trivially_winnable(g.level), f"{cmd!r}: shipped but spawn-trivial"
+
+
+def test_oracle_witness_stays_within_horizon():
+    """A SOLVABLE witness must be <= horizon and replay to a win WITHIN the horizon —
+    the oracle must treat a shot still airborne at t>=horizon as a dead-end, not a win."""
+    level = dataclasses.replace(materialize(_spec(0)), horizon=30)
+    res = HeadingSearchOracle().solve(HeadingEngine.instantiate(level), _budget())
+    if res.status == OracleStatus.SOLVABLE:
+        assert len(res.witness) <= level.horizon
+        fresh = HeadingEngine.instantiate(level); fresh.reset()
+        won = truncated = False
+        for a in res.witness:
+            sr = fresh.step(a)
+            if sr.terminated:
+                won = sr.success
+                break
+            if sr.truncated:
+                truncated = True
+                break
+        assert won and not truncated, "SOLVABLE witness must reach a win within the horizon"
+
+
+def test_landing_point_matches_step_projectile():
+    """landing_point and step_projectile's lofted branch share one substep, so a
+    landed shot's final path point equals landing_point exactly (no divergence)."""
+    from certgym.engine.heading.level import landing_point, simulate_shot
+    spec = EnvSpec(substrate=Substrate.HEADING, objective=ObjectiveSpec(ObjectiveType.LAND_IN_ZONE),
+                   generator=GeneratorSpec(template=Template.OPEN, width=16, height=12,
+                                           heading=HeadingSpec(world_plane="topdown_loft",
+                                                               projectile_mode="lofted")),
+                   reward=RewardSpec(), horizon=300, seed=1, command="cornhole")
+    level = materialize(spec)
+    axm, axM, aym, ayM = level.aim_bounds()
+    checked = 0
+    for ax in range(axm, axM + 1):
+        for ay in range(aym, ayM + 1):
+            lp = landing_point(level, ax, ay)
+            if lp is None:
+                continue
+            _, path = simulate_shot(level, ax, ay)
+            assert abs(path[-1][0] - lp[0]) < 1e-9 and abs(path[-1][1] - lp[1]) < 1e-9
+            checked += 1
+    assert checked > 0
 
 
 def test_full_offline_certify_ships():
