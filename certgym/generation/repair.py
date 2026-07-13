@@ -52,7 +52,7 @@ def generate_and_certify(command: str, cfg: RunConfig, seed: int,
         # the SAME (cosmetic) level ⇒ zero repair lift. A fresh seed explores a new
         # geometry where the carve/detour/verify can succeed (works for the offline
         # mock too, which ignores the LLM feedback text).
-        gen_seed = seed + attempt
+        gen_seed = seed * (cfg.max_repairs + 1) + attempt   # disjoint per-seed ranges
         spec = generate_spec(command, cfg, gen_seed, feedback, client=client, substrate=substrate)
         level = materialize(spec)
         cert = certify(level, engine_cls, oracle, cfg, command=command)

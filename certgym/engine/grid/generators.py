@@ -652,10 +652,12 @@ def materialize(spec: EnvSpec) -> Level:
     # (Ablation walls ALL boxes, so a single gating box already makes BOX_PUSH
     #  load-bearing; the rest, below, stay decorative.)
     boxes: List[Pos] = []
+    box_gate_placed = False
     if g.n_boxes > 0:
         bg = _carve_box_gate(agent, gate_target, walls, occupied, door_cells, W, H,
                              extra_block=hazard_set, rng=rng)
         if bg is not None:
+            box_gate_placed = True
             G, P, F, Cp, new_walls = bg
             newly = new_walls - walls
             walls = new_walls
@@ -663,7 +665,7 @@ def materialize(spec: EnvSpec) -> Level:
             reachable[:] = [c for c in reachable if c not in newly]
             occupied.update({G, P})                     # box cell + reserved pocket
             spine.update({G, P, F, Cp})                 # protect the gate from hazards
-            pa = _bfs_path(agent, Cp, W, H, walls | hazard_set)     # approach to push-from
+            pa = _bfs_path(agent, Cp, W, H, walls | hazard_set | {G})  # approach (box G blocks!)
             if pa:
                 spine.update(pa)
             pe = _bfs_path(G, gate_target, W, H, walls | {P} | hazard_set)  # exit after shove
@@ -676,9 +678,11 @@ def materialize(spec: EnvSpec) -> Level:
     # ONE load-bearing portal: seal the goal in a pocket whose only entrance is the
     # teleporter (remove it => goal unreachable). In a fully-connected grid a portal
     # is otherwise never necessary, so the rest are spread-apart (cosmetic) shortcuts.
-    if g.n_teleporters > 0:
+    # skip the portal pocket if a box gate already gates this goal — two gadgets
+    # sealing the same target over-constrains it into occasional unsolvability.
+    if g.n_teleporters > 0 and not box_gate_placed:
         pk = _carve_teleporter_pocket(agent, gate_target, walls, occupied, W, H,
-                                      extra_block=hazard_set)
+                                      extra_block=hazard_set | set(boxes))  # boxes block too
         if pk is not None:
             A, B, new_walls = pk
             newly = new_walls - walls

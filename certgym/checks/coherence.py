@@ -361,12 +361,15 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
             return MechVerdict(kind, Verdict.SATISFIED, "ablation",
                                "the shortcut was the only route", lb)
         if st == OracleStatus.SOLVABLE and alen is not None and base_len is not None:
-            if alen != base_len:  # removing it changed the optimal path (shortcut OR net obstacle)
-                rel = "a real shortcut" if alen > base_len else "a net obstacle (forced warp)"
+            if alen > base_len:      # removing it LENGTHENS the path -> a real shortcut
                 return MechVerdict(kind, Verdict.SATISFIED, "ablation",
-                                   f"{rel}: optimal path {base_len}->{alen} when removed", lb)
+                                   f"a real shortcut: optimal path {base_len}->{alen} when removed", lb)
+            # alen <= base_len: the portal is unused, or a NET OBSTACLE the solution
+            # detours around (removing it shortens the path) — not load-bearing either way.
+            why = ("a net obstacle the solution avoids" if alen < base_len
+                   else "unused on the optimal path")
             return MechVerdict(kind, Verdict.COSMETIC, "ablation",
-                               f"unused on the optimal path (len {base_len}=={alen})", lb)
+                               f"{why} (len {base_len} -> {alen} when removed)", lb)
         return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
                            f"ablated status {st.value}", lb)
 
