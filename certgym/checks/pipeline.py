@@ -23,7 +23,7 @@ from ..engine.base import Engine
 from ..engine.types import Action
 from ..oracle.base import Oracle
 from ..oracle.result import OracleResult, OracleStatus
-from .degeneracy import already_solved, is_trivial
+from .degeneracy import already_solved, is_trivial, naive_solvable
 
 
 @dataclass
@@ -104,6 +104,17 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
                   {"len": replay_len, "reason": why}, t0):
         return res
     res.witness = ores.witness[:replay_len]
+
+    # 5b. degeneracy (naive): a brain-dead baseline must NOT already win. This is
+    #     the difficulty gate — it gives the certificate teeth on substrates (e.g.
+    #     the platformer) where a long per-frame witness slips past the length floor
+    #     below. Rejects only on a *demonstrated* naive win, so it never falsely
+    #     rejects a hard level and can never cause a false ship (reject-only).
+    t0 = time.perf_counter()
+    naive_reason = naive_solvable(engine_cls, level)
+    if not record("degeneracy_naive", naive_reason is None,
+                  {"reason": naive_reason} if naive_reason else {}, t0):
+        return res
 
     # 6. degeneracy (post): solution is non-trivial. The floor scales with the
     #    number of quest stages so a multi-step quest can't ship on a witness

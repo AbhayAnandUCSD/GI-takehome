@@ -21,6 +21,7 @@ STAGE_ORDER: List[str] = [
     "degeneracy_pre",
     "oracle",
     "witness_replay",
+    "degeneracy_naive",
     "degeneracy_post",
 ]
 

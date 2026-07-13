@@ -10,7 +10,7 @@ every oracle witness guaranteed-executable.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List
+from typing import Callable, List, Tuple
 
 import numpy as np
 
@@ -26,6 +26,17 @@ class Engine(ABC):
         """Static structural invariants for this substrate (the 'static' gate
         stage). Returns a list of machine-readable failure reasons ([] = valid).
         Overridden per substrate so certify() stays substrate-agnostic."""
+        return []
+
+    @classmethod
+    def naive_policies(cls) -> List[Tuple[str, Callable[[Observation], Action]]]:
+        """Dumb baseline controllers for the difficulty gate (`degeneracy_naive`).
+
+        Each is ``(name, act)`` with ``act(obs) -> Action`` a stateless policy. If
+        ANY of them trivially wins a level, certify() rejects it as too easy — so a
+        shipped env provably requires more than a brain-dead strategy. Default is
+        empty: a substrate that returns none opts out and the stage is a no-op, so
+        existing substrates are unaffected."""
         return []
 
     @classmethod
