@@ -28,6 +28,19 @@ def test_generated_box_env_box_is_load_bearing():
     assert n >= 5, f"only {n}/6 boxes load-bearing: {[(v.verdict.value, v.detail) if v else None for v in vs]}"
 
 
+def test_generated_hazard_env_forces_a_detour():
+    cmd = "dodge the deadly lava between you and the exit"
+    vs = [_verdict(cmd, s, RK.HAZARD_PRESENT) for s in range(8)]
+    n = sum(v is not None and v.verdict == Verdict.SATISFIED for v in vs)
+    assert n >= 5, f"only {n}/8 hazards force a detour: {[(v.verdict.value, v.detail) if v else None for v in vs]}"
+
+
+def test_hazard_detour_stays_solvable():
+    cmd = "dodge the deadly lava between you and the exit"
+    bad = [s for s in range(16) if not _solvable(materialize(mock_spec(cmd, seed=s)))]
+    assert not bad, f"hazard detour stranded the solution on seeds {bad}"
+
+
 def test_box_gate_plus_hazard_stays_solvable():
     cmd = "push the box aside and dodge the lava to reach the exit"
     bad = [s for s in range(12) if not _solvable(materialize(mock_spec(cmd, seed=s)))]

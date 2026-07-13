@@ -153,13 +153,15 @@ def _reach(src: Pos, W, H, blocked: Set[Pos]) -> Set[Pos]:
     return set(_bfs_dist(src, W, H, blocked).keys())
 
 
-def _natural_cut(agent, target, cand_cells, walls, door_cells, occupied, W, H):
+def _natural_cut(agent, target, cand_cells, walls, door_cells, occupied, W, H,
+                 extra_block=frozenset()):
     """The first cell in ``cand_cells`` whose closure separates ``agent`` from
     ``target`` (an articulation point on every agent->target path), or None.
-    Placing a locked door there makes its key genuinely load-bearing."""
+    Placing a locked door there makes its key genuinely load-bearing. ``extra_block``
+    (e.g. hazards) is impassable for the reachability test but not a wall."""
     if target is None:
         return None
-    base = set(walls) | set(door_cells)
+    base = set(walls) | set(door_cells) | set(extra_block)
     for c in cand_cells:
         if c in door_cells or c in occupied or c == target or c == agent:
             continue
@@ -168,7 +170,7 @@ def _natural_cut(agent, target, cand_cells, walls, door_cells, occupied, W, H):
     return None
 
 
-def _carve_choke(agent, target, walls, occupied, door_cells, W, H):
+def _carve_choke(agent, target, walls, occupied, door_cells, W, H, extra_block=frozenset()):
     """Wall a BFS shell around ``target`` (all but one gap cell) so the gap is the
     UNIQUE passage from ``agent`` to ``target`` — turning an over-connected open
     grid into a genuine gate. Returns ``(gap, new_walls_set)`` or None.
@@ -181,7 +183,8 @@ def _carve_choke(agent, target, walls, occupied, door_cells, W, H):
     if target is None:
         return None
     walls = set(walls)
-    dist = _bfs_dist(target, W, H, walls)          # target-distance over free cells
+    xb = set(extra_block)
+    dist = _bfs_dist(target, W, H, walls | xb)      # target-distance over free cells
     if agent not in dist or dist[agent] < 2:
         return None
     protect = set(occupied) | set(door_cells) | {agent, target}
@@ -196,13 +199,13 @@ def _carve_choke(agent, target, walls, occupied, door_cells, W, H):
         if gap is None:
             continue
         new_walls = walls | (set(shell) - {gap})
-        reach = _reach(agent, W, H, new_walls)
+        reach = _reach(agent, W, H, new_walls | xb)
         if gap in reach and target in reach and protect <= reach:
             return gap, new_walls
     return None
 
 
-def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H):
+def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H, extra_block=frozenset()):
     """Make a box a LOAD-BEARING sokoban gate. Return ``(G, P, F, Cp, new_walls)``
     or None. The box sits on a 1-wide cut ``G``; the agent (standing at push-from
     ``Cp = G+p``) shoves it into a **dead-end pocket** ``P = G-p`` and continues to
@@ -214,7 +217,8 @@ def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H):
     if target is None:
         return None
     walls = set(walls)
-    dist = _bfs_dist(target, W, H, walls)
+    xb = set(extra_block)
+    dist = _bfs_dist(target, W, H, walls | xb)
     if agent not in dist or dist[agent] < 3:
         return None
     protect = set(occupied) | set(door_cells) | {agent, target}
@@ -226,7 +230,7 @@ def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H):
         for G in sorted(shell):
             for f in NEI:                              # forward: one step toward target
                 F = (G[0] + f[0], G[1] + f[1])
-                if dist.get(F) != L - 1 or F in walls:
+                if dist.get(F) != L - 1 or F in walls or F in xb:
                     continue
                 for p in NEI:                          # perpendicular escape axis
                     if p[0] * f[0] + p[1] * f[1] != 0:
@@ -235,26 +239,63 @@ def _carve_box_gate(agent, target, walls, occupied, door_cells, W, H):
                     Cp = (G[0] + p[0], G[1] + p[1])    # push-from (agent side)
                     if not (_inb(P, W, H) and _inb(Cp, W, H)):
                         continue
-                    if P in protect or Cp in protect:
+                    if P in protect or Cp in protect or P in xb or Cp in xb:
                         continue
                     new_walls = (walls | (set(shell) - {G})) - {P, Cp, F}
                     if any(x in new_walls for x in (G, P, Cp, F)):
                         continue
+                    block = new_walls | xb
                     # P must be a dead-end (only exit is G) so it's not a bypass
-                    if any(n != G and n not in new_walls for n in _neighbors(P, W, H)):
+                    if any(n != G and n not in block for n in _neighbors(P, W, H)):
                         continue
                     # load-bearing: box == wall at G ⇒ target unreachable
-                    if target in _reach(agent, W, H, new_walls | {G}):
+                    if target in _reach(agent, W, H, block | {G}):
                         continue
                     # solvable: reach the push-from, shove G→P, then G→F→target
-                    if Cp not in _reach(agent, W, H, new_walls | {G}):
+                    if Cp not in _reach(agent, W, H, block | {G}):
                         continue
-                    if target not in _reach(G, W, H, new_walls | {P}):
+                    if target not in _reach(G, W, H, block | {P}):
                         continue
-                    if not protect <= _reach(agent, W, H, new_walls | {P}):
+                    if not protect <= _reach(agent, W, H, block | {P}):
                         continue
                     return G, P, F, Cp, new_walls
     return None
+
+
+def _place_detour_hazards(agent, target, walls, occupied, n_hazards, W, H):
+    """Hazard a full shortest-path *layer* so EVERY shortest agent->target path is
+    blocked, forcing a strictly longer SAFE detour (⇒ removing the hazards shortens
+    the solution ⇒ load-bearing). Return the hazard cells, or [] if no layer within
+    ``n_hazards`` leaves a still-solvable longer route. Deterministic (BFS + fixed
+    layer order). MUST run before the spine is reserved, so the reserved solution
+    routes around it."""
+    if target is None or n_hazards <= 0:
+        return []
+    da = _bfs_dist(agent, W, H, walls)
+    dt = _bfs_dist(target, W, H, walls)
+    if target not in da:
+        return []
+    D0 = da[target]
+    if D0 < 3:
+        return []
+    protect = set(occupied) | {agent, target}
+    best = None
+    for L in range(1, D0):
+        # every shortest path passes exactly one cell with da==L and dt==D0-L
+        layer = [c for c in da if da.get(c) == L and dt.get(c) == D0 - L]
+        if not layer or len(layer) > n_hazards:
+            continue
+        if any(c in protect for c in layer):    # can't hazard a protected cell
+            continue
+        blocked = set(walls) | set(layer)
+        d1 = _bfs_dist(agent, W, H, blocked)
+        if target not in d1 or d1[target] <= D0:  # no longer safe route ⇒ not a detour
+            continue
+        if not protect <= set(d1):                # something got sealed off
+            continue
+        if best is None or len(layer) < len(best):
+            best = layer                          # prefer the narrowest bottleneck
+    return list(best) if best else []
 
 
 # --------------------------------------------------------------------------- #
@@ -434,11 +475,24 @@ def materialize(spec: EnvSpec) -> Level:
             occupied.add(c)
             pickups.append(c)
 
-    # --- reserved spine: shortest paths from agent to key objective cells --- #
+    # A gate/detour should stand between the agent and the FINAL objective anchor,
+    # so its key/box/hazard is genuinely required (not bypassable decoration).
+    gate_target = goal if goal is not None else (target if target is not None else item)
+
+    # --- load-bearing DETOUR hazards, placed BEFORE the spine is reserved ---- #
+    # so the reserved SAFE solution routes AROUND them ⇒ removing them shortens the
+    # path ⇒ they are load-bearing (not the off-spine decoration they used to be).
+    hazards: List[Pos] = []
+    for c in _place_detour_hazards(agent, gate_target, walls, occupied, g.n_hazards, W, H):
+        occupied.add(c)
+        hazards.append(c)
+    hazard_set: Set[Pos] = set(hazards)
+
+    # --- reserved spine: shortest SAFE paths (avoid hazards) to objective cells #
     spine: Set[Pos] = {agent}
     spine_targets = [c for c in (goal, item, target, *pickups) if c is not None]
     for tcell in spine_targets:
-        p = _bfs_path(agent, tcell, W, H, walls)
+        p = _bfs_path(agent, tcell, W, H, walls | hazard_set)
         if p:
             spine.update(p)
 
@@ -450,17 +504,14 @@ def materialize(spec: EnvSpec) -> Level:
     spine_mid = [c for c in spine if c != agent and c not in occupied]
     rng.shuffle(spine_mid)
 
-    # A gate should stand between the agent and the FINAL objective anchor, so its
-    # key is genuinely required (not a cosmetic door bypassable by an alternate
-    # route). Prefer a natural cut on the spine; else CARVE a chokepoint.
-    gate_target = goal if goal is not None else (target if target is not None else item)
-
     def _choose_gate(cands):
         """(door_pos, new_walls_or_None). new_walls set => a chokepoint to commit."""
-        nc = _natural_cut(agent, gate_target, cands, walls, door_cells, occupied, W, H)
+        nc = _natural_cut(agent, gate_target, cands, walls, door_cells, occupied, W, H,
+                          extra_block=hazard_set)
         if nc is not None:
             return nc, None
-        carved = _carve_choke(agent, gate_target, walls, occupied, door_cells, W, H)
+        carved = _carve_choke(agent, gate_target, walls, occupied, door_cells, W, H,
+                              extra_block=hazard_set)
         if carved is not None:
             return carved[0], carved[1]
         for c in cands:  # fallback: any spine cell (may be cosmetic — flagged honestly)
@@ -475,7 +526,7 @@ def materialize(spec: EnvSpec) -> Level:
         # key must sit on the agent's side once this door is closed (use the carved
         # walls if we're about to commit one)
         eff_walls = new_walls if new_walls is not None else walls
-        blocked = set(eff_walls) | {door_pos} | door_cells
+        blocked = set(eff_walls) | {door_pos} | door_cells | hazard_set
         agent_side = _bfs_dist(agent, W, H, blocked)
         key_pool = [c for c in reachable if c in agent_side and c not in occupied
                     and c != door_pos and (new_walls is None or c not in new_walls)]
@@ -488,7 +539,7 @@ def materialize(spec: EnvSpec) -> Level:
             walls = new_walls
             free[:] = [c for c in free if c not in newly]
             reachable[:] = [c for c in reachable if c not in newly]
-            pth = _bfs_path(agent, gate_target, W, H, walls)   # protect the choke
+            pth = _bfs_path(agent, gate_target, W, H, walls | hazard_set)   # protect the choke
             if pth:
                 spine.update(pth)
             spine_mid = sorted(c for c in spine if c != agent and c not in occupied)
@@ -504,7 +555,7 @@ def materialize(spec: EnvSpec) -> Level:
         if door_pos is None:
             break
         eff_walls = new_walls if new_walls is not None else walls
-        blocked = set(eff_walls) | {door_pos} | door_cells
+        blocked = set(eff_walls) | {door_pos} | door_cells | hazard_set
         agent_side = _bfs_dist(agent, W, H, blocked)
         btn_pool = [c for c in reachable if c in agent_side and c not in occupied
                     and c != door_pos and (new_walls is None or c not in new_walls)]
@@ -516,7 +567,7 @@ def materialize(spec: EnvSpec) -> Level:
             walls = new_walls
             free[:] = [c for c in free if c not in newly]
             reachable[:] = [c for c in reachable if c not in newly]
-            pth = _bfs_path(agent, gate_target, W, H, walls)
+            pth = _bfs_path(agent, gate_target, W, H, walls | hazard_set)
             if pth:
                 spine.update(pth)
             spine_mid = sorted(c for c in spine if c != agent and c not in occupied)
@@ -532,7 +583,7 @@ def materialize(spec: EnvSpec) -> Level:
     # in pathing (not in `walls`), so the agent-side route to each affordance is
     # hazard-protected here.
     for _kp in [k.pos for k in keys] + list(buttons):
-        p = _bfs_path(agent, _kp, W, H, walls)
+        p = _bfs_path(agent, _kp, W, H, walls | hazard_set)
         if p:
             spine.update(p)
 
@@ -542,7 +593,8 @@ def materialize(spec: EnvSpec) -> Level:
     #  load-bearing; the rest, below, stay decorative.)
     boxes: List[Pos] = []
     if g.n_boxes > 0:
-        bg = _carve_box_gate(agent, gate_target, walls, occupied, door_cells, W, H)
+        bg = _carve_box_gate(agent, gate_target, walls, occupied, door_cells, W, H,
+                             extra_block=hazard_set)
         if bg is not None:
             G, P, F, Cp, new_walls = bg
             newly = new_walls - walls
@@ -551,10 +603,10 @@ def materialize(spec: EnvSpec) -> Level:
             reachable[:] = [c for c in reachable if c not in newly]
             occupied.update({G, P})                     # box cell + reserved pocket
             spine.update({G, P, F, Cp})                 # protect the gate from hazards
-            pa = _bfs_path(agent, Cp, W, H, walls)      # approach to the push-from cell
+            pa = _bfs_path(agent, Cp, W, H, walls | hazard_set)     # approach to push-from
             if pa:
                 spine.update(pa)
-            pe = _bfs_path(G, gate_target, W, H, walls | {P})  # exit after the shove
+            pe = _bfs_path(G, gate_target, W, H, walls | {P} | hazard_set)  # exit after shove
             if pe:
                 spine.update(pe)
             boxes.append(G)
@@ -575,11 +627,12 @@ def materialize(spec: EnvSpec) -> Level:
         if a is not None and b is not None:
             teleporters.append(Teleporter(a=a, b=b))
 
-    # --- hazards (off the reserved spine) ---------------------------------- #
-    hazards: List[Pos] = []
-    hazard_pool = [c for c in free if c not in spine and c not in occupied]
+    # --- remaining hazards (decorative, off the safe spine) ---------------- #
+    # (the load-bearing DETOUR hazards were already placed above, before the spine;
+    #  `hazards` already holds them — scatter only what's left of the budget.)
+    hazard_pool = [c for c in free if c not in spine and c not in occupied and c not in hazard_set]
     rng.shuffle(hazard_pool)
-    for c in hazard_pool[: g.n_hazards]:
+    for c in hazard_pool[: max(0, g.n_hazards - len(hazards))]:
         occupied.add(c)
         hazards.append(c)
 
