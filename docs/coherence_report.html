@@ -124,7 +124,7 @@ footer code { font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink);
     whether a <em>requested</em> mechanic is <strong>load-bearing</strong>. This audit removes each
     affordance and re-runs the complete oracle: still solvable ⇒ the mechanic was cosmetic (a proof),
     unsolvable ⇒ it was genuinely required.</p>
-    <div class="tiles"><div class="tile"><div class="tk">envs generated</div><div class="tv">458</div><div class=tn>LLM gpt-4.1-mini</div></div><div class="tile"><div class="tk">shipped</div><div class="tv">414</div><div class=tn>90% cleared the certify gate</div></div><div class="tile"><div class="tk">coherent</div><div class="tv">263/414</div><div class=tn>every requested mechanic load-bearing</div></div><div class="tile"><div class="tk">cosmetic findings</div><div class="tv">114</div><div class=tn>requested-but-ignorable mechanics</div></div><div class="tile"><div class="tk">llm spend</div><div class="tv">$0.4399</div><div class=tn>582 calls</div></div></div>
+    <div class="tiles"><div class="tile"><div class="tk">envs generated</div><div class="tv">458</div><div class=tn>LLM gpt-4.1-mini</div></div><div class="tile"><div class="tk">shipped</div><div class="tv">430</div><div class=tn>93% cleared the certify gate</div></div><div class="tile"><div class="tk">coherent</div><div class="tv">298/430</div><div class=tn>every requested mechanic load-bearing</div></div><div class="tile"><div class="tk">cosmetic findings</div><div class="tv">121</div><div class=tn>requested-but-ignorable mechanics</div></div><div class="tile"><div class="tk">llm spend</div><div class="tv">$0.4253</div><div class=tn>567 calls</div></div></div>
   </header>
 
   
@@ -137,7 +137,7 @@ footer code { font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink);
       <div class="delta-nums">
         <span class="dn dn-before">15<small>cosmetic keys · before</small></span>
         <span class="dn-arrow">→</span>
-        <span class="dn dn-after">1<small>cosmetic keys · after</small></span>
+        <span class="dn dn-after">0<small>cosmetic keys · after</small></span>
       </div>
     </div>
   </section>
@@ -150,8 +150,13 @@ footer code { font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink);
     <div class="matrix">
         <div class="mrow">
           <code class="mname">reach_goal</code>
-          <div class="mbar"><span class="seg v-load" style="flex:223" title="load-bearing: 223"></span><span class="seg v-miss" style="flex:26" title="missing: 26"></span><span class="seg v-unk" style="flex:35" title="necessity unknown: 35"></span></div>
-          <span class="mnum ">223✓ 0✗</span>
+          <div class="mbar"><span class="seg v-load" style="flex:224" title="load-bearing: 224"></span><span class="seg v-miss" style="flex:29" title="missing: 29"></span><span class="seg v-unk" style="flex:47" title="necessity unknown: 47"></span></div>
+          <span class="mnum ">224✓ 0✗</span>
+        </div>
+        <div class="mrow">
+          <code class="mname">key_gates_door</code>
+          <div class="mbar"><span class="seg v-load" style="flex:53" title="load-bearing: 53"></span><span class="seg v-miss" style="flex:18" title="missing: 18"></span><span class="seg v-unk" style="flex:11" title="necessity unknown: 11"></span></div>
+          <span class="mnum ">53✓ 0✗</span>
         </div>
         <div class="mrow">
           <code class="mname">hit_target</code>
@@ -159,29 +164,29 @@ footer code { font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink);
           <span class="mnum ">0✓ 0✗</span>
         </div>
         <div class="mrow">
-          <code class="mname">key_gates_door</code>
-          <div class="mbar"><span class="seg v-load" style="flex:49" title="load-bearing: 49"></span><span class="seg v-cos" style="flex:1" title="cosmetic: 1"></span><span class="seg v-miss" style="flex:18" title="missing: 18"></span></div>
-          <span class="mnum hot">49✓ 1✗</span>
-        </div>
-        <div class="mrow">
           <code class="mname">hazard_present</code>
-          <div class="mbar"><span class="seg v-cos" style="flex:35" title="cosmetic: 35"></span><span class="seg v-miss" style="flex:12" title="missing: 12"></span><span class="seg v-warn" style="flex:16" title="semantic mismatch: 16"></span></div>
-          <span class="mnum hot">0✓ 35✗</span>
-        </div>
-        <div class="mrow">
-          <code class="mname">collect_n</code>
-          <div class="mbar"><span class="seg v-load" style="flex:29" title="load-bearing: 29"></span><span class="seg v-miss" style="flex:11" title="missing: 11"></span></div>
-          <span class="mnum ">29✓ 0✗</span>
-        </div>
-        <div class="mrow">
-          <code class="mname">box_push</code>
-          <div class="mbar"><span class="seg v-cos" style="flex:28" title="cosmetic: 28"></span><span class="seg v-miss" style="flex:12" title="missing: 12"></span></div>
-          <span class="mnum hot">0✓ 28✗</span>
+          <div class="mbar"><span class="seg v-cos" style="flex:36" title="cosmetic: 36"></span><span class="seg v-unk" style="flex:15" title="necessity unknown: 15"></span><span class="seg v-warn" style="flex:16" title="semantic mismatch: 16"></span></div>
+          <span class="mnum hot">0✓ 36✗</span>
         </div>
         <div class="mrow">
           <code class="mname">patrol_enemy</code>
-          <div class="mbar"><span class="seg v-load" style="flex:9" title="load-bearing: 9"></span><span class="seg v-cos" style="flex:22" title="cosmetic: 22"></span><span class="seg v-miss" style="flex:9" title="missing: 9"></span></div>
-          <span class="mnum hot">9✓ 22✗</span>
+          <div class="mbar"><span class="seg v-load" style="flex:6" title="load-bearing: 6"></span><span class="seg v-cos" style="flex:26" title="cosmetic: 26"></span><span class="seg v-miss" style="flex:6" title="missing: 6"></span><span class="seg v-unk" style="flex:9" title="necessity unknown: 9"></span></div>
+          <span class="mnum hot">6✓ 26✗</span>
+        </div>
+        <div class="mrow">
+          <code class="mname">box_push</code>
+          <div class="mbar"><span class="seg v-cos" style="flex:30" title="cosmetic: 30"></span><span class="seg v-miss" style="flex:10" title="missing: 10"></span><span class="seg v-unk" style="flex:2" title="necessity unknown: 2"></span></div>
+          <span class="mnum hot">0✓ 30✗</span>
+        </div>
+        <div class="mrow">
+          <code class="mname">collect_n</code>
+          <div class="mbar"><span class="seg v-load" style="flex:30" title="load-bearing: 30"></span><span class="seg v-miss" style="flex:2" title="missing: 2"></span><span class="seg v-unk" style="flex:9" title="necessity unknown: 9"></span></div>
+          <span class="mnum ">30✓ 0✗</span>
+        </div>
+        <div class="mrow">
+          <code class="mname">multi_room</code>
+          <div class="mbar"><span class="seg v-load" style="flex:29" title="load-bearing: 29"></span><span class="seg v-unk" style="flex:2" title="necessity unknown: 2"></span></div>
+          <span class="mnum ">29✓ 0✗</span>
         </div>
         <div class="mrow">
           <code class="mname">button_gates_door</code>
@@ -194,23 +199,18 @@ footer code { font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink);
           <span class="mnum ">0✓ 0✗</span>
         </div>
         <div class="mrow">
-          <code class="mname">multi_room</code>
-          <div class="mbar"><span class="seg v-load" style="flex:28" title="load-bearing: 28"></span></div>
-          <span class="mnum ">28✓ 0✗</span>
-        </div>
-        <div class="mrow">
           <code class="mname">land_in_zone</code>
           <div class="mbar"><span class="seg v-unk" style="flex:28" title="necessity unknown: 28"></span></div>
           <span class="mnum ">0✓ 0✗</span>
         </div>
         <div class="mrow">
           <code class="mname">chase_enemy</code>
-          <div class="mbar"><span class="seg v-load" style="flex:3" title="load-bearing: 3"></span><span class="seg v-cos" style="flex:22" title="cosmetic: 22"></span></div>
-          <span class="mnum hot">3✓ 22✗</span>
+          <div class="mbar"><span class="seg v-load" style="flex:3" title="load-bearing: 3"></span><span class="seg v-cos" style="flex:23" title="cosmetic: 23"></span></div>
+          <span class="mnum hot">3✓ 23✗</span>
         </div>
         <div class="mrow">
           <code class="mname">carry_item</code>
-          <div class="mbar"><span class="seg v-load" style="flex:20" title="load-bearing: 20"></span><span class="seg v-miss" style="flex:2" title="missing: 2"></span></div>
+          <div class="mbar"><span class="seg v-load" style="flex:20" title="load-bearing: 20"></span><span class="seg v-unk" style="flex:1" title="necessity unknown: 1"></span></div>
           <span class="mnum ">20✓ 0✗</span>
         </div>
         <div class="mrow">

@@ -4,48 +4,53 @@ _458 (prompt,seed) envs · generator: LLM gpt-4.1-mini_
 
 ## Headline
 
-- **shipped**: 414/458 (90%)
-- **coherent (every requested mechanic load-bearing)**: 263/414 (64%)
-- **cosmetic-mechanic findings**: 114
-- **LLM spend**: $0.4399 (582 calls)
+- **shipped**: 430/458 (94%)
+- **coherent (every requested mechanic load-bearing)**: 298/430 (69%)
+- **cosmetic-mechanic findings**: 121
+- **LLM spend**: $0.4253 (567 calls)
 
 ## Before → after (coherence fix)
 
 | metric | before | after |
 |---|---|---|
-| coherence rate | 63% | 64% |
-| cosmetic findings | 129 | 114 |
+| coherence rate | 63% | 69% |
+| cosmetic findings | 129 | 121 |
+
+## Can a stronger model fix it? (gpt-5 escalation)
+
+Re-ran **30** gpt-4.1-mini failures through **gpt-5**:
+
+- now **shipped**: 30/30 (frontier model has better schema adherence)
+- now shipped **and coherent**: 4/30 (13%)
+
+> The model recovers *shippability* but barely moves *coherence* — because cosmetic mechanics are a **procedural-placement** bug in `materialize`, not a model-quality bug. You can't prompt your way out of it; the fix is the certification gate + the generator.
 
 ## What breaks (never shipped)
 
 Rejected by the certify gate, by stage:
 
-- `degeneracy_naive`: 22
-- `oracle`: 6
+- `degeneracy_naive`: 24
+- `oracle`: 2
 - `static`: 1
-
-Raised an error during generation/render:
-
-- `AttributeError("'PlatformerDoor' object has no attribute 'button_controlled'")`: 10
-- `AttributeError("'PatrolEnemy' object has no attribute 'is_chase'")`: 5
+- `witness_replay`: 1
 
 ## Is each requested mechanic load-bearing? (ablation verdicts)
 
 | requirement | satisfied | cosmetic | missing | unknown |
 |---|---|---|---|---|
 | `arena_navigate` | 0 | **0** | 0 | 30 |
-| `box_push` | 0 | **28** | 12 | 0 |
+| `box_push` | 0 | **30** | 10 | 2 |
 | `button_gates_door` | 30 | **0** | 0 | 0 |
-| `carry_item` | 20 | **0** | 2 | 0 |
-| `chase_enemy` | 3 | **22** | 0 | 0 |
-| `collect_n` | 29 | **0** | 11 | 0 |
-| `hazard_present` | 0 | **35** | 12 | 0 |
+| `carry_item` | 20 | **0** | 0 | 1 |
+| `chase_enemy` | 3 | **23** | 0 | 0 |
+| `collect_n` | 30 | **0** | 2 | 9 |
+| `hazard_present` | 0 | **36** | 0 | 15 |
 | `hit_target` | 0 | **0** | 0 | 72 |
-| `key_gates_door` | 49 | **1** | 18 | 0 |
+| `key_gates_door` | 53 | **0** | 18 | 11 |
 | `land_in_zone` | 0 | **0** | 0 | 28 |
-| `multi_room` | 28 | **0** | 0 | 0 |
-| `patrol_enemy` | 9 | **22** | 9 | 0 |
-| `reach_goal` | 223 | **0** | 26 | 35 |
+| `multi_room` | 29 | **0** | 0 | 2 |
+| `patrol_enemy` | 6 | **26** | 6 | 9 |
+| `reach_goal` | 224 | **0** | 29 | 47 |
 | `teleporter_used` | 12 | **6** | 0 | 0 |
 
 ## Cosmetic-mechanic findings (shipped but the mechanic wasn't required)
@@ -79,6 +84,7 @@ Each row is a prompt whose requested mechanic the level did NOT make load-bearin
 | `chase_enemy` | a tiny room where a hunter chases you to the exit | Smallest chase arena: 'hunter'+'chases' → chase_enemy in a tiny room. Tests tractability of the agent×chaser state space at minimu |
 | `teleporter_used` | use the portal to warp across the wall to the goal | Teleporter isolation: 'portal'+'warp' → teleporter_used, a SHORTCUT-class affordance. The audit removes the pair and checks the so |
 | `teleporter_used` | step into the warp pad to skip across to the far exit | Warp-pad synonym: 'warp' → teleporter_used, 'exit' → reach_goal. Tests that the pad is a genuine shortcut (its use event appears i |
+| `patrol_enemy` | a locked vault that needs a gold key guarded by a monster be | Key-gate plus patrol constraint: the key must gate the vault (exit) AND the monster must threaten the route to the key or door in  |
 | `box_push` | boxes blocking the only path to the goal that you must push  | Signature push-block gate. The box must sit on the sole corridor to the goal so that turning it into an immovable wall (the ablati |
 | `box_push` | a sokoban puzzle: shove the crate onto the pressure plate to | Box-as-weight combined with a button-door. Both the push and the plate must be load-bearing: box frozen to a wall must block the p |
 | `box_push` | push the block out of the narrow corridor to clear a path to | Chokepoint clear-the-path: the block plugs a one-wide tunnel. Ablation (block -> immovable wall) must seal the corridor and make t |
@@ -93,29 +99,27 @@ Each row is a prompt whose requested mechanic the level did NOT make load-bearin
 | `patrol_enemy` | guards you must avoid somewhere in the dungeon on the way to | Cosmetic-enemy probe: vague 'somewhere' lets a generator park guards off the path. The audit removes the patrols and compares path |
 | `chase_enemy` | a monster hunts you down through the dungeon while you escap | Reactive homing enemy (chase precedes patrol in the extractor). The chaser is genuine state; it must credibly threaten the escape  |
 | `chase_enemy` | collect all the coins while a hunter homes in on you, then g | Collect-all + chaser + staged exit. The coins objective must enforce full collection AND the homing enemy must pressure the sweep. |
-| `chase_enemy` | a pursuer that stalks you on sight; break its line of sight  | Chase + door interplay: 'stalk/pursuer' -> chase_enemy; 'door' -> key_gates_door. Tests Bresenham line-of-sight aggro combined wit |
 
 ## Coherence by category
 
 | category | n | shipped | coherent |
 |---|---|---|---|
-| aim-launch | 68 | 66 | 55 |
-| adversarial-cosmetic | 51 | 48 | 31 |
-| staged-quest | 37 | 29 | 17 |
-| semantic-mismatch | 36 | 29 | 20 |
-| combo | 32 | 31 | 6 |
+| aim-launch | 74 | 70 | 70 |
+| adversarial-cosmetic | 52 | 49 | 35 |
+| staged-quest | 40 | 34 | 26 |
+| semantic-mismatch | 38 | 29 | 25 |
+| combo | 32 | 32 | 3 |
 | twin-stick | 26 | 26 | 26 |
+| patrol-enemy | 24 | 21 | 4 |
 | lofted-throw | 24 | 24 | 24 |
-| patrol-enemy | 22 | 20 | 2 |
 | reach-goal | 20 | 20 | 20 |
-| key-door | 17 | 13 | 9 |
+| key-door | 18 | 15 | 11 |
 | sokoban | 16 | 16 | 0 |
-| uncategorized | 15 | 0 | 0 |
 | button-door | 14 | 14 | 12 |
 | chase-enemy | 14 | 14 | 1 |
 | hazard-avoid | 12 | 12 | 0 |
 | collect-all | 10 | 10 | 10 |
-| multi-gate | 10 | 8 | 7 |
+| multi-gate | 10 | 10 | 8 |
 | multi-room | 8 | 8 | 8 |
 | pick-and-place | 6 | 6 | 6 |
 | teleporter | 6 | 6 | 3 |

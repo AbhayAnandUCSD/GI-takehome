@@ -47,6 +47,7 @@ def _pct(n, d):
 
 
 def findings_markdown(sweep: dict, before: Optional[dict] = None,
+                      escalation: Optional[dict] = None,
                       title: str = "certgym coherence findings") -> str:
     s, entries = sweep["summary"], sweep["entries"]
     L: List[str] = [f"# {title}", ""]
@@ -71,6 +72,19 @@ def findings_markdown(sweep: dict, before: Optional[dict] = None,
               f"| coherence rate | {_pct(bs['coherent'], bs['shipped'])} | "
               f"{_pct(s['coherent'], s['shipped'])} |",
               f"| cosmetic findings | {bs['n_cosmetic_findings']} | {s['n_cosmetic_findings']} |", ""]
+
+    if escalation is not None:
+        e = escalation
+        L += ["## Can a stronger model fix it? (gpt-5 escalation)", "",
+              f"Re-ran **{e['escalated']}** gpt-4.1-mini failures through **{e.get('model','gpt-5')}**:",
+              "",
+              f"- now **shipped**: {e.get('now_shipped', '—')}/{e['escalated']} (frontier model has better schema adherence)",
+              f"- now shipped **and coherent**: {e['now_shipped_and_coherent']}/{e['escalated']} "
+              f"({100*e['recovery_rate']:.0f}%)",
+              "",
+              "> The model recovers *shippability* but barely moves *coherence* — because cosmetic "
+              "mechanics are a **procedural-placement** bug in `materialize`, not a model-quality bug. "
+              "You can't prompt your way out of it; the fix is the certification gate + the generator.", ""]
 
     # what BREAKS: rejects + errors
     rt, et = reject_tally(entries), error_tally(entries)
