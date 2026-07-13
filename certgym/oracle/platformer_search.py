@@ -18,10 +18,13 @@ It NEVER returns UNSOLVABLE — hence the reported solvable-rate is a lower boun
 
 from __future__ import annotations
 
+import dataclasses
 import heapq
-from typing import List
+import math
+from typing import List, Tuple
 
 from ..config import SearchBudget
+from ..dsl.schema import ObjectiveType
 from ..engine.types import Action
 from .base import Oracle
 from .result import OracleResult, OracleStatus
@@ -39,17 +42,48 @@ def _macros(k: int):
     ]
 
 
+def _objective_target(engine) -> Tuple[float, float]:
+    """The oracle's own objective locator, kept INDEPENDENT of the reward's
+    sub-goal resolver (oracle and reward must not couple): the nearest uncollected
+    coin for collect_all, else the goal centre. Drives a 2D (vertical-aware)
+    heuristic so collect_all search actually heads for coins instead of the
+    far-right dummy goal."""
+    lv = engine.level
+    if lv.objective.type == ObjectiveType.COLLECT_ALL:
+        ax, ay = engine.body.position
+        rem = [c for i, c in enumerate(lv.coins) if i not in engine.collected]
+        if rem:
+            return min(rem, key=lambda c: (c[0] - ax) ** 2 + (c[1] - ay) ** 2)
+    return (lv.goal.cx, lv.goal.cy)
+
+
 class PlatformerSearchOracle(Oracle):
     complete = False  # witness-based: proves SOLVABLE, never UNSOLVABLE
 
     def solve(self, engine, budget: SearchBudget) -> OracleResult:
+        """Search at escalating expansion budgets (``budget.escalation``) so a level
+        that's UNKNOWN at the base budget gets a fair shot at more compute before we
+        (honestly) give up. Returns on the first SOLVABLE, else the last UNKNOWN.
+        Positive-only: never UNSOLVABLE."""
+        factors = budget.escalation or (1,)
+        result: OracleResult = OracleResult(OracleStatus.UNKNOWN, notes="no attempt")
+        for factor in factors:
+            b = budget if factor == 1 else dataclasses.replace(
+                budget, max_expansions=budget.max_expansions * factor)
+            result = self._solve_once(engine, b)
+            if result.status == OracleStatus.SOLVABLE:
+                return result
+        return result
+
+    def _solve_once(self, engine, budget: SearchBudget) -> OracleResult:
         macros = _macros(budget.macro_frames)
-        goal_x = engine.level.goal.cx
         px_per_frame = max(engine.level.move_speed * engine.level.dt, 1e-6)
         horizon = engine.level.horizon
 
         def heuristic() -> float:  # engine must be at the state being evaluated
-            return abs(goal_x - engine.body.position[0]) / px_per_frame
+            tx, ty = _objective_target(engine)
+            ax, ay = engine.body.position
+            return math.hypot(tx - ax, ty - ay) / px_per_frame
 
         def replay(prefix: List[Action]):
             engine.reset()

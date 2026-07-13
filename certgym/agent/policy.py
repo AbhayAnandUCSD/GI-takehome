@@ -399,3 +399,77 @@ class VisionPolicy:
         lines.append("Legal actions: " + ", ".join(legal))
         lines.append("Study the image and reply with exactly one legal action.")
         return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Platformer policy — plays a CONTINUOUS platformer level off its structured
+# observation (x/y, velocity, grounded, platforms, lava, springs, enemies, keys,
+# doors, goal, coins). A deterministic reactive controller: head toward the active
+# sub-goal, and jump when a gap / hazard / enemy / wall is ahead or the sub-goal is
+# above. It is intentionally imperfect — the point is an HONEST agent-vs-oracle gap
+# (the oracle proves a level solvable; a reactive agent may still fail it). Grid
+# GreedyPolicy returns WAIT on this observation, so the platformer had no real
+# player before this.
+# --------------------------------------------------------------------------- #
+class PlatformerPolicy:
+    """Deterministic reactive platformer controller. ``act`` never raises."""
+
+    def act(self, state: dict) -> Action:
+        try:
+            return self._act(state)
+        except Exception:
+            return Action.WAIT
+
+    # ------------------------------------------------------------------ #
+    def _act(self, state: dict) -> Action:
+        agent = state.get("agent")
+        if not agent:
+            return Action.WAIT
+        ax, ay = float(agent[0]), float(agent[1])
+        grounded = bool(state.get("grounded", False))
+        tx, ty = self._subgoal(state, ax, ay)
+        dx = tx - ax
+        d = 1.0 if dx >= 0 else -1.0
+
+        # jump when the sub-goal is notably above, or something ahead needs clearing
+        want_up = grounded and ((ty < ay - 24.0) or self._ahead_needs_jump(state, ax, ay, d))
+        if want_up:
+            return Action.UP
+        if dx > 6.0:
+            return Action.RIGHT
+        if dx < -6.0:
+            return Action.LEFT
+        return Action.WAIT
+
+    # ------------------------------------------------------------------ #
+    def _subgoal(self, state: dict, ax: float, ay: float):
+        # keys first (a locked gate likely blocks the goal), then coins, then goal
+        keys = state.get("keys") or []
+        if keys:
+            k = min(keys, key=lambda k: abs(float(k[0]) - ax))
+            return float(k[0]), float(k[1])
+        coins = state.get("coins") or []
+        if coins:
+            c = min(coins, key=lambda c: (float(c[0]) - ax) ** 2 + (float(c[1]) - ay) ** 2)
+            return float(c[0]), float(c[1])
+        g = state.get("goal")
+        if g:
+            return float(g[0]) + float(g[2]) / 2.0, float(g[1]) + float(g[3]) / 2.0
+        return ax, ay
+
+    def _ahead_needs_jump(self, state: dict, ax: float, ay: float, d: float) -> bool:
+        probe_x = ax + d * 26.0
+        foot_y = ay + 18.0
+        # lava directly ahead
+        for lx, ly, lw, lh in (state.get("lava") or []):
+            if lx - 6.0 <= probe_x <= lx + lw + 6.0 and ly <= foot_y + 24.0:
+                return True
+        # an enemy ahead near body level (jump to clear or stomp it)
+        for ex, ey, ew, eh in (state.get("enemies") or []):
+            if abs((ex + ew / 2.0) - probe_x) < 28.0 and abs((ey + eh / 2.0) - ay) < 30.0:
+                return True
+        # a gap ahead: no platform under the probe point
+        below_y = ay + 30.0
+        on_ground = any(px <= probe_x <= px + pw and py - 6.0 <= below_y <= py + ph + 10.0
+                        for px, py, pw, ph in (state.get("platforms") or []))
+        return not on_ground
