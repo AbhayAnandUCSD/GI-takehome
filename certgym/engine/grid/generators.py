@@ -325,6 +325,40 @@ def _place_detour_hazards(agent, target, walls, occupied, n_hazards, W, H, rng=N
     return list(chosen)
 
 
+def _carve_teleporter_pocket(agent, target, walls, occupied, W, H, extra_block=frozenset()):
+    """Isolate ``target`` in a walled pocket whose ONLY entrance is a teleporter:
+    endpoint ``A`` inside the pocket, ``B`` outside (agent-reachable). Returns
+    ``(A, B, new_walls)`` or None. Load-bearing by construction — remove the portal
+    and ``target`` is unreachable (the pocket is a full wall ring). Deterministic."""
+    if target is None:
+        return None
+    walls = set(walls)
+    xb = set(extra_block)
+    dist = _bfs_dist(target, W, H, walls | xb)
+    if agent not in dist or dist[agent] < 4:
+        return None
+    protect = set(occupied) | {agent, target}
+    for L in (2, 3):                                   # a small pocket around target
+        shell = [c for c in dist if dist[c] == L]
+        if not shell or any(c in protect for c in shell):
+            continue
+        new_walls = walls | set(shell)
+        inside = _reach(target, W, H, new_walls | xb)  # the sealed pocket
+        outside = _reach(agent, W, H, new_walls | xb)
+        if target in outside:                          # shell wasn't a full ring
+            continue
+        A = next((c for c in sorted(inside)
+                  if c != target and c not in occupied and c not in xb), None)
+        B = next((c for c in sorted(outside)
+                  if c != agent and c not in occupied and c not in xb), None)
+        if A is None or B is None or A == B:
+            continue
+        if target not in _reach(A, W, H, new_walls | xb):   # A must reach target inside
+            continue
+        return A, B, new_walls
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # templates                                                                   #
 # --------------------------------------------------------------------------- #
@@ -456,10 +490,9 @@ def materialize(spec: EnvSpec) -> Level:
         item = take_far()
         target = take_away_from(item)
 
-    # decoy carry item if requested but not the objective
-    if g.carry_item and item is None and obj != ObjectiveType.PICK_AND_PLACE:
-        item = take_far()
-        target = take_away_from(item)
+    # NOTE: no decoy carry item. Placing an item+target under a reach_goal objective
+    # created a COSMETIC carry (the win never needs it) — the coherence gate would
+    # reject it. Carry entities exist ONLY when a pick_and_place leaf governs the win.
 
     # --- staged top-up: place entities every leaf needs, not just the headline #
     # (degenerate single-objective specs have no `stages`, so this is a no-op and
@@ -638,8 +671,30 @@ def materialize(spec: EnvSpec) -> Level:
                 spine.update(pe)
             boxes.append(G)
 
-    # --- teleporters (endpoints spread apart, so a portal is a real shortcut) - #
+    # --- teleporters -------------------------------------------------------- #
     teleporters: List[Teleporter] = []
+    # ONE load-bearing portal: seal the goal in a pocket whose only entrance is the
+    # teleporter (remove it => goal unreachable). In a fully-connected grid a portal
+    # is otherwise never necessary, so the rest are spread-apart (cosmetic) shortcuts.
+    if g.n_teleporters > 0:
+        pk = _carve_teleporter_pocket(agent, gate_target, walls, occupied, W, H,
+                                      extra_block=hazard_set)
+        if pk is not None:
+            A, B, new_walls = pk
+            newly = new_walls - walls
+            walls = new_walls
+            free[:] = [c for c in free if c not in newly]
+            reachable[:] = [c for c in reachable if c not in newly]
+            occupied.update({A, B})
+            spine.update({A, B})
+            pa = _bfs_path(agent, B, W, H, walls | hazard_set)     # approach to the outside portal
+            if pa:
+                spine.update(pa)
+            pe = _bfs_path(A, gate_target, W, H, walls | hazard_set)  # inside portal -> goal
+            if pe:
+                spine.update(pe)
+            teleporters.append(Teleporter(a=A, b=B))
+
     tp_pool = iter(_spread_order([c for c in reachable if c not in occupied], rng))
 
     def _take_tp():
@@ -649,10 +704,11 @@ def materialize(spec: EnvSpec) -> Level:
                 return c
         return None
 
-    for _ in range(g.n_teleporters):
+    while len(teleporters) < g.n_teleporters:
         a, b = _take_tp(), _take_tp()
-        if a is not None and b is not None:
-            teleporters.append(Teleporter(a=a, b=b))
+        if a is None or b is None:
+            break
+        teleporters.append(Teleporter(a=a, b=b))
 
     # --- remaining hazards (decorative, off the safe spine) ---------------- #
     # (the load-bearing DETOUR hazards were already placed above, before the spine;
