@@ -1,0 +1,21 @@
+{
+  "command": "push the boxes out of the way to reach the exit",
+  "ok": false,
+  "reason": "box_push is cosmetic: solvable in 17 with affordance removed (bypassable)",
+  "verdicts": [
+    {
+      "requirement": "box_push",
+      "verdict": "cosmetic",
+      "method": "ablation",
+      "detail": "solvable in 17 with affordance removed (bypassable)",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

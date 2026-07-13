@@ -1,0 +1,57 @@
+{
+  "substrate": "grid",
+  "objective": {
+    "type": "reach_goal",
+    "count": null,
+    "ref": null
+  },
+  "generator": {
+    "template": "rooms",
+    "width": 14,
+    "height": 10,
+    "wall_density": 0,
+    "n_rooms": 4,
+    "n_hazards": 2,
+    "n_keys": 2,
+    "n_buttons": 0,
+    "n_pickups": 0,
+    "n_boxes": 0,
+    "n_enemies": 0,
+    "n_teleporters": 0,
+    "carry_item": false,
+    "enemy_chase": false
+  },
+  "reward": {
+    "sparse_goal_value": 1,
+    "log_dense": true,
+    "hazard_penalty": -1,
+    "step_penalty": -0.01,
+    "progress_weight": 0.1
+  },
+  "horizon": 140,
+  "seed": 0,
+  "command": "a locked-door puzzle: two keys and two locked doors, then reach the exit",
+  "stages": [
+    [
+      {
+        "type": "collect_key",
+        "count": 1,
+        "ref": 0
+      }
+    ],
+    [
+      {
+        "type": "collect_key",
+        "count": 1,
+        "ref": 1
+      }
+    ],
+    [
+      {
+        "type": "reach_goal",
+        "count": null,
+        "ref": null
+      }
+    ]
+  ]
+}

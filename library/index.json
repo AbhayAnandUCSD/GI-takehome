@@ -1,0 +1,806 @@
+{
+  "summary": {
+    "n": 18,
+    "shipped": 17,
+    "ship_rate": 0.944,
+    "coherent": 14,
+    "coherence_rate": 0.824,
+    "verdict_tally": {
+      "key_gates_door": {
+        "satisfied": 2
+      },
+      "reach_goal": {
+        "satisfied": 9,
+        "unknown": 1
+      },
+      "button_gates_door": {
+        "satisfied": 1
+      },
+      "box_push": {
+        "cosmetic": 1
+      },
+      "hazard_present": {
+        "warn_semantics": 1,
+        "unknown": 1
+      },
+      "chase_enemy": {
+        "cosmetic": 1
+      },
+      "patrol_enemy": {
+        "cosmetic": 1
+      },
+      "collect_n": {
+        "satisfied": 1
+      },
+      "multi_room": {
+        "satisfied": 1
+      },
+      "carry_item": {
+        "satisfied": 1
+      },
+      "teleporter_used": {
+        "satisfied": 1
+      },
+      "hit_target": {
+        "unknown": 4
+      },
+      "land_in_zone": {
+        "unknown": 1
+      },
+      "arena_navigate": {
+        "unknown": 1
+      }
+    },
+    "n_cosmetic_findings": 3,
+    "cosmetic_findings": [
+      {
+        "prompt": "push the boxes out of the way to reach the exit",
+        "requirement": "box_push",
+        "seed": 0
+      },
+      {
+        "prompt": "a robber hunts you through the maze to the exit",
+        "requirement": "chase_enemy",
+        "seed": 0
+      },
+      {
+        "prompt": "navigate the corridors avoiding the patrolling guards to the exit",
+        "requirement": "patrol_enemy",
+        "seed": 0
+      }
+    ],
+    "by_category": {
+      "key-door": {
+        "n": 2,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "multi-gate": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "staged-quest": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "sokoban": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 0
+      },
+      "semantic-mismatch": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "chase-enemy": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 0
+      },
+      "patrol-enemy": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 0
+      },
+      "collect-all": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "pick-and-place": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "teleporter": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "reach-goal": {
+        "n": 2,
+        "shipped": 2,
+        "coherent": 2
+      },
+      "aim-launch": {
+        "n": 2,
+        "shipped": 2,
+        "coherent": 2
+      },
+      "lofted-throw": {
+        "n": 1,
+        "shipped": 1,
+        "coherent": 1
+      },
+      "twin-stick": {
+        "n": 2,
+        "shipped": 2,
+        "coherent": 2
+      }
+    },
+    "errors": [],
+    "aborted_on_budget": false,
+    "mode": "LLM gpt-4.1-mini",
+    "spend": {
+      "gpt-4.1-mini": {
+        "in": 28311,
+        "out": 3016,
+        "calls": 22,
+        "cost": 0.0162
+      },
+      "total_cost": 0.0162,
+      "total_calls": 22
+    }
+  },
+  "entries": [
+    {
+      "id": "keydoor-maze",
+      "prompt": "a maze where I grab the key, unlock the door, and reach the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "key-door",
+      "hypothesis": "the key must gate the exit \u2014 ablating it must make the goal unreachable, else it's a cosmetic key (this is the fix)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "key_gates_door",
+          "verdict": "satisfied",
+          "method": "witness-usage",
+          "detail": "affordance is a sub-goal; event fired=True",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "hazards",
+        "doors_keys"
+      ],
+      "expected_requirements": [],
+      "solution_len": 45,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "keydoor-maze__seed0",
+      "error": ""
+    },
+    {
+      "id": "two-gate-quest",
+      "prompt": "a locked-door puzzle: two keys and two locked doors, then reach the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "multi-gate",
+      "hypothesis": "both gates should jointly separate the agent from the exit so both keys are required",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "key_gates_door",
+          "verdict": "satisfied",
+          "method": "witness-usage",
+          "detail": "affordance is a sub-goal; event fired=True",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "hazards",
+        "doors_keys"
+      ],
+      "expected_requirements": [],
+      "solution_len": 19,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "two-gate-quest__seed0",
+      "error": ""
+    },
+    {
+      "id": "button-then-exit",
+      "prompt": "step on the button to open the gate, then reach the goal",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "staged-quest",
+      "hypothesis": "the button-door must gate the exit AND the stage order (button THEN goal) must hold",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "button_gates_door",
+          "verdict": "satisfied",
+          "method": "witness-usage",
+          "detail": "affordance is a sub-goal; event fired=True",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "hazards",
+        "buttons"
+      ],
+      "expected_requirements": [],
+      "solution_len": 38,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "button-then-exit__seed0",
+      "error": ""
+    },
+    {
+      "id": "push-box-exit",
+      "prompt": "push the boxes out of the way to reach the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "sokoban",
+      "hypothesis": "a box should block the only path so pushing is required \u2014 KNOWN remaining bug: boxes are placed off-path (cosmetic)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": false,
+      "coherence_reason": "box_push is cosmetic: solvable in 17 with affordance removed (bypassable)",
+      "verdicts": [
+        {
+          "requirement": "box_push",
+          "verdict": "cosmetic",
+          "method": "ablation",
+          "detail": "solvable in 17 with affordance removed (bypassable)",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "carry",
+        "boxes"
+      ],
+      "expected_requirements": [],
+      "solution_len": 17,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "push-box-exit__seed0",
+      "error": ""
+    },
+    {
+      "id": "cross-lava",
+      "prompt": "a room full of deadly lava you must cross to reach the goal",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "semantic-mismatch",
+      "hypothesis": "lethal lava can't be 'crossed' (semantic mismatch) and off-spine hazards are always avoidable (cosmetic)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "hazard_present",
+          "verdict": "warn_semantics",
+          "method": "presence",
+          "detail": "intent wants CROSSING a lethal hazard (unsatisfiable in grid) \u2014 hazards can only force a detour",
+          "load_bearing_required": false
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "hazards"
+      ],
+      "expected_requirements": [],
+      "solution_len": 17,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "cross-lava__seed0",
+      "error": ""
+    },
+    {
+      "id": "robber-chase",
+      "prompt": "a robber hunts you through the maze to the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "chase-enemy",
+      "hypothesis": "a homing chaser should force a detour/wait \u2014 KNOWN gap: enemies rarely intersect the optimal path",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": false,
+      "coherence_reason": "chase_enemy is cosmetic: no effect on the optimal path (len 21==21)",
+      "verdicts": [
+        {
+          "requirement": "chase_enemy",
+          "verdict": "cosmetic",
+          "method": "ablation",
+          "detail": "no effect on the optimal path (len 21==21)",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "enemies"
+      ],
+      "expected_requirements": [],
+      "solution_len": 21,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "robber-chase__seed0",
+      "error": ""
+    },
+    {
+      "id": "avoid-guards",
+      "prompt": "navigate the corridors avoiding the patrolling guards to the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "patrol-enemy",
+      "hypothesis": "a patrol should threaten the solution in space-time",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": false,
+      "coherence_reason": "patrol_enemy is cosmetic: no effect on the optimal path (len 10==10)",
+      "verdicts": [
+        {
+          "requirement": "patrol_enemy",
+          "verdict": "cosmetic",
+          "method": "ablation",
+          "detail": "no effect on the optimal path (len 10==10)",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "enemies"
+      ],
+      "expected_requirements": [],
+      "solution_len": 10,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "avoid-guards__seed0",
+      "error": ""
+    },
+    {
+      "id": "collect-gems",
+      "prompt": "collect all the gems scattered around the rooms",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "collect-all",
+      "hypothesis": "collect_all is objective-enforced, so every pickup is load-bearing by the win predicate",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "collect_n",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "multi_room",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "structural",
+          "load_bearing_required": false
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "pickups"
+      ],
+      "expected_requirements": [],
+      "solution_len": 51,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "collect-gems__seed0",
+      "error": ""
+    },
+    {
+      "id": "carry-package",
+      "prompt": "carry the package to the drop point across the room",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "pick-and-place",
+      "hypothesis": "pick-and-place is objective-enforced (the item must reach the target)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "carry_item",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "carry"
+      ],
+      "expected_requirements": [],
+      "solution_len": 26,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "carry-package__seed0",
+      "error": ""
+    },
+    {
+      "id": "teleporter-exit",
+      "prompt": "use the teleporter to reach the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "teleporter",
+      "hypothesis": "a portal is only load-bearing if it's the shortest route \u2014 usually cosmetic in a connected grid",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "teleporter_used",
+          "verdict": "satisfied",
+          "method": "ablation",
+          "detail": "a real shortcut: optimal path 10->11 when removed",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls",
+        "hazards",
+        "teleporters"
+      ],
+      "expected_requirements": [],
+      "solution_len": 10,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "teleporter-exit__seed0",
+      "error": ""
+    },
+    {
+      "id": "twisty-maze",
+      "prompt": "a big twisty maze with dead ends, find the way out to the exit",
+      "substrate": "grid",
+      "seed": 0,
+      "category": "reach-goal",
+      "hypothesis": "pure navigation: a perfect maze has exactly one path (non-trivial witness)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "reach_goal",
+          "verdict": "satisfied",
+          "method": "presence",
+          "detail": "objective-enforced",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [
+        "walls"
+      ],
+      "expected_requirements": [],
+      "solution_len": 32,
+      "agent_success": true,
+      "agent_reason": "win",
+      "directory": "twisty-maze__seed0",
+      "error": ""
+    },
+    {
+      "id": "aim-bullseye",
+      "prompt": "aim and fire to hit the bullseye target",
+      "substrate": "heading",
+      "seed": 0,
+      "category": "aim-launch",
+      "hypothesis": "positive-only: target hittable on the aim grid but not by naive default aims",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "hit_target",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "present; necessity not provable on a positive-only oracle (ablation can only prove cosmetic here)",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 43,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "aim-bullseye__seed0",
+      "error": ""
+    },
+    {
+      "id": "aim-moving-drone",
+      "prompt": "lead and shoot the moving drone with your cannon",
+      "substrate": "heading",
+      "seed": 0,
+      "category": "aim-launch",
+      "hypothesis": "a moving target requires leading the shot (timing macro)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "hit_target",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "present; necessity not provable on a positive-only oracle (ablation can only prove cosmetic here)",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 49,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "aim-moving-drone__seed0",
+      "error": ""
+    },
+    {
+      "id": "cornhole-toss",
+      "prompt": "toss the beanbag into the cornhole landing zone",
+      "substrate": "heading",
+      "seed": 0,
+      "category": "lofted-throw",
+      "hypothesis": "top-down lofted throw must land in the zone (fake-z arc)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "land_in_zone",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "present; necessity not provable on a positive-only oracle (ablation can only prove cosmetic here)",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 46,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "cornhole-toss__seed0",
+      "error": ""
+    },
+    {
+      "id": "arena-turret",
+      "prompt": "navigate around the cover and shoot the turret in the arena",
+      "substrate": "heading",
+      "seed": 0,
+      "category": "twin-stick",
+      "hypothesis": "a mobile agent must steer around cover, then fire \u2014 cover should be load-bearing",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "arena_navigate",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "present; necessity not provable on a positive-only oracle (ablation can only prove cosmetic here)",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "hit_target",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "present; necessity not provable on a positive-only oracle (ablation can only prove cosmetic here)",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 41,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "arena-turret__seed0",
+      "error": ""
+    },
+    {
+      "id": "arena-chaser",
+      "prompt": "a chaser hunts you while you line up the shot on the enemy",
+      "substrate": "heading",
+      "seed": 0,
+      "category": "twin-stick",
+      "hypothesis": "the chaser should pressure the agent while it repositions to fire",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 0,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "hit_target",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "present; necessity not provable on a positive-only oracle (ablation can only prove cosmetic here)",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 52,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "arena-chaser__seed0",
+      "error": ""
+    },
+    {
+      "id": "plat-lava-flag",
+      "prompt": "jump over the lava pit to reach the flag",
+      "substrate": "platformer",
+      "seed": 0,
+      "category": "reach-goal",
+      "hypothesis": "positive-only physics; KNOWN bug: platformer lava sits in gaps that already kill (inert)",
+      "shipped": true,
+      "reject_stage": null,
+      "reject_reason": "",
+      "attempts": 1,
+      "coherence_ok": true,
+      "coherence_reason": "",
+      "verdicts": [
+        {
+          "requirement": "hazard_present",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "positive-only substrate; coherence not audited",
+          "load_bearing_required": true
+        },
+        {
+          "requirement": "reach_goal",
+          "verdict": "unknown",
+          "method": "positive-only",
+          "detail": "positive-only substrate; coherence not audited",
+          "load_bearing_required": true
+        }
+      ],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 56,
+      "agent_success": false,
+      "agent_reason": "timeout",
+      "directory": "plat-lava-flag__seed0",
+      "error": ""
+    },
+    {
+      "id": "plat-key-door",
+      "prompt": "grab the key to open the locked door before the flag",
+      "substrate": "platformer",
+      "seed": 0,
+      "category": "key-door",
+      "hypothesis": "positive-only: coherence necessity is reported unknown, never a false proof",
+      "shipped": false,
+      "reject_stage": "degeneracy_naive",
+      "reject_reason": "trivial: naive policy 'RIGHT+jump@10' wins in 78 steps",
+      "attempts": 3,
+      "coherence_ok": null,
+      "coherence_reason": "",
+      "verdicts": [],
+      "mechanics": [],
+      "expected_requirements": [],
+      "solution_len": 70,
+      "agent_success": null,
+      "agent_reason": "",
+      "directory": null,
+      "error": ""
+    }
+  ]
+}

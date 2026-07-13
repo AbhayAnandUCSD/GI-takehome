@@ -99,47 +99,62 @@ def _tile(k, v, note=""):
            f'{f"<div class=tn>{note}</div>" if note else ""}</div>'
 
 
-def build(lib_dir, out_html, gif_dir=None):
-    lib = Path(lib_dir)
-    gif_lib = Path(gif_dir) if gif_dir else lib
-    idx = json.loads((lib / "index.json").read_text())
-    s, entries = idx["summary"], idx["entries"]
+def _cos_count(idx, req="key_gates_door"):
+    return idx["summary"].get("verdict_tally", {}).get(req, {}).get("cosmetic", 0)
 
-    shipped = [e for e in entries if e.get("shipped")]
-    incoherent = [e for e in shipped if e.get("coherence_ok") is False]
-    coherent = [e for e in shipped if e.get("coherence_ok")]
-    # gallery: prefer entries whose folder has a gif, spread coherent + incoherent + substrates
-    def has_media(e):
-        d = e.get("directory")
-        return d and ((gif_lib / d / "play.gif").exists() or (lib / d / "level.png").exists())
-    gallery, seen_cat = [], set()
-    for pool in (incoherent, coherent):
-        for e in pool:
-            if not has_media(e):
-                continue
-            key = (e.get("substrate"), e.get("category"))
-            if key in seen_cat and len(gallery) > 8:
-                continue
-            seen_cat.add(key)
-            gallery.append(e)
-            if len(gallery) >= 24:
-                break
 
-    cards = "".join(_card(e, lib, gif_lib) for e in gallery)
+def build(gallery_dir, out_html, agg_dir=None, before_dir=None):
+    """gallery_dir: curated library (play=True, has GIFs) → the gallery cards.
+    agg_dir: the full sweep → the aggregate tiles + matrix (defaults to gallery).
+    before_dir: pre-fix sweep → the before/after callout."""
+    gal = Path(gallery_dir)
+    gidx = json.loads((gal / "index.json").read_text())
+    agg = json.loads((Path(agg_dir) / "index.json").read_text()) if agg_dir else gidx
+    s = agg["summary"]
+
+    # gallery: incoherent first (the honest bugs), then coherent; every card has a gif
+    shipped = [e for e in gidx["entries"] if e.get("shipped")]
+    ordered = ([e for e in shipped if e.get("coherence_ok") is False]
+               + [e for e in shipped if e.get("coherence_ok")])
+    cards = "".join(_card(e, gal, gal) for e in ordered[:24])
+
     matrix = _matrix(s.get("verdict_tally", {}))
     n, sh, co = s["n"], s["shipped"], s["coherent"]
     spend = s.get("spend", {}).get("total_cost")
     tiles = "".join([
         _tile("envs generated", n, s.get("mode", "")),
-        _tile("shipped", f"{sh}", f"{100*sh//max(n,1)}% cleared the gate"),
+        _tile("shipped", f"{sh}", f"{100*sh//max(n,1)}% cleared the certify gate"),
         _tile("coherent", f"{co}/{sh}", "every requested mechanic load-bearing"),
         _tile("cosmetic findings", s.get("n_cosmetic_findings", 0), "requested-but-ignorable mechanics"),
     ] + ([_tile("llm spend", f"${spend}", f"{s['spend'].get('total_calls','?')} calls")] if spend else []))
 
+    # before/after callout for the door fix
+    delta = ""
+    if before_dir:
+        bidx = json.loads((Path(before_dir) / "index.json").read_text())
+        before_cos, after_cos = _cos_count(bidx), _cos_count(agg)
+        delta = DELTA.format(before=before_cos, after=after_cos)
+
     known = "".join(f"<li>{html.escape(x)}</li>" for x in KNOWN_BUGS)
     return PAGE.format(tiles=tiles, matrix=matrix, cards=cards, known=known,
-                       n_gallery=len(gallery))
+                       n_gallery=len(ordered[:24]), delta=delta)
 
+
+DELTA = """
+  <section class="delta">
+    <div class="delta-k">the fix · load-bearing by construction</div>
+    <div class="delta-body">
+      <p>Grid doors sat on <em>one</em> shortest path with no cut-vertex check, so alternate routes
+      bypassed them — the key was cosmetic. Now placement prefers a natural graph cut, else carves a
+      verified BFS-shell chokepoint. Across the LLM sweep, <code>key_gates_door</code> cosmetic dropped:</p>
+      <div class="delta-nums">
+        <span class="dn dn-before">{before}<small>cosmetic keys · before</small></span>
+        <span class="dn-arrow">→</span>
+        <span class="dn dn-after">{after}<small>cosmetic keys · after</small></span>
+      </div>
+    </div>
+  </section>
+"""
 
 KNOWN_BUGS = [
     "grid boxes are placed OFF the solution path → sokoban pushing is never required (cosmetic by construction).",
@@ -151,9 +166,7 @@ KNOWN_BUGS = [
     "heading 'hit the bullseye over the wall' materializes no wall (side-view/loft hardcode no obstacles).",
 ]
 
-PAGE = """<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>certgym · coherence audit</title>
+PAGE = """<title>certgym · coherence audit</title>
 <style>
 :root {{
   --ground:#f6f8fc; --panel:#ffffff; --panel2:#eef2f9; --ink:#12151d; --ink2:#4a5468;
@@ -206,6 +219,20 @@ h2 {{ font-size:clamp(20px,2.6vw,27px); letter-spacing:-.01em; margin:0 0 .1em; 
   color:var(--ink2); }}
 .tv {{ font-size:34px; font-weight:740; letter-spacing:-.02em; margin-top:6px; font-variant-numeric:tabular-nums; }}
 .tn {{ font-size:12.5px; color:var(--ink2); margin-top:2px; }}
+/* delta callout */
+.delta {{ margin-top:clamp(28px,4vw,44px); background:var(--panel); border:1px solid var(--line);
+  border-left:3px solid var(--load); border-radius:14px; padding:20px 22px; box-shadow:var(--shadow); }}
+.delta-k {{ font-family:ui-monospace,Menlo,monospace; font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--load); }}
+.delta-body p {{ margin:.5em 0 0; max-width:70ch; color:var(--ink); }}
+.delta-body code {{ font-family:ui-monospace,Menlo,monospace; font-size:.9em; color:var(--accent-ink); }}
+.delta-nums {{ display:flex; align-items:center; gap:18px; margin-top:14px; flex-wrap:wrap; }}
+.dn {{ display:flex; flex-direction:column; font-size:38px; font-weight:760; line-height:1;
+  font-variant-numeric:tabular-nums; }}
+.dn small {{ font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--ink2);
+  margin-top:6px; }}
+.dn-before {{ color:var(--cos); }} .dn-after {{ color:var(--load); }}
+.dn-arrow {{ font-size:26px; color:var(--ink2); }}
 /* matrix */
 .matrix {{ margin-top:24px; display:flex; flex-direction:column; gap:9px; }}
 .mrow {{ display:grid; grid-template-columns:190px 1fr 74px; align-items:center; gap:14px; }}
@@ -268,6 +295,8 @@ footer code {{ font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink)
     <div class="tiles">{tiles}</div>
   </header>
 
+  {delta}
+
   <section class="section">
     <h2>Is each requested mechanic load-bearing?</h2>
     <p class="lede">Per requirement across every shipped env — green is proven-necessary, orange is
@@ -306,8 +335,9 @@ footer code {{ font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink)
 
 
 if __name__ == "__main__":
-    lib = sys.argv[1]
+    gallery = sys.argv[1]
     out = sys.argv[2]
-    gifd = sys.argv[3] if len(sys.argv) > 3 else None
-    Path(out).write_text(build(lib, out, gifd))
+    agg = sys.argv[3] if len(sys.argv) > 3 else None
+    before = sys.argv[4] if len(sys.argv) > 4 else None
+    Path(out).write_text(build(gallery, out, agg, before))
     print("wrote", out, f"({len(Path(out).read_text())//1024} KB)")
