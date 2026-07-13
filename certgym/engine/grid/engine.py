@@ -415,6 +415,8 @@ class GridEngine(Engine):
             "goal": list(lv.goal) if lv.goal is not None else None,
             "walls": [list(w) for w in lv.walls],
             "hazards": [list(h) for h in lv.hazards],
+            "ice": [list(c) for c in lv.ice],
+            "mud": [list(c) for c in lv.mud],
             "keys": [
                 {"pos": list(k.pos), "color": k.color, "collected": i in self.keys_collected}
                 for i, k in enumerate(lv.keys)
@@ -463,6 +465,10 @@ class GridEngine(Engine):
 
         for w in lv.walls:
             put(w, "#")
+        for c in lv.ice:
+            put(c, "~")
+        for c in lv.mud:
+            put(c, "%")
         for h in lv.hazards:
             put(h, "^")
         for tp in lv.teleporters:
