@@ -69,10 +69,15 @@ def _heading_schema() -> dict:
         "type": "object",
         "additionalProperties": False,
         "properties": {
-            "world_plane": {"type": "string", "enum": ["sideview"],
-                            "description": "Family 1 is always sideview (real-gravity arc)."},
+            "world_plane": {"type": "string", "enum": ["sideview", "topdown_loft"],
+                            "description": "sideview = a real-gravity arc that must HIT a target "
+                            "(archery/cannon). topdown_loft = a top-down lofted throw that must "
+                            "LAND in a zone (cornhole/beanbag/lob into the hole)."},
             "target_size": {"type": "string", "enum": ["small", "medium", "large"],
-                            "description": "Hit tolerance: small = a precise sniper shot, large = easy."},
+                            "description": "Hit/land tolerance: small = a precise sniper shot, large = easy."},
+            "target_motion": {"type": "string", "enum": ["static", "patrol"],
+                              "description": "static = fixed target. patrol = a time-deterministic "
+                              "MOVING target you must lead/time (sideview only; use static for topdown_loft)."},
             "wind": {"type": "number", "minimum": -120.0, "maximum": 120.0,
                      "description": "Constant horizontal wind on the projectile (px/s^2). 0 = calm; "
                      "nonzero makes the shot need wind compensation."},
@@ -81,7 +86,7 @@ def _heading_schema() -> dict:
             "power_max": {"type": "number", "minimum": 500.0, "maximum": 1000.0,
                           "description": "Launch-speed cap = size of the aim envelope."},
         },
-        "required": ["world_plane", "target_size", "wind", "gravity", "power_max"],
+        "required": ["world_plane", "target_size", "target_motion", "wind", "gravity", "power_max"],
     }
     return {
         "type": "object",
@@ -207,16 +212,19 @@ def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: st
     if substrate == Substrate.HEADING:
         h = payload["heading"]
         r = payload["reward"]
+        loft = h["world_plane"] == "topdown_loft"
         return EnvSpec(
             substrate=Substrate.HEADING,
-            objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+            objective=ObjectiveSpec(
+                ObjectiveType.LAND_IN_ZONE if loft else ObjectiveType.HIT_TARGET),
             generator=GeneratorSpec(
                 template=Template.OPEN, width=16, height=12,
                 heading=HeadingSpec(
                     world_plane=h["world_plane"], control_mode="launch",
-                    projectile_mode="ballistic", gravity=h["gravity"], wind=h["wind"],
-                    power_max=h["power_max"], target_size=h["target_size"],
-                    target_motion="static"),
+                    projectile_mode="lofted" if loft else "ballistic",
+                    gravity=h["gravity"], wind=h["wind"], power_max=h["power_max"],
+                    target_size=h["target_size"],
+                    target_motion="static" if loft else h["target_motion"]),
             ),
             reward=RewardSpec(
                 sparse_goal_value=r["sparse_goal_value"], log_dense=r["log_dense"],

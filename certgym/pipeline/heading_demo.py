@@ -30,12 +30,14 @@ from ..recording.recorder import record_actions
 SHOWCASE = [
     "hit the bullseye with an arrow",
     "launch a cannonball at the distant target",
-    "an angry birds shot at the fortress",
     "a precise sniper shot at a small far target",
-    "lob a shell over in heavy gravity",
     "a windy archery range, hit the target",
     "an easy point-blank cannon shot",
-    "a moon-gravity floaty toss to the target",
+    "a moon-gravity floaty shot at the target",
+    "lead the moving target with an arrow",          # Phase 2a: timed shot (t-fold)
+    "hit the flying drone",                          # Phase 2a
+    "cornhole beanbag toss into the drop zone",      # Phase 2b: top-down loft (deltaY = loft)
+    "lob into the landing zone in low gravity",      # Phase 2b
 ]
 
 

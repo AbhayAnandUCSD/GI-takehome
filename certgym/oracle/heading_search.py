@@ -32,6 +32,9 @@ _AIM_MACROS = [
     [Action.AIM_RIGHT],
     [Action.AIM_UP],
     [Action.AIM_DOWN],
+    [Action.WAIT],        # advance time WITHOUT firing: lets the search time the
+                          # shot to a MOVING target's phase. For a static target
+                          # P=1, so t%P is constant and WAIT-states dedup instantly.
 ]
 
 

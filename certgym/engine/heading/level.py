@@ -97,10 +97,13 @@ class HeadingLevel:
     horizon: int = 300
     seed: int = 0
 
+    projectile_mode: str = "ballistic"  # ballistic (side-view arc) | lofted (top-down fake-z)
+    loft_k: float = 0.62               # lofted: vz launched = loft_k * |ground velocity|
+
     # --- fixed control/physics constants (=> deterministic, replayable) ------
     aim_max_u: int = 12                # aim vector component bound (integer units)
     aim_unit: float = 60.0             # px/s per aim unit  (power_max ~= aim_max_u * aim_unit)
-    aim0: Tuple[int, int] = (6, -6)    # default/initial aim (forward + up)
+    aim0: Tuple[int, int] = (6, -6)    # default/initial aim
     proj_radius: float = 6.0
     flight_cap: int = 240              # max flight frames before a shot is declared a miss
     dt: float = 1.0 / 50.0
@@ -123,9 +126,13 @@ class HeadingLevel:
         return p
 
     def aim_bounds(self) -> Tuple[int, int, int, int]:
-        """(ax_min, ax_max, ay_min, ay_max) for the aim vector — the launch envelope.
-        Forward (+x) only; up (-y) to slightly down. This IS the oracle's aim grid."""
+        """(ax_min, ax_max, ay_min, ay_max) for the aim vector — the launch envelope
+        and the oracle's aim grid. Side-view (ballistic): forward (+x) + up (-y).
+        Top-down (lofted): forward (+x) + symmetric lateral (±y) — deltaX = forward
+        reach, deltaY = lateral aim, both landing on a 2D field."""
         m = self.aim_max_u
+        if self.projectile_mode == "lofted":
+            return (1, m, -m, m)
         return (1, m, -m, 2)
 
 
@@ -156,15 +163,45 @@ def _seg_rect_hit(x0: float, y0: float, x1: float, y1: float, r: Rect) -> bool:
     return u1 <= u2
 
 
-def step_projectile(px: float, py: float, vx: float, vy: float,
-                    level: HeadingLevel, t: int) -> Tuple[float, float, float, float, str]:
-    """Advance a projectile ONE engine tick (all substeps). Returns
-    (px, py, vx, vy, outcome) where outcome is 'hit' | 'miss' | 'fly'. The target
-    is evaluated at time ``t`` (matters only for a moving target). Swept collision
-    each substep => no tunnelling through thin targets at high speed."""
+Proj = Tuple[float, float, float, float, float, float]  # (px, py, vx, vy, pz, vz)
+
+
+def launch_velocity(level: HeadingLevel, ax_u: int, ay_u: int) -> Tuple[float, float, float]:
+    """(vx, vy, vz). Ballistic (side-view): vx=horizontal, vy=vertical (down +),
+    vz unused. Lofted (top-down): vx/vy are the 2D GROUND velocity and vz is the
+    launch height-velocity, scaled with throw power (longer throws hang longer)."""
+    import math
+    vx, vy = ax_u * level.aim_unit, ay_u * level.aim_unit
+    if level.projectile_mode == "lofted":
+        return (vx, vy, level.loft_k * math.hypot(vx, vy))
+    return (vx, vy, 0.0)
+
+
+def step_projectile(px: float, py: float, vx: float, vy: float, pz: float, vz: float,
+                    level: HeadingLevel, t: int) -> Tuple[float, float, float, float, float, float, str]:
+    """Advance a projectile ONE engine tick (all substeps). Returns the new 6-state
+    + outcome ('hit' | 'miss' | 'fly'). Swept collision each substep => no tunnelling.
+    Two modes: ballistic (side-view arc, gravity on vy, hit the target rect, miss on
+    floor/obstacle/bounds) and lofted (top-down: constant ground velocity + a fake-z
+    arc that flies OVER obstacles and resolves ONLY when it lands, z<=0)."""
     sub = max(1, level.substeps)
     dt = level.dt / sub
     tgt = level.target.rect_at(t)
+    if level.projectile_mode == "lofted":
+        for _ in range(sub):
+            vx += level.wind * dt
+            px += vx * dt
+            py += vy * dt
+            vz -= level.gravity * dt
+            pz += vz * dt
+            if pz <= 0.0 and vz < 0.0:                 # landed
+                if tgt.contains_point(px, py):
+                    return px, py, vx, vy, pz, vz, "hit"
+                return px, py, vx, vy, pz, vz, "miss"
+            if px < 0 or px > level.world_w or py < 0 or py > level.world_h:
+                return px, py, vx, vy, pz, vz, "miss"
+        return px, py, vx, vy, pz, vz, "fly"
+    # ballistic (side-view)
     floor_y = level.floor_y()
     for _ in range(sub):
         ox, oy = px, py
@@ -173,31 +210,26 @@ def step_projectile(px: float, py: float, vx: float, vy: float,
         px += vx * dt
         py += vy * dt
         if _seg_rect_hit(ox, oy, px, py, tgt):
-            return px, py, vx, vy, "hit"
+            return px, py, vx, vy, pz, vz, "hit"
         for ob in level.obstacles:
             if _seg_rect_hit(ox, oy, px, py, ob):
-                return px, py, vx, vy, "miss"
+                return px, py, vx, vy, pz, vz, "miss"
         if py >= floor_y or px < 0 or px > level.world_w or py < -level.world_h:
-            return px, py, vx, vy, "miss"
-    return px, py, vx, vy, "fly"
-
-
-def launch_velocity(level: HeadingLevel, ax_u: int, ay_u: int) -> Tuple[float, float]:
-    return (ax_u * level.aim_unit, ay_u * level.aim_unit)
+            return px, py, vx, vy, pz, vz, "miss"
+    return px, py, vx, vy, pz, vz, "fly"
 
 
 def simulate_shot(level: HeadingLevel, ax_u: int, ay_u: int,
                   fire_t: int = 0) -> Tuple[bool, List[FPos]]:
-    """Fire from the launcher at aim (ax_u, ay_u) and simulate the WHOLE flight
-    analytically. Returns (hit, path). Byte-identical to the engine because it
-    calls the same ``step_projectile`` primitive. Used by the generator to place
-    a target that is provably hittable ON THE DISCRETE AIM GRID (not merely in
-    continuous space) and not hittable by the default aim."""
+    """Fire at aim (ax_u, ay_u) and simulate the WHOLE flight analytically. Returns
+    (hit, ground-path). Byte-identical to the engine (same ``step_projectile``), so
+    the generator's hittable-by-construction check can't diverge from replay."""
     px, py = level.launcher
-    vx, vy = launch_velocity(level, ax_u, ay_u)
+    vx, vy, vz = launch_velocity(level, ax_u, ay_u)
+    pz = 0.0
     path: List[FPos] = [(px, py)]
     for f in range(level.flight_cap):
-        px, py, vx, vy, outcome = step_projectile(px, py, vx, vy, level, fire_t + f)
+        px, py, vx, vy, pz, vz, outcome = step_projectile(px, py, vx, vy, pz, vz, level, fire_t + f)
         path.append((px, py))
         if outcome == "hit":
             return True, path
@@ -207,12 +239,49 @@ def simulate_shot(level: HeadingLevel, ax_u: int, ay_u: int,
 
 
 def any_aim_hits(level: HeadingLevel, fire_t: int = 0) -> Optional[Tuple[int, int]]:
-    """The first discrete aim (scanned deterministically) that hits, or None. This
-    is the generator's hittable-by-construction oracle-consistent check."""
+    """The first discrete aim (scanned deterministically) that hits at ``fire_t``,
+    or None. The generator's hittable-by-construction oracle-consistent check."""
     ax_min, ax_max, ay_min, ay_max = level.aim_bounds()
     for ay in range(ay_min, ay_max + 1):
         for ax in range(ax_min, ax_max + 1):
             hit, _ = simulate_shot(level, ax, ay, fire_t)
             if hit:
                 return (ax, ay)
+    return None
+
+
+def landing_point(level: HeadingLevel, ax_u: int, ay_u: int, fire_t: int = 0):
+    """For a LOFTED (top-down) throw: the ground (x,y) where it lands (z<=0),
+    ignoring the target — used by the generator to place a reachable zone. Uses the
+    same per-substep integration as ``step_projectile``'s lofted branch."""
+    px, py = level.launcher
+    vx, vy, vz = launch_velocity(level, ax_u, ay_u)
+    pz = 0.0
+    sub = max(1, level.substeps)
+    dt = level.dt / sub
+    for _ in range(level.flight_cap * sub):
+        vx += level.wind * dt
+        px += vx * dt
+        py += vy * dt
+        vz -= level.gravity * dt
+        pz += vz * dt
+        if pz <= 0.0 and vz < 0.0:
+            return (px, py)
+        if px < 0 or px > level.world_w or py < 0 or py > level.world_h:
+            return None
+    return None
+
+
+def find_hitting_shot(level: HeadingLevel):
+    """First (ax, ay, fire_t) whose flight hits, scanning the aim grid across ALL
+    fire-time phases [0, P) (P = mover-period lcm). For a static target P=1 so this
+    reduces to a fire_t=0 aim scan. This is the generator's hittability check for a
+    MOVING target (a timed 'lead the target' shot must exist)."""
+    ax_min, ax_max, ay_min, ay_max = level.aim_bounds()
+    P = level.mover_period_lcm()
+    for ft in range(P):
+        for ay in range(ay_min, ay_max + 1):
+            for ax in range(ax_min, ax_max + 1):
+                if simulate_shot(level, ax, ay, ft)[0]:
+                    return (ax, ay, ft)
     return None

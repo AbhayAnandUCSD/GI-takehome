@@ -44,6 +44,7 @@ class ObjectiveType(str, Enum):
     COLLECT_KEY = "collect_key"      # a key of color `ref` has been collected
     PRESS_BUTTON = "press_button"    # the button-controlled door(s) are open
     HIT_TARGET = "hit_target"        # a launched projectile struck the target (heading)
+    LAND_IN_ZONE = "land_in_zone"    # a lofted throw landed in the zone (heading, top-down)
 
 
 class Template(str, Enum):

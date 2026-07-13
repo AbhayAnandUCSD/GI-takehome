@@ -31,67 +31,75 @@ POWER_FG = (240, 191, 74)
 WIN_FLASH = (74, 187, 106)
 
 
-def _flight_path(engine):
-    """Reconstruct the fired projectile's arc from the launcher (pure; no mutation)."""
+def _sim_path(engine, n):
+    """Simulate a projectile from the launcher along the current aim; return the list
+    of (ground-x, ground-y, z) samples (pure; no mutation)."""
     lv = engine.level
-    if not engine.fired:
-        return []
     px, py = lv.launcher
-    vx, vy = launch_velocity(lv, engine.aim[0], engine.aim[1])
-    pts = [(px, py)]
-    for f in range(max(0, engine._flight)):
-        px, py, vx, vy, outcome = step_projectile(px, py, vx, vy, lv, engine._fire_t + f)
-        pts.append((px, py))
+    vx, vy, vz = launch_velocity(lv, engine.aim[0], engine.aim[1])
+    pz = 0.0
+    pts = [(px, py, pz)]
+    for f in range(max(0, n)):
+        px, py, vx, vy, pz, vz, outcome = step_projectile(px, py, vx, vy, pz, vz, lv, engine._fire_t + f)
+        pts.append((px, py, pz))
         if outcome != "fly":
             break
     return pts
+
+
+def _flight_path(engine):
+    return _sim_path(engine, engine._flight) if engine.fired else []
 
 
 def _preview_path(engine, n=26):
-    """A short predicted arc along the CURRENT aim (before firing) — the aim preview."""
-    lv = engine.level
-    px, py = lv.launcher
-    vx, vy = launch_velocity(lv, engine.aim[0], engine.aim[1])
-    pts = [(px, py)]
-    for f in range(n):
-        px, py, vx, vy, outcome = step_projectile(px, py, vx, vy, lv, engine._fire_t + f)
-        pts.append((px, py))
-        if outcome != "fly":
-            break
-    return pts
+    return _sim_path(engine, n)
+
+
+FIELD = (150, 190, 120)
+SHADOW = (70, 90, 60)
+ZONE_EDGE = (214, 69, 65)
+
+
+def _bullseye(d, cx, cy, r):
+    for i, col in enumerate(TARGET_RINGS):
+        rr = r * (1.0 - i / len(TARGET_RINGS))
+        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=col)
+
+
+def _power_bar(d, engine):
+    vx, vy, vz = launch_velocity(engine.level, engine.aim[0], engine.aim[1])
+    power_max = engine.level.aim_max_u * engine.level.aim_unit
+    frac = max(0.0, min(1.0, math.hypot(vx, vy) / (power_max or 1.0)))
+    d.rectangle([8, 8, 108, 18], fill=POWER_BG)
+    d.rectangle([8, 8, 8 + int(100 * frac), 18], fill=POWER_FG)
 
 
 def render_frame(engine) -> np.ndarray:
+    if engine.level.world_plane == "topdown_loft":
+        return _render_topdown(engine)
+    return _render_side(engine)
+
+
+def _render_side(engine) -> np.ndarray:
     lv = engine.level
     W, H = int(lv.world_w), int(lv.world_h)
     img = Image.new("RGB", (W, H), WIN_FLASH if engine.won else SKY)
     d = ImageDraw.Draw(img)
 
-    # ground
     fy = lv.floor_y()
     d.rectangle([0, fy, W, H], fill=GROUND)
     d.rectangle([0, fy, W, fy + 4], fill=GROUND_TOP)
-
     for o in lv.obstacles:
         d.rectangle([o.x, o.y, o.x + o.w, o.y + o.h], fill=OBSTACLE)
 
-    # target bullseye
     tr = lv.target.rect_at(engine.t)
-    cx, cy = tr.cx, tr.cy
-    r = max(tr.w, tr.h) / 2
-    for i, col in enumerate(TARGET_RINGS):
-        rr = r * (1.0 - i / len(TARGET_RINGS))
-        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=col)
+    _bullseye(d, tr.cx, tr.cy, max(tr.w, tr.h) / 2)
 
-    # aim preview (dotted) before firing
-    if not engine.fired:
-        pv = _preview_path(engine)
-        for i in range(0, len(pv) - 1, 2):
-            x0, y0 = pv[i]
+    if not engine.fired:                            # dotted aim preview
+        for i in range(0, len(_preview_path(engine)) - 1, 2):
+            x0, y0, _ = _preview_path(engine)[i]
             d.ellipse([x0 - 1.5, y0 - 1.5, x0 + 1.5, y0 + 1.5], fill=PREVIEW)
-
-    # projectile trail + ball
-    if engine.fired:
+    else:                                           # projectile trail + ball
         path = _flight_path(engine)
         if len(path) >= 2:
             d.line([(p[0], p[1]) for p in path], fill=TRAIL, width=2)
@@ -100,20 +108,51 @@ def render_frame(engine) -> np.ndarray:
             pr = lv.proj_radius
             d.ellipse([px - pr, py - pr, px + pr, py + pr], fill=PROJ)
 
-    # launcher + barrel (real aim direction)
-    lx, ly = lv.launcher
-    vx, vy = launch_velocity(lv, engine.aim[0], engine.aim[1])
+    lx, ly = lv.launcher                            # launcher + real-aim barrel
+    vx, vy, vz = launch_velocity(lv, engine.aim[0], engine.aim[1])
     mag = math.hypot(vx, vy) or 1.0
-    bl = 26.0
-    bx, by = lx + vx / mag * bl, ly + vy / mag * bl
+    bx, by = lx + vx / mag * 26.0, ly + vy / mag * 26.0
     d.line([lx, ly, bx, by], fill=BARREL, width=5)
     d.ellipse([lx - 9, ly - 9, lx + 9, ly + 9], fill=LAUNCH, outline=(20, 40, 110))
+    _power_bar(d, engine)
+    return np.asarray(img, dtype=np.uint8)
 
-    # power meter (top-left)
-    power = mag
-    power_max = lv.aim_max_u * lv.aim_unit
-    frac = max(0.0, min(1.0, power / (power_max or 1.0)))
-    d.rectangle([8, 8, 108, 18], fill=POWER_BG)
-    d.rectangle([8, 8, 8 + int(100 * frac), 18], fill=POWER_FG)
 
+def _render_topdown(engine) -> np.ndarray:
+    """Top-down lofted throw (cornhole/beanbag): the field seen from above; the
+    beanbag is drawn at its ground position with a SHADOW, lifted up-screen by its
+    fake-z height so the arc reads as a throw, and lands in the target zone."""
+    lv = engine.level
+    W, H = int(lv.world_w), int(lv.world_h)
+    img = Image.new("RGB", (W, H), WIN_FLASH if engine.won else FIELD)
+    d = ImageDraw.Draw(img)
+
+    for o in lv.obstacles:                          # low decor (thrown over)
+        d.rectangle([o.x, o.y, o.x + o.w, o.y + o.h], fill=OBSTACLE)
+
+    tr = lv.target.rect_at(engine.t)                # landing ZONE (ground rect + bullseye)
+    d.rectangle([tr.x, tr.y, tr.x + tr.w, tr.y + tr.h], outline=ZONE_EDGE, width=3)
+    _bullseye(d, tr.cx, tr.cy, min(tr.w, tr.h) / 2)
+
+    if not engine.fired:                            # dotted predicted ground track
+        for i in range(0, len(_preview_path(engine)) - 1, 2):
+            x0, y0, _ = _preview_path(engine)[i]
+            d.ellipse([x0 - 1.5, y0 - 1.5, x0 + 1.5, y0 + 1.5], fill=PREVIEW)
+    else:
+        path = _flight_path(engine)
+        if len(path) >= 2:
+            d.line([(p[0], p[1]) for p in path], fill=SHADOW, width=1)  # ground shadow track
+        if engine.proj is not None:
+            px, py, _, _, pz, _ = engine.proj
+            pr = lv.proj_radius
+            d.ellipse([px - pr, py - pr, px + pr, py + pr], fill=SHADOW)     # shadow
+            by = py - pz                                                     # lift by height
+            d.ellipse([px - pr, by - pr, px + pr, by + pr], fill=PROJ)       # bag
+
+    lx, ly = lv.launcher                            # thrower + aim arrow (ground dir)
+    vx, vy, vz = launch_velocity(lv, engine.aim[0], engine.aim[1])
+    mag = math.hypot(vx, vy) or 1.0
+    d.line([lx, ly, lx + vx / mag * 26.0, ly + vy / mag * 26.0], fill=BARREL, width=4)
+    d.ellipse([lx - 9, ly - 9, lx + 9, ly + 9], fill=LAUNCH, outline=(20, 40, 110))
+    _power_bar(d, engine)
     return np.asarray(img, dtype=np.uint8)

@@ -56,9 +56,21 @@ def _heading_spec(text: str, command: str, seed: int, rng: random.Random) -> Env
     elif _has(text, "heavy", "dense", "high gravity", "high-gravity"):
         gravity = 1240.0
 
-    hs = HeadingSpec(world_plane="sideview", control_mode="launch",
-                     projectile_mode="ballistic", gravity=gravity, wind=wind,
-                     power_max=760.0, target_size=target_size, target_motion="static")
+    target_motion = "static"
+    if _has(text, "moving", "move", "lead the", "drone", "flying", "patrol",
+            "tracking", "strafing", "runner"):
+        target_motion = "patrol"
+
+    # top-down lofted throw (cornhole / beanbag / lob into a zone)
+    if _has(text, "cornhole", "beanbag", "bean bag", "toss", "lob into", "into the hole",
+            "into the bucket", "landing zone", "drop zone", "top-down", "top down"):
+        world_plane, projectile_mode, target_motion = "topdown_loft", "lofted", "static"
+    else:
+        world_plane, projectile_mode = "sideview", "ballistic"
+
+    hs = HeadingSpec(world_plane=world_plane, control_mode="launch",
+                     projectile_mode=projectile_mode, gravity=gravity, wind=wind,
+                     power_max=760.0, target_size=target_size, target_motion=target_motion)
     return EnvSpec(
         substrate=Substrate.HEADING,
         objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),

@@ -182,6 +182,72 @@ def test_generator_matches_engine_simulation():
     assert won, "engine did not reproduce the generator's predicted hit"
 
 
+def test_moving_target_ships_with_a_timed_witness_and_folds():
+    """Phase 2a: a moving (time-deterministic) target. The oracle must find a TIMED
+    shot (lead the target), the witness must replay on a fresh engine, and the
+    t-mod-P fold must hold (abstract_key at t == at t+P for an unfired aim state)."""
+    def _spec_mov(seed):
+        return EnvSpec(
+            substrate=Substrate.HEADING,
+            objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+            generator=GeneratorSpec(template=Template.OPEN, width=16, height=12,
+                                    heading=HeadingSpec(target_motion="patrol")),
+            reward=RewardSpec(), horizon=400, seed=seed, command="lead the moving target")
+    level = materialize(_spec_mov(0))
+    assert level.target.is_moving
+    P = level.mover_period_lcm()
+    assert P > 1, "a moving target must have a fold period > 1"
+
+    # fold: same aim, unfired, times t and t+P share an abstract_key
+    budget = _budget()
+    e = HeadingEngine.instantiate(level); e.reset()
+    k0 = e.abstract_key(budget.pos_cell, budget.vel_bucket)
+    for _ in range(P):
+        e.step(Action.WAIT)
+    assert e.t == P and not e.fired
+    assert e.abstract_key(budget.pos_cell, budget.vel_bucket) == k0, "t must fold mod P"
+
+    # oracle finds a timed witness that replays on a FRESH engine
+    res = HeadingSearchOracle().solve(HeadingEngine.instantiate(level), budget)
+    assert res.status == OracleStatus.SOLVABLE and res.witness
+    fresh = HeadingEngine.instantiate(level); fresh.reset()
+    won = False
+    for a in res.witness:
+        sr = fresh.step(a)
+        if sr.terminated:
+            won = sr.success
+            break
+    assert won, "moving-target witness did not replay to a win on a fresh engine"
+
+
+def test_lofted_throw_lands_in_zone_and_certifies():
+    """Phase 2b: top-down fake-z lofted throw (cornhole). The projectile carries a
+    height z, flies over the field, and wins by LANDING in the zone (land_in_zone).
+    Oracle certifies + witness replays on a fresh engine."""
+    def _spec_loft(seed):
+        return EnvSpec(
+            substrate=Substrate.HEADING,
+            objective=ObjectiveSpec(ObjectiveType.LAND_IN_ZONE),
+            generator=GeneratorSpec(template=Template.OPEN, width=16, height=12,
+                                    heading=HeadingSpec(world_plane="topdown_loft",
+                                                        projectile_mode="lofted")),
+            reward=RewardSpec(), horizon=300, seed=seed, command="cornhole toss")
+    for seed in range(4):
+        level = materialize(_spec_loft(seed))
+        assert level.world_plane == "topdown_loft" and level.projectile_mode == "lofted"
+        assert level.objective.type == ObjectiveType.LAND_IN_ZONE
+        res = HeadingSearchOracle().solve(HeadingEngine.instantiate(level), _budget())
+        assert res.status == OracleStatus.SOLVABLE and res.witness, f"loft seed {seed} not solved"
+        fresh = HeadingEngine.instantiate(level); fresh.reset()
+        won = False
+        for a in res.witness:
+            sr = fresh.step(a)
+            if sr.terminated:
+                won = sr.success
+                break
+        assert won, f"loft seed {seed}: witness did not replay to a win"
+
+
 def test_naive_win_is_rejected_by_the_gate():
     """A level whose DEFAULT aim already hits must be rejected at degeneracy_naive
     (never shipped) — the difficulty gate on a positive-only substrate."""
@@ -230,12 +296,17 @@ def test_llm_schema_no_objective_leak_and_heading_shape():
     assert set(heading["properties"]) == {"heading", "reward", "horizon"}
     # a schema-valid heading payload reconstructs into a materializable, shippable spec
     payload = {
-        "heading": {"world_plane": "sideview", "target_size": "medium", "wind": 0.0,
-                    "gravity": 900.0, "power_max": 760.0},
+        "heading": {"world_plane": "sideview", "target_size": "medium",
+                    "target_motion": "static", "wind": 0.0, "gravity": 900.0, "power_max": 760.0},
         "reward": {"sparse_goal_value": 1.0, "log_dense": True, "hazard_penalty": -1.0,
                    "step_penalty": -0.01, "progress_weight": 0.1},
         "horizon": 300,
     }
-    spec = spec_from_llm(payload, substrate=Substrate.HEADING, seed=0, command="x")
     from certgym.checks.pipeline import certify
+    spec = spec_from_llm(payload, substrate=Substrate.HEADING, seed=0, command="x")
     assert certify(materialize(spec), HeadingEngine, HeadingSearchOracle(), RunConfig()).shipped
+    # the LLM can also design a top-down lofted throw -> land_in_zone
+    loft_payload = dict(payload, heading=dict(payload["heading"], world_plane="topdown_loft"))
+    loft_spec = spec_from_llm(loft_payload, substrate=Substrate.HEADING, seed=0, command="cornhole")
+    assert loft_spec.objective.type == ObjectiveType.LAND_IN_ZONE
+    assert certify(materialize(loft_spec), HeadingEngine, HeadingSearchOracle(), RunConfig()).shipped

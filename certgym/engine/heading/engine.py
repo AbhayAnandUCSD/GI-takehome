@@ -51,8 +51,8 @@ class HeadingEngine(Engine):
         tr = level.target.rect
         if tr.w <= 0 or tr.h <= 0:
             r.append("target has non-positive size")
-        if level.objective.type != ObjectiveType.HIT_TARGET:
-            r.append(f"heading substrate only supports hit_target (got {level.objective.type})")
+        if level.objective.type not in (ObjectiveType.HIT_TARGET, ObjectiveType.LAND_IN_ZONE):
+            r.append(f"heading supports hit_target/land_in_zone (got {level.objective.type})")
         if level.aim_max_u < 1:
             r.append("aim_max_u must be >= 1")
         return r
@@ -116,8 +116,8 @@ class HeadingEngine(Engine):
                 event = Event.MOVE
             elif action == Action.FIRE:
                 lx, ly = self.level.launcher
-                vx, vy = launch_velocity(self.level, self.aim[0], self.aim[1])
-                self.proj = (lx, ly, vx, vy)
+                vx, vy, vz = launch_velocity(self.level, self.aim[0], self.aim[1])
+                self.proj = (lx, ly, vx, vy, 0.0, vz)
                 self.fired = True
                 self._fire_t = self.t
                 self._flight = 0
@@ -125,11 +125,11 @@ class HeadingEngine(Engine):
         elif self.proj is not None:
             # advance the in-flight projectile ONE tick (all substeps), at the
             # flight-relative time fire_t + flight_frame (matches simulate_shot).
-            px, py, vx, vy = self.proj
-            npx, npy, nvx, nvy, outcome = step_projectile(
-                px, py, vx, vy, self.level, self._fire_t + self._flight)
+            px, py, vx, vy, pz, vz = self.proj
+            npx, npy, nvx, nvy, npz, nvz, outcome = step_projectile(
+                px, py, vx, vy, pz, vz, self.level, self._fire_t + self._flight)
             self._flight += 1
-            self.proj = (npx, npy, nvx, nvy)
+            self.proj = (npx, npy, nvx, nvy, npz, nvz)
             if outcome == "hit":
                 self.proj = None
                 self.won = True
@@ -184,15 +184,15 @@ class HeadingEngine(Engine):
         P = self.level.mover_period_lcm()
         proj_key = None
         if self.proj is not None:
-            px, py, vx, vy = self.proj
+            px, py, vx, vy, pz, vz = self.proj
             proj_key = (round(px / pos_cell), round(py / pos_cell),
-                        round(vx / vel_bucket), round(vy / vel_bucket))
+                        round(vx / vel_bucket), round(vy / vel_bucket), round(pz / pos_cell))
         return (int(self.aim[0]), int(self.aim[1]), self.fired,
                 self.won, self.spent, self.t % P, proj_key)
 
     # ------------------------------------------------------------------ #
     def _aim_deg_power(self) -> Tuple[float, float]:
-        vx, vy = launch_velocity(self.level, self.aim[0], self.aim[1])
+        vx, vy, vz = launch_velocity(self.level, self.aim[0], self.aim[1])
         deg = math.degrees(math.atan2(-vy, vx))     # 0 = right, +90 = up
         power = math.hypot(vx, vy)
         return round(deg, 1), round(power, 1)

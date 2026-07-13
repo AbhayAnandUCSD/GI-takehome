@@ -15,9 +15,11 @@ from typing import List, Optional, Tuple
 
 from ...dsl.schema import (EnvSpec, HeadingSpec, ObjectiveSpec, ObjectiveType,
                            RewardSpec)
-from .level import HeadingLevel, Rect, Target, simulate_shot
+from .level import (HeadingLevel, Rect, Target, find_hitting_shot, landing_point,
+                    simulate_shot)
 
 _TARGET_WH = {"small": (20.0, 20.0), "medium": (30.0, 30.0), "large": (46.0, 46.0)}
+_ZONE_WH = {"small": (42.0, 42.0), "medium": (58.0, 58.0), "large": (78.0, 78.0)}
 _AIM_MAX_U = 12
 
 
@@ -35,6 +37,17 @@ def _naive_aims(level: HeadingLevel) -> List[Tuple[int, int]]:
             clamp(ax0 + 4, ay0), clamp(ax0 - 4, ay0)]
 
 
+def _naive_wins_moving(level) -> bool:
+    """Pre-check that no brain-dead baseline wins a MOVING-target level at its
+    actual fire time (fire-now fires ~t=1; each 4-nudge sweep fires ~t=5). The
+    certify gate's degeneracy_naive is the real guarantee; this just keeps ship-rate
+    up by not proposing obviously-trivial moving levels."""
+    aims = _naive_aims(level)
+    fire_ts = [1, 5, 5, 5, 5]
+    return any(simulate_shot(level, ax, ay, ft)[0]
+               for (ax, ay), ft in zip(aims, fire_ts))
+
+
 def _base_level(hs: HeadingSpec, world_w: float, world_h: float,
                 launcher, ground_y: float, target: Target) -> HeadingLevel:
     aim_unit = max(1e-6, hs.power_max / _AIM_MAX_U)
@@ -49,9 +62,58 @@ def _base_level(hs: HeadingSpec, world_w: float, world_h: float,
     )
 
 
+def _loft_base(hs: HeadingSpec, world_w, world_h, thrower, zone: Target) -> HeadingLevel:
+    aim_unit = max(1e-6, hs.power_max / _AIM_MAX_U)
+    return HeadingLevel(
+        world_w=world_w, world_h=world_h, launcher=thrower, target=zone,
+        obstacles=(), ground_y=world_h, world_plane="topdown_loft",
+        projectile_mode="lofted", gravity=max(500.0, hs.gravity), wind=hs.wind,
+        objective=ObjectiveSpec(ObjectiveType.LAND_IN_ZONE),
+        reward=RewardSpec(), horizon=300, seed=0,
+        aim_max_u=_AIM_MAX_U, aim_unit=aim_unit, aim0=(6, -3),
+        proj_radius=7.0, flight_cap=260, dt=1.0 / 50.0, substeps=2, loft_k=0.62,
+    )
+
+
+def _materialize_loft(spec: EnvSpec, hs: HeadingSpec, rng: random.Random) -> HeadingLevel:
+    """Family 3: top-down lofted throw (cornhole/beanbag). deltaX = forward reach,
+    deltaY = lateral aim; the throw arcs (fake-z) OVER the field and must LAND in a
+    2D zone. Place the zone at a real landing point so a discrete aim reaches it."""
+    world_w, world_h = 680.0, 460.0
+    thrower = (60.0, world_h / 2.0)
+    zw, zh = _ZONE_WH.get(hs.target_size, _ZONE_WH["medium"])
+    base = _loft_base(hs, world_w, world_h, thrower,
+                      Target(rect=Rect(world_w - 120, world_h / 2 - zh / 2, zw, zh)))
+
+    axm, axM, aym, ayM = base.aim_bounds()
+    lps = []
+    for ay in range(aym, ayM + 1):
+        for ax in range(axm, axM + 1):
+            lp = landing_point(base, ax, ay)
+            if lp and zw < lp[0] < world_w - zw and zh < lp[1] < world_h - zh \
+                    and lp[0] - thrower[0] > 0.3 * world_w:
+                lps.append(lp)
+    rng.shuffle(lps)
+    for (cx, cy) in lps:
+        zone = Target(rect=Rect(cx - zw / 2, cy - zh / 2, zw, zh))
+        level = _loft_base(hs, world_w, world_h, thrower, zone)
+        if find_hitting_shot(level) is None:
+            continue
+        if any(simulate_shot(level, nax, nay)[0] for (nax, nay) in _naive_aims(level)):
+            continue
+        return _finalize(level, spec)
+
+    # fallback: a central mid-reach landing
+    lp = landing_point(base, axM // 2 or 6, 0) or (world_w * 0.6, world_h / 2)
+    zone = Target(rect=Rect(lp[0] - zw / 2, lp[1] - zh / 2, zw, zh))
+    return _finalize(_loft_base(hs, world_w, world_h, thrower, zone), spec)
+
+
 def materialize(spec: EnvSpec) -> HeadingLevel:
     rng = random.Random(spec.seed * 7919 + 17)
     hs = spec.generator.heading or HeadingSpec()
+    if hs.world_plane == "topdown_loft":
+        return _materialize_loft(spec, hs, rng)
 
     world_w, world_h = 680.0, 420.0
     ground_y = world_h - 24.0
@@ -75,8 +137,27 @@ def materialize(spec: EnvSpec) -> HeadingLevel:
                         and th < py < ground_y - th):
                     candidates.append((ax, ay, px, py))
 
+    moving = hs.target_motion == "patrol"
     rng.shuffle(candidates)
     for (ax, ay, cx, cy) in candidates:
+        if moving:
+            # oscillate horizontally around the (hittable) centre; a TIMED shot must
+            # then exist across the phase, which find_hitting_shot verifies exactly
+            # as the oracle would (t mod P fold). This is the on-thesis "lead the
+            # target" demo — the fold discipline transferred to physics.
+            band = rng.uniform(40.0, 90.0)
+            x0 = max(tw, cx - band)
+            x1 = min(world_w - tw, cx + band)
+            period = rng.choice([56, 72, 88])
+            target = Target(rect=Rect(cx - tw / 2, cy - th / 2, tw, th),
+                            motion="patrol", x0=x0, x1=x1, period=period,
+                            offset=rng.randint(0, period - 1))
+            level = _base_level(hs, world_w, world_h, launcher, ground_y, target)
+            if find_hitting_shot(level) is None:
+                continue
+            if _naive_wins_moving(level):
+                continue
+            return _finalize(level, spec)
         target = Target(rect=Rect(cx - tw / 2, cy - th / 2, tw, th))
         level = _base_level(hs, world_w, world_h, launcher, ground_y, target)
         # verify: (1) a discrete aim hits (positive certifiability),
