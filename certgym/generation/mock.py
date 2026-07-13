@@ -14,6 +14,7 @@ import random
 from ..dsl.schema import (
     EnvSpec,
     GeneratorSpec,
+    HeadingSpec,
     ObjectiveSpec,
     ObjectiveType,
     RewardSpec,
@@ -31,9 +32,46 @@ def _has(text: str, *words: str) -> bool:
     return any(w in text for w in words)
 
 
+def _heading_spec(text: str, command: str, seed: int, rng: random.Random) -> EnvSpec:
+    """Offline HEADING spec (Family 1: side-view aim-launch). Keywords tune the
+    aim difficulty (target size / wind / gravity) exactly as the grid mock tunes
+    its difficulty lever, so `--heading` runs end-to-end with no API key."""
+    if _has(text, "brutal", "insane", "nightmare", "hard", "tough", "tiny",
+            "pinpoint", "precise", "far", "sniper", "distant"):
+        target_size = "small"
+    elif _has(text, "easy", "simple", "big", "large", "close", "point-blank", "gentle"):
+        target_size = "large"
+    else:
+        target_size = "medium"
+
+    wind = 0.0
+    if _has(text, "windy", "gust", "gale", "storm", "wind"):
+        wind = rng.choice([-90.0, -70.0, 70.0, 90.0])
+    elif _has(text, "breeze", "draft"):
+        wind = rng.choice([-45.0, 45.0])
+
+    gravity = 900.0
+    if _has(text, "moon", "low gravity", "low-gravity", "floaty", "space", "lunar"):
+        gravity = 520.0
+    elif _has(text, "heavy", "dense", "high gravity", "high-gravity"):
+        gravity = 1240.0
+
+    hs = HeadingSpec(world_plane="sideview", control_mode="launch",
+                     projectile_mode="ballistic", gravity=gravity, wind=wind,
+                     power_max=760.0, target_size=target_size, target_motion="static")
+    return EnvSpec(
+        substrate=Substrate.HEADING,
+        objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+        generator=GeneratorSpec(template=Template.OPEN, width=16, height=12, heading=hs),
+        reward=RewardSpec(), horizon=300, seed=seed, command=command,
+    )
+
+
 def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID) -> EnvSpec:
     text = command.lower()
     rng = random.Random(_stable_seed(command, seed))
+    if substrate == Substrate.HEADING:
+        return _heading_spec(text, command, seed, rng)
 
     # --- template -------------------------------------------------------- #
     if _has(text, "maze"):

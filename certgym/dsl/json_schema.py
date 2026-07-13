@@ -16,12 +16,22 @@ from typing import Optional
 from .schema import (
     EnvSpec,
     GeneratorSpec,
+    HeadingSpec,
     ObjectiveSpec,
     ObjectiveType,
     RewardSpec,
     Substrate,
     Template,
 )
+
+
+# The grid/platformer quest objectives — the classic five. Kept explicit (not
+# `[t.value for t in ObjectiveType]`) so that adding a heading objective
+# (hit_target) to the shared enum does NOT leak into the grid LLM schema.
+_GRID_OBJECTIVES = [
+    ObjectiveType.REACH_GOAL, ObjectiveType.COLLECT_ALL, ObjectiveType.PICK_AND_PLACE,
+    ObjectiveType.COLLECT_KEY, ObjectiveType.PRESS_BUTTON,
+]
 
 
 def _int(desc: str, minimum: int = 0, maximum: Optional[int] = None) -> dict:
@@ -35,8 +45,63 @@ def _num(desc: str, minimum=0.0, maximum=1.0) -> dict:
     return {"type": "number", "description": desc, "minimum": minimum, "maximum": maximum}
 
 
-def build_env_schema() -> dict:
-    """Return a strict JSON Schema object for the LLM's structured output."""
+def _reward_schema() -> dict:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "sparse_goal_value": {"type": "number", "description": "Reward on goal (usually 1.0).", "minimum": 0.0, "maximum": 100.0},
+            "log_dense": {"type": "boolean", "description": "Whether to LOG a dense channel (never trains)."},
+            "hazard_penalty": {"type": "number", "description": "Logged-only hazard penalty.", "minimum": -10.0, "maximum": 0.0},
+            "step_penalty": {"type": "number", "description": "Logged-only per-step penalty.", "minimum": -1.0, "maximum": 0.0},
+            "progress_weight": {"type": "number", "description": "Logged-only shaping weight.", "minimum": 0.0, "maximum": 1.0},
+        },
+        "required": ["sparse_goal_value", "log_dense", "hazard_penalty", "step_penalty", "progress_weight"],
+    }
+
+
+def _heading_schema() -> dict:
+    """Strict schema for the HEADING substrate (Family 1: side-view aim-launch). The
+    LLM controls only the physics knobs; the objective is always hit_target and the
+    target is placed hittable-by-construction by the generator. Kept intentionally
+    small so structured output rarely needs the repair loop."""
+    heading = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "world_plane": {"type": "string", "enum": ["sideview"],
+                            "description": "Family 1 is always sideview (real-gravity arc)."},
+            "target_size": {"type": "string", "enum": ["small", "medium", "large"],
+                            "description": "Hit tolerance: small = a precise sniper shot, large = easy."},
+            "wind": {"type": "number", "minimum": -120.0, "maximum": 120.0,
+                     "description": "Constant horizontal wind on the projectile (px/s^2). 0 = calm; "
+                     "nonzero makes the shot need wind compensation."},
+            "gravity": {"type": "number", "minimum": 400.0, "maximum": 1400.0,
+                        "description": "Downward gravity (px/s^2). ~520 = floaty/moon, ~1240 = heavy."},
+            "power_max": {"type": "number", "minimum": 500.0, "maximum": 1000.0,
+                          "description": "Launch-speed cap = size of the aim envelope."},
+        },
+        "required": ["world_plane", "target_size", "wind", "gravity", "power_max"],
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "heading": heading,
+            "reward": _reward_schema(),
+            "horizon": _int("Max steps before timeout (120-400).", minimum=120, maximum=400),
+        },
+        "required": ["heading", "reward", "horizon"],
+    }
+
+
+def build_env_schema(substrate: Substrate = Substrate.GRID) -> dict:
+    """Return a strict JSON Schema object for the LLM's structured output. The
+    default (GRID) reproduces the historical schema byte-for-byte; HEADING gets its
+    own small aim-launch schema. PLATFORMER reuses the grid schema (it reinterprets
+    the grid knobs), as before."""
+    if substrate == Substrate.HEADING:
+        return _heading_schema()
     # A sub-goal *leaf*. Flat, typed, strict — no recursion, so structured output
     # still guarantees schema-conformance by construction.
     leaf = {
@@ -45,7 +110,7 @@ def build_env_schema() -> dict:
         "properties": {
             "type": {
                 "type": "string",
-                "enum": [t.value for t in ObjectiveType],
+                "enum": [t.value for t in _GRID_OBJECTIVES],
                 "description": "A sub-goal. reach_goal: stand on the goal. collect_all: "
                 "gather pickups. pick_and_place: carry the item onto the target. "
                 "collect_key: hold a key of color `ref`. press_button: open the button-doors.",
@@ -139,6 +204,27 @@ def build_env_schema() -> dict:
 
 def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: str) -> EnvSpec:
     """Assemble a full EnvSpec from the LLM's (schema-valid) payload + injected fields."""
+    if substrate == Substrate.HEADING:
+        h = payload["heading"]
+        r = payload["reward"]
+        return EnvSpec(
+            substrate=Substrate.HEADING,
+            objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
+            generator=GeneratorSpec(
+                template=Template.OPEN, width=16, height=12,
+                heading=HeadingSpec(
+                    world_plane=h["world_plane"], control_mode="launch",
+                    projectile_mode="ballistic", gravity=h["gravity"], wind=h["wind"],
+                    power_max=h["power_max"], target_size=h["target_size"],
+                    target_motion="static"),
+            ),
+            reward=RewardSpec(
+                sparse_goal_value=r["sparse_goal_value"], log_dense=r["log_dense"],
+                hazard_penalty=r["hazard_penalty"], step_penalty=r["step_penalty"],
+                progress_weight=r["progress_weight"]),
+            horizon=payload["horizon"], seed=seed, command=command,
+        )
+
     g = payload["generator"]
     r = payload["reward"]
     stages = tuple(

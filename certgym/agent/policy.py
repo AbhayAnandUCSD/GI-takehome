@@ -473,3 +473,65 @@ class PlatformerPolicy:
         on_ground = any(px <= probe_x <= px + pw and py - 6.0 <= below_y <= py + ph + 10.0
                         for px, py, pw, ph in (state.get("platforms") or []))
         return not on_ground
+
+
+# --------------------------------------------------------------------------- #
+# Heading (aim-launch) reactive controller. Plays off the observation, never the
+# witness. DELIBERATELY imperfect — it aims along the straight line to the target
+# with a fixed upward loft bias but NO gravity/wind model, so it hits easy shots
+# and misses arcs the oracle nails. That gap (oracle proves 100% solvable; this
+# agent solves fewer) is the honest training signal.
+# --------------------------------------------------------------------------- #
+class HeadingPolicy:
+    """Deterministic reactive aim-launch controller. ``act`` never raises."""
+
+    def act(self, state: dict) -> Action:
+        try:
+            return self._act(state)
+        except Exception:
+            return Action.WAIT
+
+    # fixed 50-degree lofted launch; hardcoded trig avoids a math import
+    _TAN, _COS, _SIN = 1.19175, 0.64279, 0.76604
+
+    def _act(self, state: dict) -> Action:
+        if state.get("fired"):
+            return Action.WAIT               # single-shot: nothing to do post-launch
+        aim = state.get("aim") or [6, -6]
+        ax_u, ay_u = int(aim[0]), int(aim[1])
+        des_ax, des_ay = self._desired_aim(state)
+        if ax_u < des_ax:
+            return Action.AIM_RIGHT
+        if ax_u > des_ax:
+            return Action.AIM_LEFT
+        if ay_u < des_ay:
+            return Action.AIM_DOWN
+        if ay_u > des_ay:
+            return Action.AIM_UP
+        return Action.FIRE                    # aligned to the computed aim
+
+    def _desired_aim(self, state: dict):
+        """A 50-degree ballistic solve to the target's ACTUAL position — but it
+        IGNORES wind and obstacles (and can only aim at integer resolution). So it
+        lands clean shots yet misses the windy / blocked / lobbed-over-cover cases
+        the oracle proves hittable: the honest oracle(100%)->agent gap."""
+        aim_max = int(state.get("aim_max_u", 12))
+        aim_unit = float(state.get("aim_unit", 60.0)) or 60.0
+        g = float(state.get("gravity", 900.0)) or 900.0
+        lx, ly = state["launcher"]
+        tx = float(state["target"][0]) + float(state["target"][2]) / 2.0
+        ty = float(state["target"][1]) + float(state["target"][3]) / 2.0
+        dx = max(1.0, tx - lx)
+        dy = ty - ly                          # negative when the target is above
+        # v^2 = 0.5 g dx^2 / (cos^2θ (dy + dx tanθ)); needs the denom > 0
+        denom = self._COS * self._COS * (dy + dx * self._TAN)
+        if denom > 1e-6:
+            v = (0.5 * g * dx * dx / denom) ** 0.5
+            des_ax = int(round(v * self._COS / aim_unit))
+            des_ay = int(round(-v * self._SIN / aim_unit))
+        else:                                  # degenerate geometry -> flat 45deg fallback
+            per = int(round((dx * g) ** 0.5 / (2.0 ** 0.5) / aim_unit))
+            des_ax, des_ay = per, -per
+        des_ax = min(max(des_ax, 1), aim_max)
+        des_ay = min(max(des_ay, -aim_max), 2)
+        return des_ax, des_ay

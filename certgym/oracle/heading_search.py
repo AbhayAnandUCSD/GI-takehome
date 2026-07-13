@@ -1,0 +1,122 @@
+"""Witness-based forward-simulation oracle for the `heading` substrate (Family 1:
+stationary aim-launch).
+
+Same skeleton as the platformer oracle (``platformer_search.py``): weighted A*,
+node expansion by RE-SIMULATING the action prefix from ``reset()`` (never
+``restore()``), an ``abstract_key`` visited-set, escalating budgets, and it is
+POSITIVE-ONLY — SOLVABLE (with a replayable per-frame witness) or UNKNOWN, NEVER
+UNSOLVABLE (a hit that lies *between* representable aim units is UNKNOWN, an honest
+lower bound).
+
+The frontier explores AIM states (the agent nudges its 2D integer aim vector). At
+each aim node the oracle tries a single FIRE-to-resolution macro ([FIRE] + WAITs
+until the projectile hits or misses); a hit returns the witness, a miss is a
+dead-end (never a search node). So the projectile flight never enters the frontier
+and the visited set is just the tiny aim grid.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import heapq
+import math
+from typing import List
+
+from ..config import SearchBudget
+from ..engine.types import Action
+from .base import Oracle
+from .result import OracleResult, OracleStatus
+
+_AIM_MACROS = [
+    [Action.AIM_LEFT],
+    [Action.AIM_RIGHT],
+    [Action.AIM_UP],
+    [Action.AIM_DOWN],
+]
+
+
+class HeadingSearchOracle(Oracle):
+    complete = False  # witness-based: proves SOLVABLE, never UNSOLVABLE
+
+    def solve(self, engine, budget: SearchBudget) -> OracleResult:
+        factors = budget.escalation or (1,)
+        result = OracleResult(OracleStatus.UNKNOWN, notes="no attempt")
+        for factor in factors:
+            b = budget if factor == 1 else dataclasses.replace(
+                budget, max_expansions=budget.max_expansions * factor)
+            result = self._solve_once(engine, b)
+            if result.status == OracleStatus.SOLVABLE:
+                return result
+        return result
+
+    def _solve_once(self, engine, budget: SearchBudget) -> OracleResult:
+        lv = engine.level
+        fire_macro = [Action.FIRE] + [Action.WAIT] * (lv.flight_cap + 2)
+        macros = _AIM_MACROS + [fire_macro]
+
+        # aim that points straight at the target (gravity-ignoring) — a cheap
+        # heuristic goal in aim-unit space; the launch macro then nudges to it.
+        lx, ly = lv.launcher
+        tx, ty = lv.target.rect.cx, lv.target.rect.cy
+        span = math.hypot(tx - lx, ty - ly) or 1.0
+        des_ax = max(1.0, (tx - lx) / span * lv.aim_max_u)
+        des_ay = (ty - ly) / span * lv.aim_max_u
+
+        def heuristic() -> float:
+            ax, ay = engine.aim
+            return 0.5 * (abs(ax - des_ax) + abs(ay - des_ay))
+
+        def replay(prefix: List[Action]):
+            engine.reset()
+            for a in prefix:
+                engine.step(a)
+
+        engine.reset()
+        if engine.is_success():
+            return OracleResult(OracleStatus.SOLVABLE, witness=[], expanded=0, notes="already solved")
+        start_key = engine.abstract_key(budget.pos_cell, budget.vel_bucket)
+
+        prefixes: List[List[Action]] = [[]]
+        visited = {start_key}
+        counter = 0
+        pq = [(heuristic(), 0, 0)]
+        expanded = 0
+
+        while pq:
+            _, _, ni = heapq.heappop(pq)
+            prefix = prefixes[ni]
+            expanded += 1
+            if expanded > budget.max_expansions:
+                return OracleResult(OracleStatus.UNKNOWN, expanded=expanded,
+                                    notes=f"expansion budget {budget.max_expansions} exhausted")
+            if len(prefix) >= lv.horizon:
+                continue
+
+            for seq in macros:
+                replay(prefix)                   # re-simulate to this node (no restore)
+                applied: List[Action] = []
+                won = died = False
+                for a in seq:
+                    sr = engine.step(a)
+                    applied.append(a)
+                    if sr.terminated:
+                        won, died = sr.success, not sr.success
+                        break
+                if won:
+                    witness = prefix + applied
+                    return OracleResult(OracleStatus.SOLVABLE, witness=witness, expanded=expanded,
+                                        depth=len(witness), notes=f"witness {len(witness)} frames")
+                if died:
+                    continue                     # a missed shot is a dead-end, not a node
+                key = engine.abstract_key(budget.pos_cell, budget.vel_bucket)
+                if key in visited:
+                    continue
+                visited.add(key)
+                counter += 1
+                child = prefix + applied
+                prefixes.append(child)
+                f = len(child) + 2.0 * heuristic()
+                heapq.heappush(pq, (f, counter, len(prefixes) - 1))
+
+        return OracleResult(OracleStatus.UNKNOWN, expanded=expanded,
+                            notes="frontier exhausted without a witness (NOT a proof of unsolvability)")
