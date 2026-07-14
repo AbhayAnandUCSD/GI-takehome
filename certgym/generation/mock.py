@@ -114,6 +114,25 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     else:
         objective = ObjectiveType.REACH_GOAL
 
+    # --- aim-and-shoot (mouse-delta channel) ----------------------------- #
+    # A shooting command routes to the dedicated ranged generator. "switch"/"guard"
+    # here is the SHOT TARGET, so this pre-empts the button/enemy branches below.
+    is_shoot = _has(text, "shoot", "shot", "fire at", "fire a", "gun ", "gun down",
+                    "laser", "blast", "snipe", "aim at", "aim and", "ranged")
+    shoot_enemies = (is_shoot and _has(text, "guard", "sentry", "turret", "monster",
+                     "enemy", "drone", "robot", "chaser", "hunter", "pursuer")
+                     and "switch" not in text)
+    n_switches = 1 if (is_shoot and not shoot_enemies) else 0
+    # a MOVING shootable guard needs a timed lead shot (patrol paces / chase hunts)
+    guard_motion = "still"
+    if shoot_enemies:
+        if _has(text, "chase", "chasing", "hunt", "hunting", "following", "homing",
+                "chaser", "pursuing"):
+            guard_motion = "chase"
+        elif _has(text, "patrol", "patrolling", "moving", "pacing", "roaming",
+                  "wandering", "marching"):
+            guard_motion = "patrol"
+
     # --- mechanics ------------------------------------------------------- #
     n_keys = rng.randint(1, 2) if _has(text, "key", "lock", "door", "fetch") else 0
     n_buttons = rng.randint(1, 1) if _has(text, "button", "switch", "lever", "plate") else 0
@@ -145,7 +164,9 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     # we bump the matching knob so its entities actually exist.
     stages = ()
     if _has(text, " then", "after ", "first ", "quest", "step", "finally", "once you"):
-        if objective == ObjectiveType.PICK_AND_PLACE:
+        if is_shoot:
+            first = ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=(None if shoot_enemies else 0))
+        elif objective == ObjectiveType.PICK_AND_PLACE:
             first = ObjectiveSpec(ObjectiveType.PICK_AND_PLACE)
             carry_item = True
         elif objective == ObjectiveType.COLLECT_ALL or n_pickups > 0:
@@ -201,7 +222,8 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
         n_rooms=n_rooms, n_hazards=n_hazards, n_keys=n_keys, n_buttons=n_buttons,
         n_pickups=n_pickups, n_boxes=n_boxes, n_enemies=n_enemies,
         n_teleporters=n_teleporters, carry_item=carry_item, enemy_chase=enemy_chase,
-        n_ice=n_ice, n_mud=n_mud,
+        n_ice=n_ice, n_mud=n_mud, n_switches=n_switches, shoot_enemies=shoot_enemies,
+        guard_motion=guard_motion,
     )
     return EnvSpec(
         substrate=substrate,

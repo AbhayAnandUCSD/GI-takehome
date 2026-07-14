@@ -12,6 +12,7 @@ coherence audit (``checks/coherence.py``) consumes these against a materialized
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional, Tuple
@@ -34,6 +35,7 @@ class RequirementKind(str, Enum):
     STAGE_ORDER = "stage_order"       # a staged quest whose stages must be a real ordered sequence
     ICE_PRESENT = "ice_present"       # slide terrain the solution must ride
     MUD_PRESENT = "mud_present"       # slow terrain a required crossing must pass
+    SHOOT_TARGET = "shoot_target"     # a fired ray must neutralise a gating switch/guard (aim-shoot)
     # heading substrate
     HIT_TARGET = "hit_target"
     LAND_IN_ZONE = "land_in_zone"
@@ -79,12 +81,15 @@ _BOX = ("push", "sokoban", "crate", "crates", "box", "boxes", "block", "blocks",
 _HAZARD = ("lava", "hazard", "hazards", "spike", "spikes", "trap", "traps",
            "fire", "danger", "pit", "acid", "poison")
 _CROSS = ("cross", "through", "across", "wade", "traverse", "over the")
-_CHASE = ("chase", "chases", "chased", "hunt", "hunts", "pursue", "seek",
-          "hunter", "stalk", "homing", "hunting")
+_CHASE = ("chase", "chases", "chased", "chasing", "chaser", "hunt", "hunts",
+          "hunting", "hunter", "pursue", "pursuing", "seek", "stalk", "homing",
+          "following", "follows")
 _ENEMY = ("enemy", "enemies", "guard", "guards", "patrol", "patrolling",
           "monster", "sentry", "robber", "soldier", "zombie", "ghost",
           "guardian", "drone")
 _TELE = ("teleport", "teleporter", "portal", "warp")
+_SHOOT = ("shoot", "shot", "fire at", "fire a", "gun ", "gun down", "laser",
+          "blast", "snipe", "aim at", "aim and", "ranged")
 _ICE = ("ice", "icy", "slippery", "frozen", "slick", "slide")
 _MUD = ("mud", "muddy", "swamp", "bog", "sludge", "marsh", "quagmire")
 _COLLECT = ("collect", "gather", "coins", "coin", "gems", "gem", "pickups",
@@ -105,8 +110,23 @@ _ARENA = ("twin-stick", "twin stick", "arena", "tank", "aircraft", "vehicle",
           "dogfight")
 
 
+_WORD_RE: dict = {}
+
+
 def _has(text: str, *words: str) -> bool:
-    return any(w in text for w in words)
+    """Whole-word (boundary-aware) match — so 'all the' doesn't fire on 'h-ALL-THE-n',
+    'lock' on 'b-LOCK-ing', or 'fire' on 'camp-FIRE'-style substrings. Still fully
+    deterministic (the coherence gate's auditable ground truth); no LLM in the certify
+    path. Multi-word phrases and trailing-space vocab entries are handled by stripping
+    + \\b anchors."""
+    for w in words:
+        w = w.strip()
+        pat = _WORD_RE.get(w)
+        if pat is None:
+            pat = _WORD_RE[w] = re.compile(r"\b" + re.escape(w) + r"\b")
+        if pat.search(text):
+            return True
+    return False
 
 
 def _count_for(text: str, *nouns: str) -> Optional[int]:
@@ -135,8 +155,20 @@ def extract(command: str, substrate: Substrate = Substrate.GRID) -> RequirementD
 def _extract_grid(command: str, text: str) -> RequirementDAG:
     reqs = []
 
-    has_key = _has(text, *_KEY) or _has(text, *_DOOR)
-    has_button = _has(text, "button", "switch", "lever", "pressure plate", "plate")
+    # aim-and-shoot intent: the mouse-delta channel. When shooting is requested the
+    # "switch"/"guard" noun is the SHOT TARGET, not a foot-pressed button / a patrol —
+    # so suppress those misfires and emit the ranged requirement instead.
+    is_shoot = _has(text, *_SHOOT)
+    if is_shoot:
+        reqs.append(Requirement(RequirementKind.SHOOT_TARGET,
+                                note="a fired ray (mouse-delta aim) must neutralise the gating switch/guard"))
+
+    # When shooting, "door" is the switch-controlled door the SHOT opens (no key), and
+    # v1 ranged levels carry no keys — so a shooting prompt never demands a key-gated
+    # door. (Also dodges the "b-lock-ing" substring false-match.)
+    has_key = (_has(text, *_KEY) or _has(text, *_DOOR)) and not is_shoot
+    has_button = (_has(text, "button", "lever", "pressure plate", "plate")
+                  or ("switch" in text and not is_shoot))
     # "gate" alone is button-ish only when a button verb is present
     if not has_button and "gate" in text and _has(text, "press", "step on", "stand on"):
         has_button = True
@@ -150,11 +182,19 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
                                 count=_count_for(text, "key", "keys", "door", "doors"),
                                 note="key must be required to pass a gating door"))
 
-    if _has(text, *_BOX):
+    # "block(ing)" often means a guard OBSTRUCTING (not a sokoban box) in shot prompts;
+    # only an explicit box/crate word triggers BOX_PUSH when shooting.
+    box_hit = _has(text, "push", "sokoban", "crate", "crates", "box", "boxes", "shove") \
+        or (_has(text, "block", "blocks") and not is_shoot)
+    if box_hit:
         reqs.append(Requirement(RequirementKind.BOX_PUSH,
                                 note="a box must block the path and require pushing"))
 
-    if _has(text, *_HAZARD):
+    # "fire" is a SHOOT verb here, not lava — only real hazard words (or 'fire' with no
+    # shooting intent) demand a load-bearing hazard.
+    hazard_hit = _has(text, "lava", "hazard", "hazards", "spike", "spikes", "trap", "traps",
+                      "danger", "pit", "acid", "poison") or (_has(text, "fire") and not is_shoot)
+    if hazard_hit:
         unsat = _has(text, *_CROSS)
         reqs.append(Requirement(
             RequirementKind.HAZARD_PRESENT, load_bearing=True, unsatisfiable=unsat,

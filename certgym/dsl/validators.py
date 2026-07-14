@@ -71,6 +71,18 @@ def validate_level(level: Level) -> List[str]:
                 reasons.append("chase enemy has no start cell")
             else:
                 check_cell(e.start, "chase enemy start")
+    # switches are shot, never walked onto — they must be on a real cell (not a wall),
+    # but MAY be walk-unreachable (that's the point). Sitting on lava is allowed (the
+    # ray crosses it); only reject a switch buried in a wall or out of bounds.
+    for s in level.switches:
+        if not inb(s.pos):
+            reasons.append(f"switch {s.pos} out of bounds")
+        elif s.pos in walls:
+            reasons.append(f"switch {s.pos} is inside a wall")
+    # Shootable MOVING guards (patrol/chase) are supported via TIMED shot macros
+    # (the oracle leads the target). A patrol needs a real path; a chase enemy needs a
+    # start cell (validated with the chase-enemy checks above). Nothing extra to reject
+    # here now — the timed macro + differential oracle prove completeness.
 
     # --- objective-specific required entities (per staged leaf) ---------- #
     # A staged quest is validated leaf-by-leaf across every stage. The degenerate
@@ -105,6 +117,9 @@ def validate_level(level: Level) -> List[str]:
                 reasons.append("press_button objective but there is no button")
             if not any(d.button_controlled for d in level.doors):
                 reasons.append("press_button objective but no button-controlled door")
+        elif o == ObjectiveType.SHOOT_TARGET:
+            if not level.switches and not (level.shoot_enemies and level.enemies):
+                reasons.append("shoot_target objective but no shootable switch/guard")
 
     for stage in level.resolved_stages():
         if sum(1 for leaf in stage if leaf.type == ObjectiveType.REACH_GOAL) > 1:
@@ -114,10 +129,16 @@ def validate_level(level: Level) -> List[str]:
 
     # --- doors must be openable ------------------------------------------ #
     key_colors = {k.color for k in level.keys}
+    switch_refs = {s.ref for s in level.switches}
     for d in level.doors:
-        if not d.button_controlled and d.color not in key_colors:
+        if d.button_controlled or d.switch_controlled:
+            continue                                    # opened by a button / a shot
+        if d.color not in key_colors:
             reasons.append(f"door at {d.pos} needs key color {d.color} but no such key exists")
     if any(d.button_controlled for d in level.doors) and not level.buttons:
         reasons.append("button-controlled door exists but there is no button")
+    for d in level.doors:
+        if d.switch_controlled and d.color not in switch_refs:
+            reasons.append(f"switch-controlled door at {d.pos} has no matching switch (ref {d.color})")
 
     return reasons

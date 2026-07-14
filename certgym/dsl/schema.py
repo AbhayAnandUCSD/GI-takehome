@@ -45,6 +45,7 @@ class ObjectiveType(str, Enum):
     PICK_AND_PLACE = "pick_and_place"  # the item has been carried onto the target
     COLLECT_KEY = "collect_key"      # a key of color `ref` has been collected
     PRESS_BUTTON = "press_button"    # the button-controlled door(s) are open
+    SHOOT_TARGET = "shoot_target"    # a fired ray neutralised the ranged target (grid aim-shoot)
     HIT_TARGET = "hit_target"        # a launched projectile struck the target (heading)
     LAND_IN_ZONE = "land_in_zone"    # a lofted throw landed in the zone (heading, top-down)
 
@@ -72,6 +73,7 @@ class Mechanic(str, Enum):
     MULTI_ROOM = "multi_room"
     ICE = "ice"                   # slide terrain
     MUD = "mud"                   # slow terrain
+    RANGED = "ranged"             # aim-and-shoot: mouse-delta aim + FIRE at a switch/guard
 
 
 # --------------------------------------------------------------------------- #
@@ -136,6 +138,11 @@ class GeneratorSpec:
     enemy_chase: bool = False   # enemies HOME IN on the agent (reactive, not patrol)
     n_ice: int = 0              # floor family: ice (slide) tiles
     n_mud: int = 0              # floor family: mud (slow) tiles
+    # aim-and-shoot (grid mouse-delta channel); default off => dropped from to_dict
+    # so pre-ranged grid specs hash identically (from_dict defaults them back).
+    n_switches: int = 0         # shootable remote switches (each opens a keyless door)
+    shoot_enemies: bool = False # a guard the agent must SHOOT (objective/gate)
+    guard_motion: str = "still" # still | patrol | chase — a MOVING guard needs a timed lead shot
     # heading substrate only; None for grid/platformer (dropped from to_dict so
     # existing spec_hash values are unchanged)
     heading: Optional["HeadingSpec"] = None
@@ -166,6 +173,13 @@ class EnvSpec:
             d["generator"].pop("n_ice", None)
         if self.generator.n_mud == 0:
             d["generator"].pop("n_mud", None)
+        # Aim-and-shoot knobs: drop when unused so pre-ranged grid specs hash identically.
+        if self.generator.n_switches == 0:
+            d["generator"].pop("n_switches", None)
+        if not self.generator.shoot_enemies:
+            d["generator"].pop("shoot_enemies", None)
+        if self.generator.guard_motion == "still":
+            d["generator"].pop("guard_motion", None)
         return d
 
     @staticmethod
@@ -211,8 +225,19 @@ class Key:
 @dataclass(frozen=True)
 class Door:
     pos: Pos
-    color: int             # matching key color; ignored if button_controlled
+    color: int             # matching key color; ignored if button/switch_controlled
     button_controlled: bool = False
+    switch_controlled: bool = False   # opens only when its matching Switch is SHOT
+
+
+@dataclass(frozen=True)
+class Switch:
+    """A remote switch the agent opens by SHOOTING it (never by walking onto it).
+    When a fired ray reaches ``pos``, every ``switch_controlled`` door whose color
+    equals ``ref`` opens. This is the grid analog of a button, triggered through the
+    mouse-delta aim channel instead of by tile entry."""
+    pos: Pos
+    ref: int = 0           # matches Door.color of the door(s) it opens
 
 
 @dataclass(frozen=True)
@@ -284,8 +309,20 @@ class Level:
     # oracle stays complete and witnesses stay reproducible.
     ice: Tuple[Pos, ...] = ()
     mud: Tuple[Pos, ...] = ()
+    # Aim-and-shoot (grid mouse-delta channel). Appended at the end so positional
+    # Level construction is unaffected and every existing Level is byte-identical.
+    # ``switches`` are shootable remote switches; ``shoot_enemies`` makes standing
+    # enemies neutralisable by a ray (a "guard" you must shoot to pass). ``aim_max``
+    # is the aim-vector envelope K: each of dx,dy nudges within [-K, K]. A level is
+    # "ranged" iff it has switches OR shoot_enemies — only then are AIM_*/FIRE legal.
+    switches: Tuple[Switch, ...] = ()
+    shoot_enemies: bool = False
+    aim_max: int = 5
 
     # -- convenience -------------------------------------------------------- #
+    def is_ranged(self) -> bool:
+        return bool(self.switches) or self.shoot_enemies
+
     def resolved_stages(self) -> Tuple[Tuple[ObjectiveSpec, ...], ...]:
         """The quest as stages. Degenerate (no ``stages``) => one stage holding
         the single headline ``objective`` — reduces to today's semantics."""
@@ -351,6 +388,8 @@ def derive_mechanics(level: Level) -> List[Mechanic]:
         m.append(Mechanic.ICE)
     if level.mud:
         m.append(Mechanic.MUD)
+    if level.is_ranged():
+        m.append(Mechanic.RANGED)
     return m
 
 

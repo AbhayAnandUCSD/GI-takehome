@@ -42,6 +42,35 @@ def test_generated_teleporter_env_is_load_bearing():
     assert n >= 5, f"only {n}/8 teleporters load-bearing: {[(v.verdict.value) if v else None for v in vs]}"
 
 
+def _corridor(W, H=3):
+    return tuple((x, y) for x in range(W) for y in range(H) if y != 1 or x in (0, W - 1))
+
+
+def test_terrain_ablation_is_tick_based_not_wall_based():
+    """Terrain (ice/mud) load-bearing is tested by ABLATING the tile to normal FLOOR
+    and comparing TICKS-to-win — the *behaviour* (slide/slow), not mere presence.
+    A straight ice slide saves ticks; a forced mud crossing costs ticks."""
+    from certgym.dsl.schema import Level, ObjectiveSpec, ObjectiveType
+
+    # ICE: slide across 3 cells in one action vs 3 walked ticks => fewer ticks with ice.
+    ice_lvl = Level(width=8, height=3, agent_start=(1, 1), walls=_corridor(8), goal=(6, 1),
+                    ice=((2, 1), (3, 1), (4, 1)),
+                    objective=ObjectiveSpec(ObjectiveType.REACH_GOAL), horizon=50)
+    iv = next(v for v in audit_coherence("slide across the ice to the exit", ice_lvl,
+                                         GridEngine, GridBFSOracle(), CFG.budget).verdicts
+              if v.kind == RK.ICE_PRESENT)
+    assert iv.verdict == Verdict.SATISFIED and "ticks-to-win" in iv.detail, iv
+
+    # MUD: each tile costs 2 ticks => a forced mud crossing costs ticks.
+    mud_lvl = Level(width=6, height=3, agent_start=(1, 1), walls=_corridor(6), goal=(4, 1),
+                    mud=((2, 1), (3, 1)),
+                    objective=ObjectiveSpec(ObjectiveType.REACH_GOAL), horizon=50)
+    mv = next(v for v in audit_coherence("wade through the mud to the exit", mud_lvl,
+                                         GridEngine, GridBFSOracle(), CFG.budget).verdicts
+              if v.kind == RK.MUD_PRESENT)
+    assert mv.verdict == Verdict.SATISFIED and "ticks-to-win" in mv.detail, mv
+
+
 def test_generated_mud_env_is_load_bearing():
     cmd = "slog through the muddy swamp to reach the exit"
     vs = [_verdict(cmd, s, RK.MUD_PRESENT) for s in range(6)]

@@ -26,6 +26,63 @@ def _manhattan(a: Pos, b: Pos) -> int:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
+# --------------------------------------------------------------------------- #
+# Shared ray primitive (aim-and-shoot). ONE Bresenham used by _los_clear, the   #
+# engine's FIRE, the oracle's hittability, and the generator's placement check  #
+# — so prediction and replay cannot diverge (mirrors heading's step_projectile).#
+# --------------------------------------------------------------------------- #
+_AIM0: Pos = (1, 0)              # default aim (points +x); a naive fire misses oblique targets
+_AIM_VERBS = (Action.AIM_LEFT, Action.AIM_RIGHT, Action.AIM_UP, Action.AIM_DOWN)  # FREE (no time cost)
+_RANGED_VERBS = (Action.AIM_LEFT, Action.AIM_RIGHT, Action.AIM_UP, Action.AIM_DOWN, Action.FIRE)
+
+
+def _bresenham(x0: int, y0: int, x1: int, y1: int):
+    """Yield integer cells from (x0,y0) to (x1,y1) inclusive, Bresenham order."""
+    dx, dy = abs(x1 - x0), abs(y1 - y0)
+    sx = 1 if x0 < x1 else -1
+    sy = 1 if y0 < y1 else -1
+    err = dx - dy
+    x, y = x0, y0
+    while True:
+        yield (x, y)
+        if (x, y) == (x1, y1):
+            return
+        e2 = 2 * err
+        if e2 > -dy:
+            err -= dy
+            x += sx
+        if e2 < dx:
+            err += dx
+            y += sy
+
+
+def _raycast(start: Pos, aim: Pos, walls, targets, width: int, height: int):
+    """March a ray from ``start`` in integer direction ``aim`` (reduced by gcd).
+    Returns the FIRST cell in ``targets`` reached before any wall / the border, or
+    None (miss). Blocked ONLY by walls — hazards/floors are transparent, which is
+    what lets a shot cross a lava lane the agent cannot walk. Pure + deterministic."""
+    dx, dy = aim
+    if dx == 0 and dy == 0:
+        return None
+    from math import gcd
+    g = gcd(abs(dx), abs(dy)) or 1
+    rx, ry = dx // g, dy // g
+    n = width + height + 2
+    end = (start[0] + rx * n, start[1] + ry * n)
+    first = True
+    for c in _bresenham(start[0], start[1], end[0], end[1]):
+        if first:                       # skip the origin cell
+            first = False
+            continue
+        if not (0 <= c[0] < width and 0 <= c[1] < height):
+            return None
+        if c in walls:
+            return None
+        if c in targets:
+            return c
+    return None
+
+
 class GridEngine(Engine):
     def __init__(self, level: Level):
         self.level = level
@@ -49,6 +106,11 @@ class GridEngine(Engine):
             level.objective.count if level.objective.count is not None else len(level.pickups)
         )
         self._stages = level.resolved_stages()  # ((leaf,...), ...) — degenerate => ((objective,),)
+        # aim-and-shoot (mouse-delta channel). Only a ranged level exposes AIM_*/FIRE
+        # and carries aim/neutralized state; everything else is byte-identical.
+        self._has_ranged = level.is_ranged()
+        self._switch_at: Dict[Pos, int] = {s.pos: i for i, s in enumerate(level.switches)}
+        self._aim_max = max(1, level.aim_max)
         self.reset()
 
     # ------------------------------------------------------------------ #
@@ -60,6 +122,28 @@ class GridEngine(Engine):
     @classmethod
     def instantiate(cls, level: Level) -> "GridEngine":
         return cls(level)
+
+    @classmethod
+    def naive_policies(cls):
+        """Brain-dead aim-shoot baselines for `degeneracy_naive`: fire from the start
+        without navigating, or nudge-then-fire. A ranged level any of these solves is
+        rejected as too easy. Each policy GATES on ``obs['aim_max']`` (only ranged
+        levels set it) and returns WAIT otherwise — so on non-ranged grids they are
+        inert no-ops (never emit FIRE, which would otherwise route through the move
+        path and re-fire teleporters)."""
+        def fire_now(obs):
+            return Action.FIRE if obs.get("aim_max") else Action.WAIT
+
+        def nudge_fire(k):
+            def act(obs):
+                if not obs.get("aim_max"):
+                    return Action.WAIT
+                return Action.FIRE if int(obs.get("t", 0)) % (k + 1) == k else Action.AIM_RIGHT
+            return act
+
+        return [("fire-default", fire_now),
+                ("nudgeR-fire@2", nudge_fire(2)),
+                ("nudgeR-fire@4", nudge_fire(4))]
 
     def reset(self) -> Observation:
         self.t = 0
@@ -76,6 +160,11 @@ class GridEngine(Engine):
         self.chase_pos: Tuple[Pos, ...] = tuple(
             self.level.enemies[i].start for i in self._chase_idx
         )
+        # aim-and-shoot mutable state (scrubbed every reset so the oracle's reused
+        # engine can't carry a stale aim/kill). ``neutralized`` holds ("s",i)/("e",i)
+        # tags of downed switches/guards.
+        self.aim: Pos = _AIM0
+        self.neutralized: frozenset = frozenset()
         self.stage: int = 0
         self._advance_stages()
         self.won: bool = self.stage >= len(self._stages)
@@ -83,10 +172,15 @@ class GridEngine(Engine):
 
     # ------------------------------------------------------------------ #
     def action_space(self) -> List[Action]:
-        # ONLY the 5 grid verbs. (The shared Action enum also carries heading verbs;
-        # returning list(Action) would advertise them as legal and — on teleporter
-        # grids — a re-enter-current-cell no-op actually re-fires teleport effects,
-        # falsely certifying otherwise-unsolvable grids. Keep this pinned to GRID_ACTIONS.)
+        # Non-ranged: ONLY the 5 grid verbs. (The shared Action enum also carries
+        # heading verbs; returning list(Action) would advertise them as legal and —
+        # on teleporter grids — a re-enter-current-cell no-op actually re-fires
+        # teleport effects, falsely certifying otherwise-unsolvable grids.)
+        # Ranged: add the aim/fire verbs (the mouse-delta channel). AIM_*/FIRE are
+        # resolved at the TOP of step(), before _resolve_move, so they never touch the
+        # movement/teleport path. Existing (non-ranged) levels stay byte-identical.
+        if self._has_ranged:
+            return list(GRID_ACTIONS) + list(_RANGED_VERBS)
         return list(GRID_ACTIONS)
 
     def _held_colors(self) -> frozenset:
@@ -125,23 +219,11 @@ class GridEngine(Engine):
         return best
 
     def _los_clear(self, a: Pos, b: Pos) -> bool:
-        """Bresenham line-of-sight: blocked if any intermediate cell is a wall."""
-        x0, y0 = a
-        x1, y1 = b
-        dx, dy = abs(x1 - x0), abs(y1 - y0)
-        sx = 1 if x0 < x1 else -1
-        sy = 1 if y0 < y1 else -1
-        err = dx - dy
-        x, y = x0, y0
-        while (x, y) != (x1, y1):
-            e2 = 2 * err
-            if e2 > -dy:
-                err -= dy
-                x += sx
-            if e2 < dx:
-                err += dx
-                y += sy
-            if (x, y) != (x1, y1) and (x, y) in self._walls:
+        """Bresenham line-of-sight: blocked if any intermediate cell is a wall.
+        Shares the module ``_bresenham`` walk with the FIRE raycast."""
+        cells = list(_bresenham(a[0], a[1], b[0], b[1]))
+        for c in cells[1:-1]:               # intermediates only
+            if c in self._walls:
                 return False
         return True
 
@@ -170,6 +252,15 @@ class GridEngine(Engine):
         if obj == ObjectiveType.PRESS_BUTTON:
             controlled = [i for i, d in enumerate(self.level.doors) if d.button_controlled]
             return bool(controlled) and all(i in self.doors_open for i in controlled)
+        if obj == ObjectiveType.SHOOT_TARGET:
+            # a specific switch (leaf.ref) if given, else EVERY shootable target
+            # (switch or guard) neutralised
+            if leaf.ref is not None:
+                return ("s", leaf.ref) in self.neutralized
+            targets = [("s", i) for i in range(len(self.level.switches))]
+            if self.level.shoot_enemies:
+                targets += [("e", i) for i in range(len(self.level.enemies))]
+            return bool(targets) and all(t in self.neutralized for t in targets)
         return False
 
     def _stage_satisfied(self, i: int) -> bool:
@@ -192,21 +283,39 @@ class GridEngine(Engine):
             # stepping a terminal state is a no-op (defensive)
             return self._result(Event.WAIT, 0.0)
 
+        # Aiming is FREE: adjust the aim vector (mouse deltaX/deltaY) WITHOUT advancing
+        # time or moving enemies. A shot is instant relative to the mouse; enemies move
+        # only on MOVE/WAIT/FIRE. This is what keeps the oracle COMPLETE for MOVING
+        # targets — you can always line the aim up, so "killable" reduces to a clear
+        # line-of-sight at some reachable moment (no dial-timing race to lose).
+        if self._has_ranged and action in _AIM_VERBS:
+            self._nudge_aim(action)
+            return self._result(Event.MOVE, 0.0)
+
         agent_old = self.agent
         self.t += 1
-        event = self._resolve_move(action)
+        # FIRE resolves at the TOP (before any movement/teleport path). Only ranged
+        # levels ever return it from action_space.
+        if self._has_ranged and action == Action.FIRE:
+            event = self._fire()
+        else:
+            event = self._resolve_move(action)
 
-        # enemies move; stepping onto any enemy is death. A CHASE enemy that
+        # enemies move; stepping onto any LIVE enemy is death. A CHASE enemy that
         # trades cells with the agent in one tick (a "swap") also kills — you
         # can't phase through a pursuer. Patrol semantics are unchanged (a
         # no-op swap check when there are no chasers), so existing envs and
-        # their witnesses replay identically.
+        # their witnesses replay identically. A SHOT-neutralised enemy is gone and
+        # can neither kill nor swap (``neutralized`` is empty on non-ranged levels,
+        # so this filter is a no-op there).
         if not self.dead:
             chase_old = self.chase_pos                     # pre-move chaser cells
             self._advance_chasers(self.agent)              # chasers home on the new agent cell
-            enemy_new = self.enemy_positions(self.t)
+            enemy_new = {p for i, p in enumerate(self.enemy_positions(self.t))
+                         if ("e", i) not in self.neutralized}
             swapped = any(self.agent == co and agent_old == cn
-                          for co, cn in zip(chase_old, self.chase_pos))
+                          for ci, (co, cn) in enumerate(zip(chase_old, self.chase_pos))
+                          if ("e", self._chase_idx[ci]) not in self.neutralized)
             if self.agent in enemy_new or swapped:
                 self.dead = True
                 event = Event.DIE_ENEMY
@@ -346,6 +455,146 @@ class GridEngine(Engine):
         return event
 
     # ------------------------------------------------------------------ #
+    # aim-and-shoot (mouse-delta channel)                                 #
+    # ------------------------------------------------------------------ #
+    def _nudge_aim(self, action: Action) -> None:
+        """Adjust the integer aim (mouse deltaX/deltaY), clamped to [-K,K]. FREE — the
+        caller does not advance time or move enemies. FIRE is handled separately."""
+        dx, dy = self.aim
+        if action == Action.AIM_LEFT:
+            dx -= 1
+        elif action == Action.AIM_RIGHT:
+            dx += 1
+        elif action == Action.AIM_UP:
+            dy -= 1
+        elif action == Action.AIM_DOWN:
+            dy += 1
+        k = self._aim_max
+        self.aim = (max(-k, min(k, dx)), max(-k, min(k, dy)))
+
+    def _fire(self) -> Event:
+        hit = _raycast(self.agent, self.aim, self._walls, self._target_cells(),
+                       self.level.width, self.level.height)
+        if hit is None:
+            return Event.WAIT                       # spent shot (missed) — a dead end
+        if hit in self._switch_at:
+            si = self._switch_at[hit]
+            tag = ("s", si)
+            if tag not in self.neutralized:
+                self.neutralized = self.neutralized | {tag}
+                ref = self.level.switches[si].ref   # open every matching switch-door
+                newly = {i for i, d in enumerate(self.level.doors)
+                         if d.switch_controlled and d.color == ref}
+                self.doors_open = self.doors_open | newly
+            return Event.SHOOT
+        for i, cell in enumerate(self.enemy_positions(self.t)):   # else a live guard
+            if cell == hit and ("e", i) not in self.neutralized:
+                self.neutralized = self.neutralized | {("e", i)}
+                break
+        return Event.SHOOT
+
+    def _target_cells(self) -> set:
+        """Live shootable cells right now (switches + guards not yet neutralised)."""
+        cells = {pos for pos, i in self._switch_at.items()
+                 if ("s", i) not in self.neutralized}
+        if self.level.shoot_enemies:
+            for i, cell in enumerate(self.enemy_positions(self.t)):
+                if ("e", i) not in self.neutralized:
+                    cells.add(cell)
+        return cells
+
+    def _best_hitting_aim(self, tcell: Pos, live: set) -> Optional[Pos]:
+        """The hitting aim with the SMALLEST dial cost from the current aim (fewest
+        AIM nudges), tie-broken deterministically. Because the oracle's search never
+        dials aim outside a macro, every searched cell has aim==aim0, so min-dial =
+        the globally cheapest shot from here → the macro witness is OPTIMAL and the
+        oracle stays complete even at a tight horizon. None => unhittable from here."""
+        k = self._aim_max
+        w, h = self.level.width, self.level.height
+        cx, cy = self.aim
+        best, best_cost = None, None
+        for ay in range(-k, k + 1):
+            for ax in range(-k, k + 1):
+                if ax == 0 and ay == 0:
+                    continue
+                if _raycast(self.agent, (ax, ay), self._walls, live, w, h) == tcell:
+                    cost = abs(ax - cx) + abs(ay - cy)
+                    if best_cost is None or cost < best_cost or (cost == best_cost and (ax, ay) < best):
+                        best, best_cost = (ax, ay), cost
+        return best
+
+    @staticmethod
+    def _dial_seq(cur: Pos, tgt: Pos) -> List[Action]:
+        """Minimal AIM_* nudges from ``cur`` aim to ``tgt`` aim."""
+        seq: List[Action] = []
+        cx, cy = cur
+        tx, ty = tgt
+        seq += [Action.AIM_RIGHT] * max(0, tx - cx) + [Action.AIM_LEFT] * max(0, cx - tx)
+        seq += [Action.AIM_DOWN] * max(0, ty - cy) + [Action.AIM_UP] * max(0, cy - ty)
+        return seq
+
+    def _shot_macros(self):
+        """Atomic shot macros: ``[dial aim (FREE)] + [FIRE (1 tick)]`` for each live
+        target the agent has a clear, in-envelope line to when the shot resolves.
+        Because aiming is FREE, no leading/timing is needed — you dial straight onto
+        the target's fire-tick cell and fire. So this is complete for STATIC, PATROL
+        and CHASE alike: the search's MOVE/WAIT transitions carry a moving guard into
+        (or out of) a clear line, and the shot fires the instant a line exists. The
+        fire tick is t+1 (FIRE is the only time-advancing action in the macro): a
+        patrol has moved to ``position_at(t+1)``; a chaser is still at its current cell
+        (it advances AFTER the shot resolves)."""
+        # The aim for EACH target is chosen against the FULL fire-tick live set, so the
+        # emitted ray provably hits THAT target FIRST — matching what _fire() really
+        # does (it raycasts against every live target). Using only {cell} could pick a
+        # ray that another target blocks, so the search would miss the clean alternate
+        # ray and wrongly report UNSOLVABLE (the multi-target interference bug).
+        fire_live = self._fire_target_cells()
+        macros = []
+        for i, s in enumerate(self.level.switches):
+            if ("s", i) in self.neutralized:
+                continue
+            aim = self._best_hitting_aim(s.pos, fire_live)
+            if aim is not None:
+                macros.append((f"shoot:s{i}", self._dial_seq(self.aim, aim) + [Action.FIRE]))
+        if self.level.shoot_enemies:
+            for i, e in enumerate(self.level.enemies):
+                if ("e", i) in self.neutralized:
+                    continue
+                if e.is_chase:
+                    cell = self.chase_pos[self._chase_idx.index(i)]    # resolves before it advances
+                else:
+                    cell = e.position_at(self.t + 1)                   # patrol has moved by the FIRE tick
+                aim = self._best_hitting_aim(cell, fire_live)
+                if aim is not None:
+                    macros.append((f"shoot:e{i}", self._dial_seq(self.aim, aim) + [Action.FIRE]))
+        return macros
+
+    def _fire_target_cells(self) -> set:
+        """Live target cells AS ``_fire`` will see them at the FIRE tick (t+1): a patrol
+        has moved to ``position_at(t+1)``; a chaser resolves before it advances; a
+        switch/immobile guard is fixed. Used so a shot macro's aim hits its intended
+        target first among ALL live targets on the ray."""
+        cells = {s.pos for i, s in enumerate(self.level.switches)
+                 if ("s", i) not in self.neutralized}
+        if self.level.shoot_enemies:
+            for i, e in enumerate(self.level.enemies):
+                if ("e", i) in self.neutralized:
+                    continue
+                cells.add(self.chase_pos[self._chase_idx.index(i)] if e.is_chase
+                          else e.position_at(self.t + 1))
+        return cells
+
+    def oracle_transitions(self):
+        """Search transitions for grid_bfs. Non-ranged => None (default action_space
+        single-steps, byte-identical). Ranged => grid moves + atomic shot MACROS
+        (aim is FREE, so a shot is one FIRE tick); the visited-set carries no aim."""
+        if not self._has_ranged:
+            return None
+        trans = [(a.value, [a]) for a in GRID_ACTIONS]
+        trans.extend(self._shot_macros())
+        return trans
+
+    # ------------------------------------------------------------------ #
     def _result(self, event: Event, reward: float) -> StepResult:
         truncated = (self.t >= self.level.horizon) and not self.is_terminal()
         if truncated and event not in (Event.WIN,):
@@ -372,8 +621,10 @@ class GridEngine(Engine):
         """Faithful, fully-restorable state (keeps the REAL timestep). The
         monotonic ``stage`` index rides along so it flows into ``dedup_key`` for
         free — the oracle then distinguishes 'same cell, different quest progress'
-        and BFS stays complete."""
-        return (
+        and BFS stays complete. A ranged level appends ``neutralized`` (genuine
+        state, deduped) and ``aim`` (real, restorable, but EXCLUDED from dedup_key);
+        non-ranged levels return the exact 13-tuple as before (byte-identical)."""
+        base = (
             self.t,
             self.agent,
             self.keys_collected,
@@ -388,21 +639,35 @@ class GridEngine(Engine):
             self.stage,
             self.chase_pos,
         )
+        if self._has_ranged:
+            return base + (self.neutralized, self.aim)
+        return base
 
     def restore(self, snap: StateKey) -> None:
+        if self._has_ranged:
+            base = snap[:13]
+            self.neutralized, self.aim = snap[13], snap[14]
+        else:
+            base = snap
         (
             self.t, self.agent, self.keys_collected, self.doors_open,
             self.pickups_collected, self.boxes, self.holding_item,
             self.item_pos, self.item_placed, self.dead, self.won, self.stage,
             self.chase_pos,
-        ) = snap
+        ) = base
 
     def dedup_key(self) -> StateKey:
         """Canonical key for the oracle's visited-set. Folds the timestep into
-        ``t mod P`` (P = lcm of enemy periods) so the reachable-state set stays
+        ``t mod P`` (P = lcm of PATROL periods) so the reachable-state set stays
         finite with moving enemies, while ``snapshot`` keeps the real t. When
-        there are no enemies (P=1) the timestep drops out entirely."""
-        return (self.t % self._P,) + self.snapshot()[1:]
+        there are no patrol enemies (P=1) the timestep drops out entirely. For a
+        ranged level the AIM vector is DROPPED (aim is freely re-dialable and only
+        matters at FIRE — searched via shot-macros, not enumerated), while
+        ``neutralized`` is KEPT; the aim-free state is what keeps BFS finite."""
+        core = self.snapshot()
+        if self._has_ranged:
+            core = core[:14]                    # drop aim (index 14); keep neutralized (13)
+        return (core[0] % self._P,) + core[1:]
 
     # ------------------------------------------------------------------ #
     # observation                                                         #
@@ -423,10 +688,16 @@ class GridEngine(Engine):
             ],
             "doors": [
                 {"pos": list(d.pos), "color": d.color, "button": d.button_controlled,
-                 "open": i in self.doors_open}
+                 "switch": d.switch_controlled, "open": i in self.doors_open}
                 for i, d in enumerate(lv.doors)
             ],
             "buttons": [list(b) for b in lv.buttons],
+            "switches": [
+                {"pos": list(s.pos), "ref": s.ref, "down": ("s", i) in self.neutralized}
+                for i, s in enumerate(lv.switches)
+            ],
+            "aim": list(self.aim),
+            "aim_max": lv.aim_max if self._has_ranged else None,
             "pickups": [
                 {"pos": list(p), "collected": i in self.pickups_collected}
                 for i, p in enumerate(lv.pickups)
@@ -437,7 +708,8 @@ class GridEngine(Engine):
             ),
             "target": list(lv.target) if lv.target is not None else None,
             "boxes": [list(b) for b in self.boxes],
-            "enemies": [list(p) for p in self.enemy_positions()],
+            "enemies": [list(p) for i, p in enumerate(self.enemy_positions())
+                        if ("e", i) not in self.neutralized],
             "teleporters": [{"a": list(t.a), "b": list(t.b)} for t in lv.teleporters],
             "inventory": {
                 "key_colors": sorted(self._held_colors()),
@@ -489,10 +761,13 @@ class GridEngine(Engine):
             put(lv.target, "x")
         if self.item_pos is not None and not self.holding_item and not self.item_placed:
             put(self.item_pos, "i")
+        for i, s in enumerate(lv.switches):
+            put(s.pos, "s" if ("s", i) in self.neutralized else "S")   # S = live remote switch
         if lv.goal is not None:
             put(lv.goal, "G")
-        for e in self.enemy_positions():
-            put(e, "E")
+        for i, e in enumerate(self.enemy_positions()):
+            if ("e", i) not in self.neutralized:                       # shot guards vanish
+                put(e, "E")
         put(self.agent, "@")
         return "\n".join("".join(row) for row in grid)
 
