@@ -14,3 +14,9 @@ dist/
 
 # run artifacts (curated demo assets are force-added under assets/)
 outputs/
+
+# archived, removed substrates (kept on disk, out of the grid-only submission)
+/archive/
+
+# local Claude Code tooling (worktrees, session state)
+.claude/

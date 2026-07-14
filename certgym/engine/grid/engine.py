@@ -29,7 +29,7 @@ def _manhattan(a: Pos, b: Pos) -> int:
 # --------------------------------------------------------------------------- #
 # Shared ray primitive (aim-and-shoot). ONE Bresenham used by _los_clear, the   #
 # engine's FIRE, the oracle's hittability, and the generator's placement check  #
-# — so prediction and replay cannot diverge (mirrors heading's step_projectile).#
+# — so prediction and replay cannot diverge.                                    #
 # --------------------------------------------------------------------------- #
 _AIM0: Pos = (1, 0)              # default aim (points +x); a naive fire misses oblique targets
 _AIM_VERBS = (Action.AIM_LEFT, Action.AIM_RIGHT, Action.AIM_UP, Action.AIM_DOWN)  # FREE (no time cost)
@@ -173,7 +173,7 @@ class GridEngine(Engine):
     # ------------------------------------------------------------------ #
     def action_space(self) -> List[Action]:
         # Non-ranged: ONLY the 5 grid verbs. (The shared Action enum also carries
-        # heading verbs; returning list(Action) would advertise them as legal and —
+        # the aim/fire verbs; returning list(Action) would advertise them as legal and —
         # on teleporter grids — a re-enter-current-cell no-op actually re-fires
         # teleport effects, falsely certifying otherwise-unsolvable grids.)
         # Ranged: add the aim/fire verbs (the mouse-delta channel). AIM_*/FIRE are

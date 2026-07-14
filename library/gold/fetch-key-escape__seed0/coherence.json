@@ -1,0 +1,28 @@
+{
+  "command": "fetch the key, open the gate, and escape the dungeon",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "key_gates_door",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "removing the affordance makes it unsolvable",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "multi_room",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "structural",
+      "load_bearing_required": false
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

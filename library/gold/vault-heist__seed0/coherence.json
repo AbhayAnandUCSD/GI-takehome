@@ -1,0 +1,21 @@
+{
+  "command": "the vault heist: shoot the switch, grab the loot, and escape",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "shoot_target",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "removing the affordance makes it unsolvable",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

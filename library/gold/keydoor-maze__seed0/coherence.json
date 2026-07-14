@@ -6,8 +6,8 @@
     {
       "requirement": "key_gates_door",
       "verdict": "satisfied",
-      "method": "witness-usage",
-      "detail": "affordance is a sub-goal; event fired=True",
+      "method": "ablation",
+      "detail": "removing the affordance makes it unsolvable",
       "load_bearing_required": true
     },
     {

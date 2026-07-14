@@ -16,7 +16,6 @@ from typing import Optional
 from .schema import (
     EnvSpec,
     GeneratorSpec,
-    HeadingSpec,
     ObjectiveSpec,
     ObjectiveType,
     RewardSpec,
@@ -25,9 +24,9 @@ from .schema import (
 )
 
 
-# The grid/platformer quest objectives — the classic five. Kept explicit (not
-# `[t.value for t in ObjectiveType]`) so that adding a heading objective
-# (hit_target) to the shared enum does NOT leak into the grid LLM schema.
+# The grid quest objectives — the classic five. Kept explicit (not
+# `[t.value for t in ObjectiveType]`) so that adding a non-quest objective
+# (e.g. shoot_target) to the shared enum does NOT leak into the grid LLM schema.
 _GRID_OBJECTIVES = [
     ObjectiveType.REACH_GOAL, ObjectiveType.COLLECT_ALL, ObjectiveType.PICK_AND_PLACE,
     ObjectiveType.COLLECT_KEY, ObjectiveType.PRESS_BUTTON,
@@ -60,53 +59,9 @@ def _reward_schema() -> dict:
     }
 
 
-def _heading_schema() -> dict:
-    """Strict schema for the HEADING substrate (Family 1: side-view aim-launch). The
-    LLM controls only the physics knobs; the objective is always hit_target and the
-    target is placed hittable-by-construction by the generator. Kept intentionally
-    small so structured output rarely needs the repair loop."""
-    heading = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "world_plane": {"type": "string", "enum": ["sideview", "topdown_loft"],
-                            "description": "sideview = a real-gravity arc that must HIT a target "
-                            "(archery/cannon). topdown_loft = a top-down lofted throw that must "
-                            "LAND in a zone (cornhole/beanbag/lob into the hole)."},
-            "target_size": {"type": "string", "enum": ["small", "medium", "large"],
-                            "description": "Hit/land tolerance: small = a precise sniper shot, large = easy."},
-            "target_motion": {"type": "string", "enum": ["static", "patrol"],
-                              "description": "static = fixed target. patrol = a time-deterministic "
-                              "MOVING target you must lead/time (sideview only; use static for topdown_loft)."},
-            "wind": {"type": "number", "minimum": -120.0, "maximum": 120.0,
-                     "description": "Constant horizontal wind on the projectile (px/s^2). 0 = calm; "
-                     "nonzero makes the shot need wind compensation."},
-            "gravity": {"type": "number", "minimum": 400.0, "maximum": 1400.0,
-                        "description": "Downward gravity (px/s^2). ~520 = floaty/moon, ~1240 = heavy."},
-            "power_max": {"type": "number", "minimum": 500.0, "maximum": 1000.0,
-                          "description": "Launch-speed cap = size of the aim envelope."},
-        },
-        "required": ["world_plane", "target_size", "target_motion", "wind", "gravity", "power_max"],
-    }
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "heading": heading,
-            "reward": _reward_schema(),
-            "horizon": _int("Max steps before timeout (120-400).", minimum=120, maximum=400),
-        },
-        "required": ["heading", "reward", "horizon"],
-    }
-
-
 def build_env_schema(substrate: Substrate = Substrate.GRID) -> dict:
-    """Return a strict JSON Schema object for the LLM's structured output. The
-    default (GRID) reproduces the historical schema byte-for-byte; HEADING gets its
-    own small aim-launch schema. PLATFORMER reuses the grid schema (it reinterprets
-    the grid knobs), as before."""
-    if substrate == Substrate.HEADING:
-        return _heading_schema()
+    """Return a strict JSON Schema object for the LLM's structured output
+    (the grid quest schema)."""
     # A sub-goal *leaf*. Flat, typed, strict — no recursion, so structured output
     # still guarantees schema-conformance by construction.
     leaf = {
@@ -211,30 +166,6 @@ def build_env_schema(substrate: Substrate = Substrate.GRID) -> dict:
 
 def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: str) -> EnvSpec:
     """Assemble a full EnvSpec from the LLM's (schema-valid) payload + injected fields."""
-    if substrate == Substrate.HEADING:
-        h = payload["heading"]
-        r = payload["reward"]
-        loft = h["world_plane"] == "topdown_loft"
-        return EnvSpec(
-            substrate=Substrate.HEADING,
-            objective=ObjectiveSpec(
-                ObjectiveType.LAND_IN_ZONE if loft else ObjectiveType.HIT_TARGET),
-            generator=GeneratorSpec(
-                template=Template.OPEN, width=16, height=12,
-                heading=HeadingSpec(
-                    world_plane=h["world_plane"], control_mode="launch",
-                    projectile_mode="lofted" if loft else "ballistic",
-                    gravity=h["gravity"], wind=h["wind"], power_max=h["power_max"],
-                    target_size=h["target_size"],
-                    target_motion="static" if loft else h["target_motion"]),
-            ),
-            reward=RewardSpec(
-                sparse_goal_value=r["sparse_goal_value"], log_dense=r["log_dense"],
-                hazard_penalty=r["hazard_penalty"], step_penalty=r["step_penalty"],
-                progress_weight=r["progress_weight"]),
-            horizon=payload["horizon"], seed=seed, command=command,
-        )
-
     g = payload["generator"]
     r = payload["reward"]
     stages = tuple(

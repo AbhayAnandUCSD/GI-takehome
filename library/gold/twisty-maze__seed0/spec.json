@@ -7,11 +7,11 @@
   },
   "generator": {
     "template": "maze",
-    "width": 16,
-    "height": 12,
-    "wall_density": 0,
+    "width": 18,
+    "height": 16,
+    "wall_density": 0.0,
     "n_rooms": 1,
-    "n_hazards": 2,
+    "n_hazards": 0,
     "n_keys": 0,
     "n_buttons": 0,
     "n_pickups": 0,
@@ -22,13 +22,13 @@
     "enemy_chase": false
   },
   "reward": {
-    "sparse_goal_value": 1,
+    "sparse_goal_value": 1.0,
     "log_dense": true,
-    "hazard_penalty": -1,
+    "hazard_penalty": -1.0,
     "step_penalty": -0.01,
     "progress_weight": 0.1
   },
-  "horizon": 160,
+  "horizon": 348,
   "seed": 0,
   "command": "a big twisty maze with dead ends, find the way out to the exit",
   "stages": []

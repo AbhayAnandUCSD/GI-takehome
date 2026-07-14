@@ -1,0 +1,35 @@
+{
+  "command": "gather every gem, slog through the mud, then reach the goal",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "mud_present",
+      "verdict": "satisfied",
+      "method": "ablation-ticks",
+      "detail": "terrain changes ticks-to-win (52->50 as floor)",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "collect_n",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "stage_order",
+      "verdict": "satisfied",
+      "method": "permute",
+      "detail": "multi-stage quest; order enforced by the win predicate",
+      "load_bearing_required": true
+    }
+  ]
+}

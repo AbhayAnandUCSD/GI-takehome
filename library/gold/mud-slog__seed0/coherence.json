@@ -1,13 +1,13 @@
 {
-  "command": "slog through the muddy swamp to reach the exit",
+  "command": "slog through the muddy swamp bog to reach the exit",
   "ok": true,
   "reason": "",
   "verdicts": [
     {
       "requirement": "mud_present",
       "verdict": "satisfied",
-      "method": "ablation",
-      "detail": "removing the affordance makes it unsolvable",
+      "method": "ablation-ticks",
+      "detail": "terrain changes ticks-to-win (34->31 as floor)",
       "load_bearing_required": true
     },
     {

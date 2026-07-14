@@ -1,0 +1,14 @@
+{
+  "command": "an easy gentle stroll through a small room to the exit",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

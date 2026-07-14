@@ -1,6 +1,13 @@
-# certgym coherence findings — gate ENFORCED (every shipped grid env honors the prompt)
+# certgym coherence findings — gate ENFORCED (every shipped env honors the prompt)
 
 _458 (prompt,seed) envs · generator: LLM gpt-4.1-mini_
+
+> **Scope note.** This is the **historical gated sweep** that motivated the coherence gate; it
+> was run before the grid-only cut, so the per-category table below still includes the now-archived
+> heading/platformer substrates (`aim-launch`, `twin-stick`, `lofted-throw`, `hit_target`, …). The
+> grid conclusions are unchanged and are what ships today. For the **current grid-only** numbers, see
+> the offline gold sweep (`scripts/build_gold.py` → `library/gold/index.json`): **52/64 shipped,
+> 52/52 coherent, 0 cosmetic**, and the interactive dashboard `docs/coherence_report.html`.
 
 ## Headline
 

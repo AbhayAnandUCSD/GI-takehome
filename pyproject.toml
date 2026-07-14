@@ -11,13 +11,18 @@ dependencies = [
     "numpy",
     "pillow",
     "imageio",
-    "pymunk",
     "openai>=1.0",
     "python-dotenv",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+
+[tool.pytest.ini_options]
+# scope collection to the live suite so the gitignored /archive/ (removed
+# substrates) is never collected.
+testpaths = ["tests"]
+norecursedirs = ["archive", ".venv", "outputs", "build", "dist"]
 
 [project.scripts]
 certgym = "certgym.cli:main"

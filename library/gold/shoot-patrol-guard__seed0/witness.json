@@ -1,0 +1,14 @@
+{
+  "len": 9,
+  "actions": [
+    "down",
+    "right",
+    "fire",
+    "right",
+    "right",
+    "right",
+    "right",
+    "right",
+    "right"
+  ]
+}

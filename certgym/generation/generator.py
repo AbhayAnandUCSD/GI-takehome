@@ -40,20 +40,6 @@ Design rules (critical for the env to pass certification):
 - reward: sparse_goal_value=1.0, log_dense=true, hazard_penalty=-1.0, step_penalty=-0.01, progress_weight=0.1 unless the command implies otherwise.
 """
 
-HEADING_SYSTEM = """You design 2D AIM-LAUNCH environments (archery / cannon / Angry-Birds) for training an agent that controls a launcher with a mouse-style 2D aim vector and fires a ballistic projectile at a target. You emit a STRUCTURED SPEC (not code); a deterministic engine places the target so it is hittable, and an automatic solver then CERTIFIES the shot is reliably makeable before the env is used.
-
-Translate the user's command into physics knobs that are (a) faithful to the theme and (b) leave a makeable-but-non-trivial shot.
-
-Knobs you control (the `heading` object):
-- world_plane: always "sideview" (a real-gravity arc).
-- target_size: small (a precise/sniper/distant shot), medium, or large (an easy/point-blank shot).
-- wind: horizontal wind on the projectile, -120..120. 0 for calm; use a nonzero value for "windy/gusty/storm" themes (it forces wind compensation).
-- gravity: 400..1400. ~520 = floaty/moon/space, ~900 = normal, ~1240 = heavy/dense.
-- power_max: 500..1000, the size of the launch envelope (higher = longer possible shots).
-
-Also set reward (sparse_goal_value=1.0, log_dense=true, hazard_penalty=-1.0, step_penalty=-0.01, progress_weight=0.1) and horizon (120-400; ~300 is ample for a single shot). Match the numbers to the words: "precise/far/sniper" -> small target; "easy/close" -> large; "windy" -> nonzero wind; "moon/floaty" -> low gravity; "heavy" -> high gravity.
-"""
-
 
 def generate_spec(command: str, cfg: RunConfig, seed: int,
                   feedback: Optional[str] = None,
@@ -63,7 +49,7 @@ def generate_spec(command: str, cfg: RunConfig, seed: int,
     if not client.available:
         return mock_spec(command, seed, substrate)
 
-    system = HEADING_SYSTEM if substrate == Substrate.HEADING else SYSTEM
+    system = SYSTEM
     user = f"Command: {command!r}\nDesign the best environment for this command."
     if feedback:
         user += f"\n\n{feedback}"

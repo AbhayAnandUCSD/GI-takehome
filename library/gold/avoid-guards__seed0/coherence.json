@@ -7,7 +7,7 @@
       "requirement": "patrol_enemy",
       "verdict": "satisfied",
       "method": "ablation",
-      "detail": "forces a detour (13->11 when removed)",
+      "detail": "forces a detour (14->13 when removed)",
       "load_bearing_required": true
     },
     {

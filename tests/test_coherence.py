@@ -156,46 +156,6 @@ def test_empty_command_never_falsely_rejects_at_coherence():
     assert res.reject_stage != "coherence"
 
 
-def test_heading_audit_is_honest_and_does_not_crash():
-    # positive-only substrate: the audit must not touch grid-only Level fields and
-    # must report necessity as UNKNOWN (never a false load-bearing proof).
-    from certgym.dsl.schema import Substrate
-    from certgym.engine.compose import materialize
-    from certgym.engine.registry import engine_for
-    from certgym.generation.mock import mock_spec
-    from certgym.oracle.registry import oracle_for
-    cmd = "hit the target"
-    level = materialize(mock_spec(cmd, seed=0, substrate=Substrate.HEADING))
-    report = audit_coherence(cmd, level, engine_for(Substrate.HEADING),
-                             oracle_for(Substrate.HEADING), CFG.budget,
-                             substrate=Substrate.HEADING)
-    from certgym.requirements.extract import RequirementKind as RK
-    v = report.verdict_for(RK.HIT_TARGET)
-    assert v is not None, "should extract the heading HIT_TARGET requirement"
-    # present (not MISSING) but necessity is honestly UNKNOWN on a positive-only oracle
-    assert v.verdict == Verdict.UNKNOWN_NECESSITY
-    assert report.ok is True, "positive-only unknown-necessity must not hard-reject"
-
-
-def test_platformer_audit_does_not_crash_or_falsely_reject():
-    # regression: platformer requirement-extraction is grid-shaped, but a
-    # PlatformerLevel has different fields (lava/coins, no button_controlled/is_chase).
-    # The audit must not AttributeError or falsely mark everything MISSING.
-    from certgym.dsl.schema import Substrate
-    from certgym.engine.compose import materialize
-    from certgym.engine.registry import engine_for
-    from certgym.generation.mock import mock_spec
-    from certgym.oracle.registry import oracle_for
-    cmd = "leap over the lava pit and collect all the coins to reach the flag"
-    level = materialize(mock_spec(cmd, seed=0, substrate=Substrate.PLATFORMER))
-    report = audit_coherence(cmd, level, engine_for(Substrate.PLATFORMER),
-                             oracle_for(Substrate.PLATFORMER), CFG.budget,
-                             substrate=Substrate.PLATFORMER)
-    assert report.verdicts, "audit should still run"
-    assert report.ok is True, "positive-only substrate must not hard-reject"
-    assert all(v.verdict != Verdict.MISSING for v in report.verdicts)
-
-
 def test_audit_is_deterministic():
     level = build(["@DG",
                    "...",

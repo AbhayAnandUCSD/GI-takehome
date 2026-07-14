@@ -1,14 +1,13 @@
 {
-  "len": 15,
+  "len": 14,
   "actions": [
     "up",
     "up",
     "up",
     "up",
     "up",
-    "left",
-    "left",
-    "left",
+    "up",
+    "up",
     "left",
     "left",
     "left",

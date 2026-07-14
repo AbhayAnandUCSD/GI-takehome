@@ -27,7 +27,41 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
 
-_HTML = (Path(__file__).parent / "index.html").read_text()
+# The static frontend bundle lives at the repo root in web/ (the SAME bundle GitHub
+# Pages serves). Serving it here means `python -m certgym.web` hosts the exact Pages
+# UI *plus* the LLM backend (/api/generate) at the same origin. Fall back to the
+# legacy in-package page if the bundle isn't present.
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+_LEGACY_HTML = Path(__file__).parent / "index.html"
+
+_CTYPES = {
+    ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+    ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+    ".gif": "image/gif", ".ico": "image/x-icon", ".woff": "font/woff",
+    ".woff2": "font/woff2", ".map": "application/json", ".txt": "text/plain; charset=utf-8",
+}
+
+
+def _static_path(url_path: str):
+    """Resolve a URL path to a real file inside WEB_DIR (traversal-safe); else None."""
+    rel = url_path.lstrip("/") or "index.html"
+    if not WEB_DIR.exists():
+        return _LEGACY_HTML if rel == "index.html" and _LEGACY_HTML.is_file() else None
+    target = (WEB_DIR / rel).resolve()
+    try:
+        target.relative_to(WEB_DIR.resolve())
+    except ValueError:
+        return None
+    return target if target.is_file() else None
+
+
+def health() -> Dict[str, Any]:
+    """Report whether the LLM path is available (a key is configured server-side)."""
+    from ..config import RunConfig
+
+    cfg = RunConfig()
+    return {"ok": True, "llm": (not cfg.offline) and bool(cfg.api_key()), "offline": bool(cfg.offline)}
 
 # session_id -> {"level", "engine_cls", "human", "steps"}. Capped LRU so a long-
 # running server can't grow without bound.
@@ -208,15 +242,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         path = self.path.split("?", 1)[0]
-        if path in ("/", "/index.html"):
-            body = _HTML.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        else:
+        if path == "/api/health":
+            self._send_json(health())
+            return
+        if path == "/":
+            path = "/index.html"
+        fp = _static_path(path)
+        if fp is None:
             self._send_json({"ok": False, "error": "not found"}, code=404)
+            return
+        body = fp.read_bytes()
+        ctype = _CTYPES.get(fp.suffix.lower(), "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):  # noqa: N802
         route = _ROUTES.get(self.path)

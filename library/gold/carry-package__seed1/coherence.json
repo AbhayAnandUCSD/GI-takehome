@@ -1,0 +1,14 @@
+{
+  "command": "carry the package to the drop point across the room",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "carry_item",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

@@ -3,11 +3,11 @@
 - **substrate**: grid  ·  **seed**: 0  ·  **category**: reach-goal
 - **theme skin**: 👾 enemy  ☠️ hazard  🪙 coin  🏁 exit  🤖 agent
 
-> **Hypothesis (what this tests & why):** pure navigation: a perfect maze has exactly one path (non-trivial witness)
+> **Hypothesis (what this tests & why):** a perfect maze has exactly one path (non-trivial witness)
 
 - **shipped**: True (attempts: 0)
-- **mechanics present**: walls, hazards
-- **oracle solution length**: 32
+- **mechanics present**: walls
+- **oracle solution length**: 52
 - **agent**: True (win)
 - **coherent**: ✅ yes
 
@@ -24,16 +24,20 @@
 
 ## Layout
 ```
-.#...#.........#
-.#^#.#.#.#####.#
-.#.#...#.....#.#
-.###.#######.#.#
-...#...#.....#.#
-##.###.#.#####.#
-.#.#...#..@..#.#
-.#.#.#######.#.#
-...#...#....^#.#
-.#######.#####.#
-.........#....G#
-################
+.#@....#.....#...#
+.#.###.#.###.###.#
+.#...#...#.#.#...#
+.###.#####.#.#.#.#
+...#.#.....#.#.#.#
+##.#.#####.#.#.#.#
+.#.#.....#.#.#.#.#
+.#.#####.#.#.#.#.#
+...#.....#.#...#.#
+.###.#####.#####.#
+.#.......#.....#.#
+.#.#####.#.#####.#
+.#.#.....#.#.....#
+.###.#####.#.#####
+.....#..G........#
+##################
 ```

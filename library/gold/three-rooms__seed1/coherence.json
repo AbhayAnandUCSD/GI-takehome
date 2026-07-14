@@ -1,0 +1,21 @@
+{
+  "command": "three rooms connected by doorways leading to the goal",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "multi_room",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "structural",
+      "load_bearing_required": false
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

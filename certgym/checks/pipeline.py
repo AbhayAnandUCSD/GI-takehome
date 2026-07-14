@@ -109,10 +109,10 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
     res.witness = ores.witness[:replay_len]
 
     # 5b. degeneracy (naive): a brain-dead baseline must NOT already win. This is
-    #     the difficulty gate — it gives the certificate teeth on substrates (e.g.
-    #     the platformer) where a long per-frame witness slips past the length floor
-    #     below. Rejects only on a *demonstrated* naive win, so it never falsely
-    #     rejects a hard level and can never cause a false ship (reject-only).
+    #     the difficulty gate — it gives the certificate teeth even where a long
+    #     witness slips past the length floor below. Rejects only on a *demonstrated*
+    #     naive win, so it never falsely rejects a hard level and can never cause a
+    #     false ship (reject-only).
     t0 = time.perf_counter()
     naive_reason = naive_solvable(engine_cls, level)
     if not record("degeneracy_naive", naive_reason is None,
@@ -124,8 +124,6 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
     #    that only really did one stage's worth of work. (Single-stage envs are
     #    unchanged: len(resolved_stages) == 1.)
     t0 = time.perf_counter()
-    # substrate-agnostic: only the grid Level exposes staged quests; anything else
-    # (e.g. PlatformerLevel) is a single-stage env.
     resolve = getattr(level, "resolved_stages", None)
     n_stages = len(resolve()) if resolve else 1
     min_len = cfg.min_solution_len * n_stages
@@ -138,23 +136,15 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
     # 7. coherence: every requested mechanic must be LOAD-BEARING. Runs LAST (it's
     #    the priciest — N ablation oracle runs — and only fully-passing envs pay it).
     #    Grid BFS is complete so the verdict is a proof ⇒ HARD-REJECT a cosmetic/
-    #    missing/mis-ordered mechanic. Positive-only substrates (platformer/heading)
-    #    can't PROVE necessity, so their coherence report is a WARN, never a reject.
+    #    missing/mis-ordered mechanic.
     if cfg.gate_coherence:
         t0 = time.perf_counter()
         report = audit_coherence(command, level, engine_cls, oracle, cfg.budget,
                                  witness=res.witness)
         res.coherence = report
-        is_grid = engine_cls.__name__.lower().startswith("grid")
-        if is_grid:
-            if not record("coherence", report.ok,
-                          {"reason": report.reject_reason} if not report.ok else {}, t0):
-                return res
-        else:  # warn only — never blocks a positive-only substrate
-            res.stages.append(CheckOutcome(
-                "coherence", True,
-                {"warn": report.reject_reason} if not report.ok else {},
-                (time.perf_counter() - t0) * 1000))
+        if not record("coherence", report.ok,
+                      {"reason": report.reject_reason} if not report.ok else {}, t0):
+            return res
 
     res.shipped = True
     return res

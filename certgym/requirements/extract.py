@@ -36,10 +36,6 @@ class RequirementKind(str, Enum):
     ICE_PRESENT = "ice_present"       # slide terrain the solution must ride
     MUD_PRESENT = "mud_present"       # slow terrain a required crossing must pass
     SHOOT_TARGET = "shoot_target"     # a fired ray must neutralise a gating switch/guard (aim-shoot)
-    # heading substrate
-    HIT_TARGET = "hit_target"
-    LAND_IN_ZONE = "land_in_zone"
-    ARENA_NAVIGATE = "arena_navigate"
 
 
 @dataclass(frozen=True)
@@ -101,14 +97,6 @@ _GOAL = ("exit", "goal", "reach", "escape", "way out", "the end", "finish",
          "get out", "reach the")
 _STAGE = (" then", "after ", "first ", "finally", "once you", " next ", "afterwards")
 
-# heading
-_HIT = ("hit", "shoot", "strike", "bullseye", "bull's-eye", "target", "snipe", "fire at")
-_ZONE = ("cornhole", "beanbag", "bean bag", "toss", "lob", "into the hole",
-         "into the bucket", "landing zone", "drop zone", "land in", "land it")
-_ARENA = ("twin-stick", "twin stick", "arena", "tank", "aircraft", "vehicle",
-          "navigate and shoot", "steer and shoot", "run and gun", "flank", "cover",
-          "dogfight")
-
 
 _WORD_RE: dict = {}
 
@@ -147,8 +135,6 @@ def _count_for(text: str, *nouns: str) -> Optional[int]:
 # --------------------------------------------------------------------------- #
 def extract(command: str, substrate: Substrate = Substrate.GRID) -> RequirementDAG:
     text = f" {command.lower()} "
-    if substrate == Substrate.HEADING:
-        return _extract_heading(command, text)
     return _extract_grid(command, text)
 
 
@@ -253,20 +239,3 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
                                     note="each stage of the quest must add real work (no trivial stage)"))
 
     return RequirementDAG(command=command, requirements=tuple(reqs), stages=stages)
-
-
-def _extract_heading(command: str, text: str) -> RequirementDAG:
-    reqs = []
-    if _has(text, *_ARENA):
-        reqs.append(Requirement(RequirementKind.ARENA_NAVIGATE,
-                                note="mobile agent must steer around cover, then fire"))
-    if _has(text, *_ZONE):
-        reqs.append(Requirement(RequirementKind.LAND_IN_ZONE,
-                                note="a lofted throw must land in the target zone"))
-    elif _has(text, *_HIT):
-        reqs.append(Requirement(RequirementKind.HIT_TARGET,
-                                note="a launched projectile must strike the target"))
-    if not reqs:
-        reqs.append(Requirement(RequirementKind.HIT_TARGET,
-                                note="default heading objective: hit the target"))
-    return RequirementDAG(command=command, requirements=tuple(reqs), stages=())

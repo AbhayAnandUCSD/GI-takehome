@@ -4,8 +4,8 @@ Turns the arbitrary "how hard should the oracle try before rejecting?" constant
 into a measured curve. We hold a FIXED set of deliberately hard levels (generated
 offline for reproducibility) and vary only the oracle's expansion budget, then
 report solvable-rate and mean effort at each budget — the knee is where extra
-compute stops buying coverage. This matters most for the witness-based platformer
-oracle, where "reject" is never "unsolvable" (see README).
+compute stops buying coverage — the principled place to set the oracle's
+expansion budget (how hard it tries before rejecting an env as too-hard).
 """
 
 from __future__ import annotations

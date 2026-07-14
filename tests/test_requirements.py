@@ -6,7 +6,6 @@ satisfy. The coherence audit then checks the materialized Level against these.
 """
 from __future__ import annotations
 
-from certgym.dsl.schema import Substrate
 from certgym.requirements.extract import extract, RequirementKind as RK
 
 
@@ -109,14 +108,3 @@ def test_staged_order_button_then_goal():
 def test_extract_is_deterministic():
     cmd = "a maze where I grab a key, unlock the door, and dodge lava to the exit"
     assert extract(cmd).requirements == extract(cmd).requirements
-
-
-# --- heading substrate ------------------------------------------------------- #
-def test_heading_hit_target():
-    dag = extract("hit the bullseye over the wall", substrate=Substrate.HEADING)
-    assert dag.get(RK.HIT_TARGET) is not None
-
-
-def test_heading_land_in_zone():
-    dag = extract("toss the beanbag into the cornhole zone", substrate=Substrate.HEADING)
-    assert dag.get(RK.LAND_IN_ZONE) is not None

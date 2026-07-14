@@ -26,11 +26,11 @@ DEFAULT_OUTPUT_DIR = REPO_ROOT / "outputs"
 
 @dataclass(frozen=True)
 class SearchBudget:
-    """Oracle search limits. The platformer oracle escalates through these on
-    failure before it gives up (and reject != 'unsolvable' — see the README)."""
+    """Oracle search limits. An oracle may escalate through these on failure before
+    it gives up (and reject != 'unsolvable' — see the README)."""
     max_expansions: int = 200_000      # nodes popped before giving up
     max_depth: int = 500               # plan length ceiling
-    # platformer-only knobs
+    # continuous-search abstraction knobs (retained for experiments)
     macro_frames: int = 6              # physics frames per macro-action
     pos_cell: float = 16.0             # position-abstraction cell size (px)
     vel_bucket: float = 60.0           # velocity-abstraction bucket size (px/s)

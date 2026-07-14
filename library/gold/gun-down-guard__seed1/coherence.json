@@ -1,0 +1,35 @@
+{
+  "command": "gun down the guard blocking the corridor, then reach the exit",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "shoot_target",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "removing the affordance makes it unsolvable",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "patrol_enemy",
+      "verdict": "unknown",
+      "method": "ablation",
+      "detail": "ablated status unsolvable",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "stage_order",
+      "verdict": "satisfied",
+      "method": "permute",
+      "detail": "multi-stage quest; order enforced by the win predicate",
+      "load_bearing_required": true
+    }
+  ]
+}

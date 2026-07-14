@@ -17,10 +17,9 @@ re-running the oracle:
   **COSMETIC**.
 * **Shortcut** (teleporter): remove it — longer/unsolvable ⟹ real shortcut.
 
-On the grid the BFS oracle is **complete**, so every verdict is a proof. On
-positive-only substrates (platformer/heading) an oracle can only *prove cosmetic*
-(ablated env still SOLVABLE); it can never prove necessity, so necessity there is
-reported as UNKNOWN and corroborated by the witness-usage event check.
+On the grid the BFS oracle is **complete**, so every verdict is a proof. When the
+oracle can't settle a verdict within budget, necessity is reported as UNKNOWN and
+corroborated by the witness-usage event check.
 """
 from __future__ import annotations
 
@@ -40,7 +39,7 @@ class Verdict(str, Enum):
     SATISFIED = "satisfied"            # present AND load-bearing (proven, on grid)
     COSMETIC = "cosmetic"              # present but the level is solvable ignoring it
     MISSING = "missing"               # required by the prompt, absent from the level
-    UNKNOWN_NECESSITY = "unknown"      # positive-only substrate: can't prove necessity
+    UNKNOWN_NECESSITY = "unknown"      # oracle couldn't settle necessity within budget
     WARN_SEMANTICS = "warn_semantics"  # present but intent unsatisfiable (e.g. "cross" lethal lava)
 
 
@@ -88,9 +87,6 @@ def _non_button_doors(level: Level):
 
 
 def _present(kind: RK, level: Level) -> bool:
-    # heading kinds: the heading/arena generators guarantee a target/zone/arena
-    if kind in (RK.HIT_TARGET, RK.LAND_IN_ZONE, RK.ARENA_NAVIGATE):
-        return True
     if kind == RK.STAGE_ORDER:
         rs = getattr(level, "resolved_stages", None)
         return bool(rs) and len(rs()) > 1
@@ -223,12 +219,7 @@ def _ticks_to_win(level, engine_cls, witness):
 
 
 def _substrate_of(engine_cls: Type[Engine]) -> Substrate:
-    n = engine_cls.__name__.lower()
-    if "grid" in n:
-        return Substrate.GRID
-    if "platformer" in n:
-        return Substrate.PLATFORMER
-    return Substrate.HEADING
+    return Substrate.GRID
 
 
 # --------------------------------------------------------------------------- #
@@ -240,12 +231,6 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
     substrate = substrate or _substrate_of(engine_cls)
     complete = bool(getattr(oracle, "complete", False))
     dag = extract(command, substrate)
-
-    # positive-only substrates: ablation can only ever prove COSMETIC, never
-    # necessity. Report honestly (present -> UNKNOWN_NECESSITY, absent -> MISSING)
-    # rather than risk a false load-bearing claim. (Grid uses the full ablation.)
-    if substrate != Substrate.GRID:
-        return _audit_positive_only(command, dag, level, substrate)
 
     report = CoherenceReport(command=command)
 
@@ -271,40 +256,6 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
         first = bad[0]
         report.reject_reason = (
             f"{first.kind.value} is {first.verdict.value}: {first.detail}")
-    return report
-
-
-def _audit_positive_only(command: str, dag, level: Level,
-                         substrate: Substrate = Substrate.HEADING) -> CoherenceReport:
-    """Honest audit for positive-only substrates (platformer/heading): presence is
-    checkable, but the oracle never returns UNSOLVABLE so necessity is UNKNOWN.
-
-    Platformer requirement-extraction is still grid-shaped, and a PlatformerLevel
-    has different fields, so we can't run the grid presence check on it — report
-    every requirement as UNKNOWN_NECESSITY rather than crash or falsely reject."""
-    report = CoherenceReport(command=command)
-    # heading kinds are presence-checkable; platformer extraction is grid-shaped and
-    # can't be presence-checked on a PlatformerLevel, so treat everything as present
-    # (present-but-necessity-unknown) rather than crash or falsely mark MISSING.
-    can_check = substrate == Substrate.HEADING
-    for req in dag.requirements:
-        present = _present(req.kind, level) if can_check else True
-        if present:
-            report.verdicts.append(MechVerdict(
-                req.kind, Verdict.UNKNOWN_NECESSITY, "positive-only",
-                "present; necessity not provable on a positive-only oracle "
-                "(ablation can only prove cosmetic here)"
-                if can_check else "positive-only substrate; coherence not audited",
-                req.load_bearing))
-        else:
-            report.verdicts.append(MechVerdict(
-                req.kind, Verdict.MISSING, "presence",
-                "requested by the prompt but not materialized", req.load_bearing))
-    bad = [v for v in report.verdicts
-           if v.load_bearing_required and v.verdict == Verdict.MISSING]
-    if bad:
-        report.ok = False
-        report.reject_reason = f"{bad[0].kind.value} is missing"
     return report
 
 

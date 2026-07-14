@@ -35,8 +35,6 @@ Pos = Tuple[int, int]  # (x, y): x = column 0..width-1, y = row 0..height-1
 # --------------------------------------------------------------------------- #
 class Substrate(str, Enum):
     GRID = "grid"
-    PLATFORMER = "platformer"
-    HEADING = "heading"              # aim/steer/throw physics (mouse-delta channel)
 
 
 class ObjectiveType(str, Enum):
@@ -46,8 +44,6 @@ class ObjectiveType(str, Enum):
     COLLECT_KEY = "collect_key"      # a key of color `ref` has been collected
     PRESS_BUTTON = "press_button"    # the button-controlled door(s) are open
     SHOOT_TARGET = "shoot_target"    # a fired ray neutralised the ranged target (grid aim-shoot)
-    HIT_TARGET = "hit_target"        # a launched projectile struck the target (heading)
-    LAND_IN_ZONE = "land_in_zone"    # a lofted throw landed in the zone (heading, top-down)
 
 
 class Template(str, Enum):
@@ -101,23 +97,6 @@ class RewardSpec:
 
 
 @dataclass(frozen=True)
-class HeadingSpec:
-    """The genuinely-new physics knobs the `heading` substrate needs (no grid
-    analog). Nested optionally on ``GeneratorSpec`` so grid/platformer specs are
-    byte-identical (see ``EnvSpec.to_dict``). All defaulted; the offline mock and
-    the strict LLM schema both fill these."""
-    world_plane: str = "sideview"       # sideview | topdown_loft | topdown_arena — the family selector
-    control_mode: str = "launch"        # reserved (the launcher-vs-mobile split is driven by world_plane)
-    projectile_mode: str = "ballistic"  # ballistic (side-view arc) | lofted (fake-z) | straight (arena bullet)
-    gravity: float = 900.0              # px/s^2 (down); 0 for topdown_flat
-    wind: float = 0.0                   # signed constant horizontal accel on the projectile
-    power_max: float = 760.0            # launch-speed cap = aim-envelope size
-    target_size: str = "medium"         # small | medium | large (hit-tolerance tier)
-    target_motion: str = "static"       # static | patrol (time-deterministic moving enemy)
-    chaser: bool = False                # arena only: spawn a reactive chaser (<=1)
-
-
-@dataclass(frozen=True)
 class GeneratorSpec:
     """A flat, fixed set of knobs — deliberately closed so it maps to a strict
     JSON schema (additionalProperties:false, all fields typed). The LLM fills
@@ -143,9 +122,6 @@ class GeneratorSpec:
     n_switches: int = 0         # shootable remote switches (each opens a keyless door)
     shoot_enemies: bool = False # a guard the agent must SHOOT (objective/gate)
     guard_motion: str = "still" # still | patrol | chase — a MOVING guard needs a timed lead shot
-    # heading substrate only; None for grid/platformer (dropped from to_dict so
-    # existing spec_hash values are unchanged)
-    heading: Optional["HeadingSpec"] = None
 
 
 @dataclass(frozen=True)
@@ -163,12 +139,8 @@ class EnvSpec:
     # -- serialisation / identity ------------------------------------------- #
     def to_dict(self) -> dict:
         d = _enumsafe(asdict(self))
-        # Keep grid/platformer specs byte-identical: only heading specs carry the
-        # nested `heading` block, so drop it when absent (preserves spec_hash).
-        if self.generator.heading is None:
-            d["generator"].pop("heading", None)
-        # Same for the floor-family knobs — drop when unused so pre-floor grid specs
-        # hash identically (from_dict defaults them back to 0).
+        # Floor-family knobs — drop when unused so pre-floor grid specs hash
+        # identically (from_dict defaults them back to 0).
         if self.generator.n_ice == 0:
             d["generator"].pop("n_ice", None)
         if self.generator.n_mud == 0:
@@ -189,13 +161,11 @@ class EnvSpec:
                                  count=x.get("count"), ref=x.get("ref"))
         gen = dict(d["generator"])
         gen.pop("template", None)
-        hd = gen.pop("heading", None)
         return EnvSpec(
             substrate=Substrate(d["substrate"]),
             objective=_leaf(d["objective"]),
             generator=GeneratorSpec(
                 template=Template(d["generator"]["template"]),
-                heading=(HeadingSpec(**hd) if hd else None),
                 **gen,
             ),
             reward=RewardSpec(**d["reward"]),

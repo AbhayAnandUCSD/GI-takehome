@@ -1,0 +1,21 @@
+{
+  "command": "slog through the muddy swamp bog to reach the exit",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "mud_present",
+      "verdict": "satisfied",
+      "method": "ablation-ticks",
+      "detail": "terrain changes ticks-to-win (21->18 as floor)",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

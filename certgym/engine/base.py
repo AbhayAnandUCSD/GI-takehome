@@ -1,7 +1,7 @@
 """The Engine abstraction — the substrate boundary.
 
 Both the oracle and the agent see the world *only* through this interface, so a
-new substrate (grid, platformer, ...) plugs in without touching the certify
+new substrate plugs in without touching the certify
 pipeline, the agent, or the recorder. The oracle searches by driving the very
 same ``step`` the agent uses (via ``snapshot``/``restore``), which is what makes
 every oracle witness guaranteed-executable.
