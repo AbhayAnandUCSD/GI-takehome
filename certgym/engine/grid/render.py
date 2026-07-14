@@ -85,11 +85,64 @@ def render_frame(engine) -> np.ndarray:
         _crate(d, *org(bx), S)
     if engine.item_pos is not None and not engine.item_placed:
         _parcel(d, *org(engine.item_pos), S)
-    for e in engine.enemy_positions():
-        _monster(d, *org(e), S)
+    for i, s in enumerate(getattr(lv, "switches", ())):        # aim-shoot: remote switch
+        _switch(d, *org(s.pos), S, ("s", i) in getattr(engine, "neutralized", frozenset()))
+    for i, e in enumerate(engine.enemy_positions()):           # shot guards vanish
+        if ("e", i) not in getattr(engine, "neutralized", frozenset()):
+            _monster(d, *org(e), S)
+    _aim_overlay(d, engine, S)                                 # the mouse-delta aim ray
     _agent(d, *org(engine.agent), S, engine.holding_item)
 
     return np.asarray(img, dtype=np.uint8)
+
+
+def _switch(d, ox, oy, S, down):
+    """A remote switch — a small dish/beacon; dimmed with an X once shot."""
+    cx, cy = ox + S // 2, oy + S // 2
+    r = S // 2 - 3
+    col = (150, 128, 74) if down else (214, 69, 65)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col, width=2)
+    d.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=col)
+    if down:
+        d.line([cx - r, cy - r, cx + r, cy + r], fill=(120, 120, 120), width=2)
+        d.line([cx - r, cy + r, cx + r, cy - r], fill=(120, 120, 120), width=2)
+
+
+def _aim_overlay(d, engine, S):
+    """Draw the agent's aim ray (only on ranged levels) so the mouse-delta channel is
+    visible: a barrel in the aim direction + a dotted ray to the first wall/target,
+    traced with the SAME Bresenham the engine fires."""
+    if not getattr(engine, "_has_ranged", False):
+        return
+    from math import gcd
+    from .engine import _bresenham
+    ax, ay = engine.aim
+    if ax == 0 and ay == 0:
+        return
+    lv = engine.level
+    g = gcd(abs(ax), abs(ay)) or 1
+    rx, ry = ax // g, ay // g
+    n = lv.width + lv.height + 2
+    far = (engine.agent[0] + rx * n, engine.agent[1] + ry * n)
+    targets = engine._target_cells()
+
+    def ctr(c):
+        return (c[0] * S + S // 2, c[1] * S + S // 2)
+
+    path, first = [], True
+    for c in _bresenham(engine.agent[0], engine.agent[1], far[0], far[1]):
+        if first:
+            first = False
+            continue
+        if not (0 <= c[0] < lv.width and 0 <= c[1] < lv.height) or c in engine._walls:
+            break
+        path.append(c)
+        if c in targets:
+            break
+    if path:
+        d.line([ctr(engine.agent)] + [ctr(c) for c in path], fill=(240, 140, 90), width=2)
+    cx, cy = ctr(engine.agent)
+    d.line([cx, cy, cx + rx * S * 0.45, cy + ry * S * 0.45], fill=(28, 32, 42), width=5)
 
 
 # --------------------------------------------------------------------------- #

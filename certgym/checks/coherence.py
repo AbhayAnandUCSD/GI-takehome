@@ -45,8 +45,8 @@ class Verdict(str, Enum):
 
 
 # mechanic classes (how to ablate + interpret)
-_BLOCKING, _CONSTRAINT, _SHORTCUT, _OBJECTIVE, _STRUCTURAL = (
-    "blocking", "constraint", "shortcut", "objective", "structural")
+_BLOCKING, _CONSTRAINT, _SHORTCUT, _OBJECTIVE, _STRUCTURAL, _TERRAIN = (
+    "blocking", "constraint", "shortcut", "objective", "structural", "terrain")
 
 # RequirementKind -> the winning-trajectory event that proves it was exercised
 _EVENT_OF = {
@@ -56,6 +56,7 @@ _EVENT_OF = {
     RK.TELEPORTER_USED: Event.TELEPORT,
     RK.COLLECT_N: Event.COLLECT_PICKUP,
     RK.CARRY_ITEM: Event.PLACE_ITEM,
+    RK.SHOOT_TARGET: Event.SHOOT,
 }
 
 
@@ -114,6 +115,9 @@ def _present(kind: RK, level: Level) -> bool:
         return bool(getattr(level, "ice", ()))
     if kind == RK.MUD_PRESENT:
         return bool(getattr(level, "mud", ()))
+    if kind == RK.SHOOT_TARGET:
+        isr = getattr(level, "is_ranged", None)
+        return bool(isr()) if isr else False
     if kind == RK.COLLECT_N:
         return bool(getattr(level, "pickups", ()))
     if kind == RK.CARRY_ITEM:
@@ -130,9 +134,14 @@ def _mech_class(kind: RK) -> str:
         RK.KEY_GATES_DOOR: _BLOCKING, RK.BUTTON_GATES_DOOR: _BLOCKING, RK.BOX_PUSH: _BLOCKING,
         RK.HAZARD_PRESENT: _CONSTRAINT, RK.PATROL_ENEMY: _CONSTRAINT, RK.CHASE_ENEMY: _CONSTRAINT,
         RK.TELEPORTER_USED: _SHORTCUT,
-        # ice/mud are load-bearing iff the crossing is FORCED (only path) -> BLOCKING:
-        # make the tiles impassable, unsolvable => you must cross them.
-        RK.ICE_PRESENT: _BLOCKING, RK.MUD_PRESENT: _BLOCKING,
+        # ice/mud are TERRAIN: their behaviour (slide / slow) is load-bearing iff
+        # removing it (tile -> normal floor) CHANGES the ticks-to-win. Ice as a
+        # slide-shortcut saves ticks; mud as a slow tile costs ticks. (Testing them
+        # as walls only proved 'you stepped on it', not that the behaviour mattered.)
+        RK.ICE_PRESENT: _TERRAIN, RK.MUD_PRESENT: _TERRAIN,
+        # aim-shoot: remove the ability to shoot (switch + guard) and the gate never
+        # opens -> unsolvable proves the shot (mouse-delta channel) is load-bearing.
+        RK.SHOOT_TARGET: _BLOCKING,
         RK.COLLECT_N: _OBJECTIVE, RK.CARRY_ITEM: _OBJECTIVE, RK.REACH_GOAL: _OBJECTIVE,
         RK.MULTI_ROOM: _STRUCTURAL,
     }.get(kind, _STRUCTURAL)
@@ -155,10 +164,12 @@ def _ablate(kind: RK, level: Level) -> Level:
         return replace(level, enemies=tuple(e for e in level.enemies if not e.is_chase))
     if kind == RK.TELEPORTER_USED:
         return replace(level, teleporters=())
-    if kind == RK.ICE_PRESENT:      # ice -> impassable wall (test forced crossing)
-        return replace(level, walls=tuple(sorted(set(level.walls) | set(level.ice))), ice=())
-    if kind == RK.MUD_PRESENT:      # mud -> impassable wall
-        return replace(level, walls=tuple(sorted(set(level.walls) | set(level.mud))), mud=())
+    if kind == RK.ICE_PRESENT:      # ice -> normal FLOOR (kill the slide, keep it walkable)
+        return replace(level, ice=())
+    if kind == RK.MUD_PRESENT:      # mud -> normal FLOOR (kill the slow, keep it walkable)
+        return replace(level, mud=())
+    if kind == RK.SHOOT_TARGET:     # remove ALL shooting: the switch/guard gate stays shut
+        return replace(level, switches=(), shoot_enemies=False)
     return level
 
 
@@ -195,6 +206,22 @@ def _witness_events(level, engine_cls, witness) -> set:
     return evs
 
 
+def _ticks_to_win(level, engine_cls, witness):
+    """Real timesteps a witness takes to reach a win (not action count — ice slides
+    are 1 action / few ticks, a mud step is 1 action / 2 ticks). Used to test whether
+    a terrain's *behaviour* (slide/slow) actually changes the solution. None if the
+    witness doesn't win."""
+    if not witness:
+        return None
+    eng = engine_cls.instantiate(level)
+    eng.reset()
+    for act in witness:
+        sr = eng.step(act)
+        if sr.terminated:
+            return sr.info.get("t") if sr.success else None
+    return None
+
+
 def _substrate_of(engine_cls: Type[Engine]) -> Substrate:
     n = engine_cls.__name__.lower()
     if "grid" in n:
@@ -228,11 +255,12 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
     base_len = len(base.witness) if base_ok else None
     base_witness = witness if witness is not None else (base.witness if base_ok else None)
     used_events = _witness_events(level, engine_cls, base_witness) if base_witness else set()
+    base_ticks = _ticks_to_win(level, engine_cls, base_witness) if base_witness else None
 
     for req in dag.requirements:
         kind = req.kind
         mv = _audit_one(kind, req, level, engine_cls, oracle, budget,
-                        complete, base_ok, base_len, used_events)
+                        complete, base_ok, base_len, used_events, base_ticks)
         report.verdicts.append(mv)
 
     # aggregate: a load-bearing-required mechanic that is COSMETIC or MISSING fails.
@@ -300,7 +328,7 @@ def _audit_stage_order(level, engine_cls, oracle, budget, base_len, lb):
 
 
 def _audit_one(kind, req, level, engine_cls, oracle, budget,
-               complete, base_ok, base_len, used_events) -> MechVerdict:
+               complete, base_ok, base_len, used_events, base_ticks=None) -> MechVerdict:
     lb = req.load_bearing
     mech_class = _mech_class(kind)
 
@@ -325,6 +353,28 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
         return MechVerdict(kind, Verdict.SATISFIED, "presence",
                            "objective-enforced" if mech_class == _OBJECTIVE else "structural",
                            load_bearing_required=(mech_class == _OBJECTIVE))
+
+    # TERRAIN (ice/mud): ablate the tile to normal FLOOR (kill the slide/slow, keep it
+    # walkable) and compare ticks-to-win. If the behaviour changes the clock (or makes
+    # it unsolvable), it is load-bearing; if the clock is unchanged, the terrain was
+    # cosmetic. This tests the BEHAVIOUR, not mere presence.
+    if mech_class == _TERRAIN:
+        if not base_ok:
+            return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
+                               "baseline not solved within budget", lb)
+        res = _solve(_ablate(kind, level), engine_cls, oracle, budget)
+        if res.status == OracleStatus.UNSOLVABLE:
+            return MechVerdict(kind, Verdict.SATISFIED, "ablation-ticks",
+                               "removing the slide/slow (tile -> floor) makes it unsolvable", lb)
+        if res.status == OracleStatus.SOLVABLE:
+            at = _ticks_to_win(_ablate(kind, level), engine_cls, res.witness)
+            if base_ticks is not None and at is not None and at != base_ticks:
+                return MechVerdict(kind, Verdict.SATISFIED, "ablation-ticks",
+                                   f"terrain changes ticks-to-win ({base_ticks}->{at} as floor)", lb)
+            return MechVerdict(kind, Verdict.COSMETIC, "ablation-ticks",
+                               f"no effect on ticks-to-win ({base_ticks}=={at} as floor)", lb)
+        return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
+                           f"ablated status {res.status.value}", lb)
 
     ev = _EVENT_OF.get(kind)
     used = ev in used_events if ev else False

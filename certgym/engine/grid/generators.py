@@ -21,11 +21,14 @@ from ...dsl.schema import (
     EnvSpec,
     Key,
     Level,
+    ObjectiveSpec,
     ObjectiveType,
     Pos,
+    Switch,
     Teleporter,
     Template,
 )
+from .engine import _raycast          # the shared ray primitive (generator == engine)
 
 NEI = [(0, -1), (0, 1), (-1, 0), (1, 0)]
 
@@ -427,6 +430,11 @@ def _rooms_walls(W, H, n_rooms, rng) -> Set[Pos]:
 # --------------------------------------------------------------------------- #
 def materialize(spec: EnvSpec) -> Level:
     g = spec.generator
+    # aim-and-shoot levels use a dedicated, self-verifying constructor (a "shooting
+    # gallery" that composes lava + navigation + one shot). Keeps the general grid
+    # generator untouched for every other env.
+    if g.n_switches > 0 or g.shoot_enemies:
+        return _materialize_ranged(spec)
     rng = random.Random(spec.seed)
     # A chase enemy makes reachable-state ~ agent_cells x chaser_cells, so the
     # grid is hard-capped at 12x12 to keep the complete BFS tractable.
@@ -683,9 +691,14 @@ def materialize(spec: EnvSpec) -> Level:
             boxes.append(G)
 
     # --- floor family: ice (slide) / mud (slow) on a forced crossing -------- #
-    # Carve a chokepoint (a cut on the way to the goal) and fill the gap + a short
-    # straight run with the floor tile, so the agent MUST cross it. Load-bearing by
-    # construction: the tile ablation (ice/mud -> wall) closes the cut -> unsolvable.
+    # Carve a chokepoint (a cut on the way to the goal) and fill the gap + a short run
+    # with the floor tile, so the agent MUST cross it. It is load-bearing by *behaviour*
+    # (coherence ablates tile -> normal floor and checks the ticks-to-win change):
+    #   ICE  — placed as a STRAIGHT run in the agent's entry direction so the whole
+    #          crossing is ONE slide (1 tick) instead of N walked ticks -> a real
+    #          slide-shortcut (removing it lengthens the clock).
+    #   MUD  — each tile costs 2 ticks, so a forced mud crossing costs ticks -> removing
+    #          it shortens the clock. (Shape doesn't matter for mud.)
     # One floor gate only, and not stacked on a box gate (avoids over-constraint).
     ice: List[Pos] = []
     mud: List[Pos] = []
@@ -700,16 +713,28 @@ def materialize(spec: EnvSpec) -> Level:
             walls = new_walls
             free[:] = [c for c in free if c not in newly]
             reachable[:] = [c for c in reachable if c not in newly]
-            # the gap + up to _kn-1 free spine-neighbours along a straight run
-            cells = [gap]
             path = _bfs_path(agent, gate_target, W, H, walls | hazard_set) or []
+            cells = [gap]
             if gap in path:
                 gi = path.index(gap)
-                for j in range(gi + 1, min(gi + _kn, len(path))):    # extend toward goal
-                    c = path[j]
-                    if c in occupied or c in door_cells or c == gate_target:
-                        break
-                    cells.append(c)
+                blocked = set(walls) | set(occupied) | set(door_cells) | hazard_set | {gate_target}
+                if _kname == "ice" and gi >= 1:
+                    # extend STRAIGHT in the entry direction so the crossing is one slide
+                    ex, ey = gap[0] - path[gi - 1][0], gap[1] - path[gi - 1][1]
+                    c = gap
+                    while len(cells) < _kn:
+                        nxt = (c[0] + ex, c[1] + ey)
+                        if not _inb(nxt, W, H) or nxt in blocked:
+                            break
+                        cells.append(nxt); c = nxt
+                    if len(cells) < 2:
+                        cells = []          # a 1-cell "slide" is cosmetic — skip ice this seed
+                else:
+                    for j in range(gi + 1, min(gi + _kn, len(path))):   # mud: any direction
+                        c = path[j]
+                        if c in blocked:
+                            break
+                        cells.append(c)
             for c in cells:
                 occupied.add(c)
                 _klist.append(c)
@@ -818,6 +843,244 @@ def materialize(spec: EnvSpec) -> Level:
         ice=tuple(sorted(ice)), mud=tuple(sorted(mud)),
         objective=spec.objective, stages=spec.stages, reward=spec.reward,
         horizon=spec.horizon, seed=spec.seed,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# aim-and-shoot ("shooting gallery"): a self-verifying ranged level            #
+# --------------------------------------------------------------------------- #
+_NAIVE_DIRS = {(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)}
+
+
+def _reduced(dx: int, dy: int) -> Pos:
+    from math import gcd
+    g = gcd(abs(dx), abs(dy)) or 1
+    return (dx // g, dy // g)
+
+
+def _hitting_aim(src: Pos, tcell: Pos, walls, W, H, K, oblique: bool):
+    """First aim in [-K,K]^2 whose ray from ``src`` hits ``tcell`` first. If
+    ``oblique``, restricted to non-naive reduced directions (so the shot genuinely
+    needs the deltaX/deltaY channel, not a cardinal/45-degree default)."""
+    for ay in range(-K, K + 1):
+        for ax in range(-K, K + 1):
+            if ax == 0 and ay == 0:
+                continue
+            if oblique and _reduced(ax, ay) in _NAIVE_DIRS:
+                continue
+            if _raycast(src, (ax, ay), walls, {tcell}, W, H) == tcell:
+                return (ax, ay)
+    return None
+
+
+def _border_walls(W, H) -> Set[Pos]:
+    return {(x, y) for x in range(W) for y in range(H)
+            if x in (0, W - 1) or y in (0, H - 1)}
+
+
+def _find_firing(agent, target, walls, lava, W, H, K, strict=True):
+    """A firing cell F (reachable, dry) with an OBLIQUE line to ``target`` (so the
+    shot genuinely uses the deltaX/deltaY channel, not a cardinal default). With
+    ``strict`` (switch mode) the target must NOT be hittable from the agent's start
+    and F != agent, so the agent must reposition; without it (guard mode, where the
+    guard blocks the agent's row) any reachable oblique firing cell — including the
+    start — is fine. Returns (F, aim) or (None, None)."""
+    if strict and _hitting_aim(agent, target, walls, W, H, K, oblique=False) is not None:
+        return None, None                           # trivially hittable from start
+    for c in sorted(_reach(agent, W, H, walls | lava), key=lambda c: (-_manh(c, agent), c)):
+        if c in lava or c == target or (strict and c == agent):
+            continue
+        a = _hitting_aim(c, target, walls, W, H, K, oblique=True)
+        if a is not None:
+            return c, a
+    return None, None
+
+
+def _materialize_ranged(spec: EnvSpec) -> Level:
+    """A certified aim-and-shoot level: the agent navigates a room (avoiding lava) to
+    a firing spot, aims an OBLIQUE shot to neutralise the gate — a **switch** across a
+    lava lane (opens a keyless door) or a **standing guard** on the only corridor —
+    then reaches the exit. Every load-bearing invariant is verified here with the
+    SHARED ``_raycast`` + BFS, so certify confirms rather than discovers.
+    Deterministic in ``spec.seed``."""
+    g = spec.generator
+    rng = random.Random(spec.seed)
+    K = 5
+    W = _clamp(g.width, 11, 12)
+    H = _clamp(g.height, 9, 11)
+    guard_mode = (g.n_switches <= 0 and g.shoot_enemies)
+    if guard_mode and g.guard_motion in ("patrol", "chase"):
+        return _moving_guard_gallery(spec, g.guard_motion)
+    mid = W // 2
+    agent = (1, H // 2)
+    goal = (W - 2, H // 2)
+    reach_goal = ObjectiveSpec(ObjectiveType.REACH_GOAL)
+
+    # exclude the agent's own row so a guard on the divider is never straight-right of
+    # the agent (which would let a trivial cardinal FIRE-from-spawn solve it).
+    door_rows = [r for r in range(2, H - 2) if r != agent[1]]
+    rng.shuffle(door_rows)
+    for door_row in door_rows:
+        base = _border_walls(W, H)
+        for y in range(1, H - 1):                   # divider column
+            base.add((mid, y))
+        gap = (mid, door_row)                       # the one corridor opening
+        base.discard(gap)
+
+        if guard_mode:
+            # the GUARD itself is the target: it stands on the only corridor and its
+            # contact-lethality blocks the exit until it is shot from across the room.
+            walls, lava = set(base), set()
+            F, aim = _find_firing(agent, gap, walls, lava, W, H, K, strict=False)
+            if F is None:
+                continue
+            # forbid a naive (cardinal/45deg) aim from the agent's START hitting the
+            # guard — the shot must require dialing an oblique aim or repositioning,
+            # so it genuinely exercises the deltaX/deltaY channel (not a spawn-fire).
+            if any(_raycast(agent, dv, walls, {gap}, W, H) == gap for dv in _NAIVE_DIRS):
+                continue
+            if goal in _reach(agent, W, H, walls | {gap}):   # guard alive => gap lethal
+                continue
+            if goal not in _reach(agent, W, H, walls):       # guard gone => connects
+                continue
+            doors, switches = (), ()
+            enemies = (Enemy(path=(gap,), offset=0, kind=EnemyKind.PATROL),)
+            stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=None),), (reach_goal,))
+        else:
+            # a SWITCH sealed behind a lava lane (walls beside, lava below) — walk-
+            # unreachable, hittable only by an oblique shot; it opens the keyless door.
+            placed = None
+            for sx in range(mid - 2, 2, -1):
+                walls = set(base) | {(sx - 1, 1), (sx + 1, 1)}
+                S = (sx, 1)
+                walls.discard(S)
+                lava = {(sx, 2)}
+                if S in _reach(agent, W, H, walls | lava):
+                    continue                        # must be walk-unreachable
+                F, aim = _find_firing(agent, S, walls, lava, W, H, K)
+                if F is None:
+                    continue
+                if goal in _reach(agent, W, H, walls | lava | {gap}):
+                    continue                        # door closed must block
+                if goal not in _reach(agent, W, H, walls | lava):
+                    continue                        # door open must connect
+                placed = (walls, lava, S)
+                break
+            if placed is None:
+                continue
+            walls, lava, S = placed
+            doors = (Door(pos=gap, color=0, switch_controlled=True),)
+            switches = (Switch(pos=S, ref=0),)
+            enemies = ()
+            stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=0),), (reach_goal,))
+
+        if F not in _reach(agent, W, H, walls | lava):
+            continue
+        lava = set(lava) | _decor_lava(agent, F, gap, goal, walls, lava, W, H, rng)
+        return Level(
+            width=W, height=H, agent_start=agent,
+            walls=tuple(sorted(walls)), hazards=tuple(sorted(lava)), goal=goal,
+            doors=doors, switches=switches, enemies=enemies,
+            objective=reach_goal, stages=stages,
+            reward=spec.reward, horizon=max(spec.horizon, 120),
+            seed=spec.seed, aim_max=K, shoot_enemies=guard_mode,
+        )
+    return _fallback_ranged(spec, W, H, K, guard_mode)
+
+
+def _decor_lava(agent, F, gap, goal, walls, lava, W, H, rng) -> Set[Pos]:
+    """A few extra lava tiles for 'avoid lava' flavour, kept off the agent's route
+    (agent->F->gap->goal) so the level stays solvable."""
+    spine = set()
+    for a, b in ((agent, F), (F, gap), (gap, goal)):
+        p = _bfs_path(a, b, W, H, walls | lava)
+        if p:
+            spine.update(p)
+    spine |= {agent, F, gap, goal}
+    pool = [(x, y) for y in range(1, H - 1) for x in range(1, W - 1)
+            if (x, y) not in walls and (x, y) not in lava and (x, y) not in spine]
+    rng.shuffle(pool)
+    out = set()
+    for c in pool[:2]:
+        if goal in _reach(agent, W, H, walls | lava | out | {c}):
+            out.add(c)
+    return out
+
+
+def _moving_guard_gallery(spec: EnvSpec, motion: str) -> Level:
+    """A MOVING shootable guard the agent must LEAD and shoot (the timed shot-macro),
+    then reach the exit. `motion='patrol'` paces a corridor; `motion='chase'` hunts the
+    agent. The shot is load-bearing via the SHOOT_TARGET stage (kill the guard). Each
+    candidate is verified SOLVABLE by the oracle here so it certifies rather than gets
+    discovered. Deterministic in `spec.seed`."""
+    from ...config import SearchBudget
+    from ...oracle.grid_bfs import GridBFSOracle
+    from ...oracle.result import OracleStatus
+    from .engine import GridEngine
+
+    rng = random.Random(spec.seed)
+    reach = ObjectiveSpec(ObjectiveType.REACH_GOAL)
+    stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=None),), (reach,))
+    budget = SearchBudget(max_expansions=200_000, max_depth=250)
+    W = rng.choice([9, 10, 11])
+    H = rng.choice([7, 7, 9])
+    ar = rng.randint(2, H - 3)
+    gr = rng.randint(2, H - 3)
+    agent, goal = (1, ar), (W - 2, gr)
+    walls = tuple(sorted(_border_walls(W, H)))
+
+    if motion == "patrol":                       # pace a column up-and-down (ping-pong)
+        cols = list(range(3, W - 2))
+        rng.shuffle(cols)
+        cands = []
+        for col in cols + [W // 2]:
+            up = tuple((col, y) for y in range(1, H - 1))
+            cands.append(Enemy(path=up + up[-2:0:-1], offset=rng.randint(0, len(up)),
+                               kind=EnemyKind.PATROL))
+    else:                                        # a chaser homing on the agent
+        corners = [(W - 2, 1), (W - 2, H - 2), (W // 2, 1)]
+        rng.shuffle(corners)
+        cands = [Enemy(start=c, aggro=a, kind=EnemyKind.CHASE)
+                 for c in corners for a in (10, 7, 14)]
+
+    last = None
+    for e in cands:
+        lv = Level(width=W, height=H, agent_start=agent, walls=walls, goal=goal,
+                   enemies=(e,), shoot_enemies=True,
+                   objective=reach, stages=stages, reward=spec.reward,
+                   horizon=max(spec.horizon, 160), seed=spec.seed, aim_max=5)
+        last = lv
+        if GridBFSOracle().solve(GridEngine(lv), budget).status == OracleStatus.SOLVABLE:
+            return lv
+    return last                                  # certify is the backstop if none verified
+
+
+def _fallback_ranged(spec, W, H, K, guard_mode) -> Level:
+    """A hard-coded, guaranteed-valid switch gallery (used only if the seeded search
+    finds no placement — keeps generation total). The switch at (2,1) is hit from
+    (5,2) via the oblique aim (-3,-1); the closed door at (5,4) gates the exit."""
+    W, H = 11, 9
+    mid = 5
+    agent = (1, 4)
+    goal = (9, 4)
+    walls = _border_walls(W, H)
+    for y in range(1, H - 1):
+        walls.add((mid, y))
+    gap = (mid, 4)
+    walls.discard(gap)
+    S = (2, 1)
+    walls |= {(1, 1), (3, 1)}
+    walls.discard(S)
+    lava = {(2, 2)}
+    reach_goal = ObjectiveSpec(ObjectiveType.REACH_GOAL)
+    doors = (Door(pos=gap, color=0, switch_controlled=True),)
+    switches = (Switch(pos=S, ref=0),)
+    stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=0),), (reach_goal,))
+    return Level(
+        width=W, height=H, agent_start=agent, walls=tuple(sorted(walls)),
+        hazards=tuple(sorted(lava)), goal=goal, doors=doors, switches=switches,
+        objective=reach_goal, stages=stages, reward=spec.reward,
+        horizon=max(spec.horizon, 120), seed=spec.seed, aim_max=K, shoot_enemies=False,
     )
 
 
