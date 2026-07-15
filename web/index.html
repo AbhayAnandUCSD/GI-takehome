@@ -320,6 +320,7 @@ class Component extends DCLogic {
 
   // ── rendering helpers ────────────────────────────────────────────────
   sizeAndRender(canvas, engine, maxPx) {
+    if (canvas === this.screenCanvas) this._painted = true;   // the parchment now holds a world
     const W = engine.level.width, H = engine.level.height;
     const S = Math.max(6, Math.floor(maxPx / Math.max(W, H)));
     const dpr = window.devicePixelRatio || 1;
@@ -494,6 +495,13 @@ class Component extends DCLogic {
     prompt = (prompt || "").trim();
     if (!prompt || !window.CG || this.state.busy) return;
     this.stopLoop();
+    // Conjuring a NEW world ends the old one. Without this the win/death banner sits on
+    // top of the next generation, and a stale _play keeps eating your keys.
+    const p = this._play;
+    if (p) { if (p.raf) cancelAnimationFrame(p.raf); if (p.aimTimer) clearTimeout(p.aimTimer); }
+    this._play = null;
+    this._epoch = (this._epoch || 0) + 1;
+    this.setState({ mode: "replay", outcome: null, hud: null });
     if (this.state.engine === "llm" && this.state.llmReady) return this.generateLLM(prompt);
 
     // The in-browser path (generate -> materialize -> certify -> BFS oracle -> repair) is
@@ -565,6 +573,7 @@ class Component extends DCLogic {
       const scale = Math.min(maxPx / W, maxPx / H, 1) || 1;
       c.width = W; c.height = H; c.style.width = (W * scale) + "px"; c.style.height = (H * scale) + "px";
       c.getContext("2d").drawImage(im, 0, 0);
+      this._painted = true;
     };
     const start = guard(() => this._runFrames(imgs, draw));
     if (!first.complete) first.onload = start; else start();
@@ -668,12 +677,14 @@ class Component extends DCLogic {
       this._play = {
         session: this._llm.session, W: this._llm.W, H: this._llm.H,
         agent: j.agent, aim: j.aim, aimMax: j.aimMax, ranged: j.aimMax != null,
+        turret: j.turret || null,
         legal: new Set(j.legal), over: false, seq: 0, painted: 0, inFlight: false,
         pendingVerbs: null, aimTimer: 0,
       };
       this.drawFrameSrc(j.frame, ++this._play.seq);
       this.setState({ busy: false, hud: { t: j.t, horizon: j.horizon, stage: j.stage,
-                                          nStages: j.nStages, ranged: j.aimMax != null } });
+                                          nStages: j.nStages, ranged: j.aimMax != null,
+                                          turret: j.turret || null, agent: j.agent } });
     });
   }
 
@@ -744,7 +755,8 @@ class Component extends DCLogic {
       this.drawFrameSrc(j.frame, seq);
       const outcome = j.terminal ? (j.success ? "win" : "dead") : (j.truncated ? "timeout" : null);
       if (outcome) p.over = true;
-      this.setState({ hud: { t: j.t, horizon: j.horizon, stage: j.stage, nStages: j.nStages, ranged: p.ranged },
+      this.setState({ hud: { t: j.t, horizon: j.horizon, stage: j.stage, nStages: j.nStages,
+                             ranged: p.ranged, turret: p.turret, agent: j.agent },
                       outcome: outcome || this.state.outcome });
       const q = p.pendingVerbs; p.pendingVerbs = null;
       if (q && !p.over) this.sendActions(q);
@@ -890,9 +902,12 @@ class Component extends DCLogic {
       : hasWorld
       ? "width:8px; height:8px; border-radius:50%; background:#4a8a3f; box-shadow:0 0 7px rgba(74,138,63,.8);"
       : "width:8px; height:8px; border-radius:50%; background:#b09256;";
-    // The canvas keeps its box while busy (the old world stays, dimmed, under the spinner)
-    // so the parchment doesn't collapse and jump the layout mid-conjure.
-    const canvasStyle = hasWorld
+    // While busy we keep the PREVIOUS world on screen, dimmed under the spinner, so the
+    // parchment doesn't collapse and jump the layout mid-conjure. But on the FIRST
+    // conjure there is nothing to dim: an undrawn canvas is 300x150 by browser default,
+    // which renders as an empty grey box floating behind the spinner. Hide it until
+    // something has actually been painted.
+    const canvasStyle = (hasWorld && (this._painted || !busy))
       ? "image-rendering:pixelated; border-radius:4px; max-width:100%; max-height:100%; border:1px solid #b89b5f; box-shadow:0 8px 24px rgba(80,55,20,.45); transition:opacity .25s ease; opacity:"
         + (busy ? ".18" : "1") + ";"
       : "display:none;";
@@ -916,13 +931,28 @@ class Component extends DCLogic {
     const legendStyle = playing
       ? "margin-top:12px; display:inline-flex; align-items:center; gap:7px; padding:6px 14px; border-radius:999px; border:1px solid var(--color-accent-800); background:transparent; color:color-mix(in srgb, var(--color-text) 52%, transparent); font-size:11px; letter-spacing:.04em;"
       : "display:none;";
-    const legendText = (hud && hud.ranged)
-      ? "WASD / ↑↓←→ move · mouse aim · click fire · . wait · R restart · Esc watch the oracle"
-      : "WASD / ↑↓←→ move · . wait · R restart · Esc watch the oracle";
+    // A turret level only fires while you STAND on the firing station — click anywhere
+    // else and nothing happens, with no explanation. The frame draws the turret but a
+    // picture can't teach the rule, so the legend has to, and it has to change the moment
+    // you step onto it.
+    const onTurret = !!(hud && hud.turret && hud.agent
+      && hud.agent[0] === hud.turret[0] && hud.agent[1] === hud.turret[1]);
+    let legendText = "WASD / ↑↓←→ move · . wait · R restart · Esc watch the oracle";
+    if (hud && hud.ranged) {
+      const fire = hud.turret
+        ? (onTurret ? "you're ON the turret — mouse aims, click fires"
+                    : "walk onto the turret ⌖ to fire from it")
+        : "mouse aim · click fire";
+      legendText = "WASD / ↑↓←→ move · " + fire + " · . wait · R restart · Esc watch the oracle";
+    }
 
     // HUD reads t, never `steps`: free aim verbs inflate the server's step counter while
     // the clock stands still, so `steps` would lie about how long you've taken.
-    const hudText = hud ? ("t " + hud.t + "/" + hud.horizon + (hud.nStages > 1 ? " · stage " + (hud.stage + 1) + "/" + hud.nStages : "")) : "";
+    // `stage` is a monotonic counter that runs one PAST the last stage on a win (that is
+    // how the engine knows you won). Displaying stage+1 raw reads "stage 3/2".
+    const stageNo = hud ? Math.min(hud.stage + 1, hud.nStages) : 0;
+    const hudText = hud ? ("t " + hud.t + "/" + hud.horizon
+      + (hud.nStages > 1 ? " · stage " + stageNo + "/" + hud.nStages : "")) : "";
     const hudLate = hud && hud.horizon > 0 && hud.t / hud.horizon > 0.8;
     const hudStyle = (playing && hud)
       ? "font-size:11px; font-variant-numeric:tabular-nums; letter-spacing:.02em; color:" + (hudLate ? "#a3341f" : "#6b4a1e") + ";"
@@ -945,7 +975,8 @@ class Component extends DCLogic {
     } else if (outcome === "timeout") {
       bannerBody = (hud ? hud.horizon : "?") + " ticks spent. The realm is still solvable — it is proven.";
     }
-    const bannerStyle = outcome
+    // busy wins: conjuring the next world must never render UNDER the last one's banner.
+    const bannerStyle = (outcome && !busy)
       ? "position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:11px; text-align:center; padding:24px; background:radial-gradient(circle at 50% 45%, rgba(20,12,6,.82), rgba(20,12,6,.95)); backdrop-filter:blur(2px);"
       : "display:none;";
     const bannerTitleStyle = "font-family:'Cinzel Decorative', serif; font-weight:700; font-size:29px; letter-spacing:.04em; color:" + (outcome ? OUT[outcome][1] : "#efd79a") + ";";

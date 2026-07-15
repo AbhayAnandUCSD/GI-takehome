@@ -197,11 +197,16 @@ def _play_view(eng, sess) -> Dict[str, Any]:
     and the full wall/hazard lists on every keystroke, next to a ~30KB image.
     """
     ranged = bool(getattr(eng, "_has_ranged", False))
+    turret = getattr(eng, "turret", None)
     return {
         "frame": _png_b64(eng.render()),
         "agent": list(eng.agent),
         "aim": list(eng.aim),
         "aimMax": eng.level.aim_max if ranged else None,   # null <=> non-ranged (hide mouse-aim)
+        # The firing station. FIRE only neutralises while agent == turret, so a human who
+        # isn't standing on it will click and click and nothing will happen. The frame
+        # draws it, but a picture doesn't explain the rule — the UI has to.
+        "turret": list(turret) if turret is not None else None,
         "stage": eng.stage,
         "nStages": len(eng.level.resolved_stages()),
         "t": eng.t,
