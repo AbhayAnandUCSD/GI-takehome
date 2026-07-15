@@ -4,28 +4,28 @@
   "prompt": "cross the icy, slippery, frozen maze to the exit"
  },
  {
-  "file": "02_a-portal-is-the-sole-way-into-the-sealed-vau.gif",
-  "prompt": "a portal is the sole way into the sealed vault"
+  "file": "02_cross-the-slippery-ice-past-a-patrol-to-the.gif",
+  "prompt": "cross the slippery ice past a patrol to the sealed exit"
  },
  {
-  "file": "03_warp-past-the-wall-to-the-goal.gif",
-  "prompt": "warp past the wall to the goal"
+  "file": "03_navigate-the-corridors-avoiding-the-patrolli.gif",
+  "prompt": "navigate the corridors avoiding the patrolling guard"
  },
  {
-  "file": "04_push-the-boxes-out-of-the-way-to-reach-the-e.gif",
-  "prompt": "push the boxes out of the way to reach the exit"
+  "file": "04_a-guard-blocks-the-only-corridor-out-gun-him.gif",
+  "prompt": "a guard blocks the only corridor out \u2014 gun him down and escape"
  },
  {
   "file": "05_use-the-teleporter-to-reach-the-sealed-exit.gif",
   "prompt": "use the teleporter to reach the sealed exit"
  },
  {
-  "file": "06_a-big-sprawling-maze-with-no-enemies.gif",
-  "prompt": "a big sprawling maze with no enemies"
+  "file": "06_snipe-the-distant-switch-to-drop-the-portcul.gif",
+  "prompt": "snipe the distant switch to drop the portcullis blocking the exit"
  },
  {
-  "file": "07_shove-the-crate-onto-the-plate-to-open-the-w.gif",
-  "prompt": "shove the crate onto the plate to open the way"
+  "file": "07_shoot-the-switch-across-the-chasm-to-open-th.gif",
+  "prompt": "shoot the switch across the chasm to open the sealed exit"
  },
  {
   "file": "08_a-corridor-of-crates-you-must-shove-aside-to.gif",
@@ -36,63 +36,63 @@
   "prompt": "a lava moat surrounds the exit, find the safe crossing"
  },
  {
-  "file": "10_fetch-the-key-cross-the-ice-dodge-the-patrol.gif",
-  "prompt": "fetch the key, cross the ice, dodge the patrol, reach the exit"
+  "file": "10_the-exit-is-walled-off-only-the-teleporter-r.gif",
+  "prompt": "the exit is walled off, only the teleporter reaches it"
  },
  {
-  "file": "11_a-guard-blocks-the-only-corridor-out-gun-him.gif",
-  "prompt": "a guard blocks the only corridor out \u2014 gun him down and escape"
+  "file": "11_cross-from-the-south-gate-to-the-north-exit.gif",
+  "prompt": "cross from the south gate to the north exit"
  },
  {
-  "file": "12_two-guards-seal-the-hall-shoot-them-both-and.gif",
-  "prompt": "two guards seal the hall, shoot them both and reach the exit"
+  "file": "12_push-the-boxes-out-of-the-way-to-reach-the-e.gif",
+  "prompt": "push the boxes out of the way to reach the exit"
  },
  {
-  "file": "13_hot-coals-block-the-hall-to-the-vault.gif",
+  "file": "13_a-portal-is-the-sole-way-into-the-sealed-vau.gif",
+  "prompt": "a portal is the sole way into the sealed vault"
+ },
+ {
+  "file": "14_hot-coals-block-the-hall-to-the-vault.gif",
   "prompt": "hot coals block the hall to the vault"
  },
  {
-  "file": "14_cross-the-slippery-ice-past-a-patrol-to-the.gif",
-  "prompt": "cross the slippery ice past a patrol to the sealed exit"
+  "file": "15_fetch-the-key-cross-the-ice-dodge-the-patrol.gif",
+  "prompt": "fetch the key, cross the ice, dodge the patrol, reach the exit"
  },
  {
-  "file": "15_get-from-the-entrance-hall-to-the-far-vault.gif",
-  "prompt": "get from the entrance hall to the far vault across the map"
+  "file": "16_a-patrol-guarded-corridor-maze-to-the-sealed.gif",
+  "prompt": "a patrol-guarded corridor maze to the sealed exit"
  },
  {
-  "file": "16_gather-the-gems-cross-the-mud-reach-the-goal.gif",
-  "prompt": "gather the gems, cross the mud, reach the goal"
+  "file": "17_navigate-to-the-room-in-the-top-right-corner.gif",
+  "prompt": "navigate to the room in the top-right corner"
  },
  {
-  "file": "17_navigate-the-corridors-avoiding-the-patrolli.gif",
-  "prompt": "navigate the corridors avoiding the patrolling guard"
+  "file": "18_cross-the-crate-bridge-to-the-goal.gif",
+  "prompt": "cross the crate bridge to the goal"
  },
  {
-  "file": "18_a-chaser-hunts-you-across-an-open-field.gif",
-  "prompt": "a chaser hunts you across an open field"
+  "file": "19_carry-the-orb-to-the-altar-across-the-hall.gif",
+  "prompt": "carry the orb to the altar across the hall"
  },
  {
-  "file": "19_a-pressure-plate-opens-the-sealed-gate-to-th.gif",
-  "prompt": "a pressure plate opens the sealed gate to the goal"
- },
- {
-  "file": "20_a-corridor-lined-with-fire-reach-the-flag.gif",
-  "prompt": "a corridor lined with fire \u2014 reach the flag"
- },
- {
-  "file": "21_a-compact-maze-with-a-single-patrolling-enem.gif",
+  "file": "20_a-compact-maze-with-a-single-patrolling-enem.gif",
   "prompt": "a compact maze with a single patrolling enemy"
  },
  {
-  "file": "22_the-switch-sits-across-a-lava-moat-shoot-it.gif",
-  "prompt": "the switch sits across a lava moat, shoot it to unseal the door"
+  "file": "21_a-robber-hunts-you-through-the-maze-to-the-e.gif",
+  "prompt": "a robber hunts you through the maze to the exit"
  },
  {
-  "file": "23_a-shooting-gallery-hit-the-switch-behind-the.gif",
-  "prompt": "a shooting gallery: hit the switch behind the pillars to open the exit"
+  "file": "22_a-chaser-hunts-you-across-an-open-field.gif",
+  "prompt": "a chaser hunts you across an open field"
  },
  {
-  "file": "24_press-the-hidden-button-that-unlocks-the-way.gif",
-  "prompt": "press the hidden button that unlocks the way out"
+  "file": "23_two-guards-seal-the-hall-shoot-them-both-and.gif",
+  "prompt": "two guards seal the hall, shoot them both and reach the exit"
+ },
+ {
+  "file": "24_warp-past-the-wall-to-the-goal.gif",
+  "prompt": "warp past the wall to the goal"
  }
 ]

@@ -1,6 +1,38 @@
 [
  {
-  "file": "01_a-big-sprawling-maze-with-no-enemies.gif",
+  "file": "01_cross-from-the-south-gate-to-the-north-exit.gif",
+  "prompt": "cross from the south gate to the north exit",
+  "act": "Act 1 \u00b7 The floor",
+  "family": "reach_goal",
+  "mechanics": [
+   "walls",
+   "hazards"
+  ],
+  "solutionLen": 18
+ },
+ {
+  "file": "02_navigate-to-the-room-in-the-top-right-corner.gif",
+  "prompt": "navigate to the room in the top-right corner",
+  "act": "Act 1 \u00b7 The floor",
+  "family": "reach_goal",
+  "mechanics": [
+   "walls"
+  ],
+  "solutionLen": 20
+ },
+ {
+  "file": "03_get-from-the-entrance-hall-to-the-far-vault.gif",
+  "prompt": "get from the entrance hall to the far vault across the map",
+  "act": "Act 1 \u00b7 The floor",
+  "family": "reach_goal",
+  "mechanics": [
+   "walls",
+   "doors_keys"
+  ],
+  "solutionLen": 28
+ },
+ {
+  "file": "04_a-big-sprawling-maze-with-no-enemies.gif",
   "prompt": "a big sprawling maze with no enemies",
   "act": "Act 1 \u00b7 The floor",
   "family": "reach_goal",
@@ -9,40 +41,7 @@
    "doors_keys",
    "mud"
   ],
-  "solutionLen": 14
- },
- {
-  "file": "02_get-from-the-entrance-hall-to-the-far-vault.gif",
-  "prompt": "get from the entrance hall to the far vault across the map",
-  "act": "Act 1 \u00b7 The floor",
-  "family": "reach_goal",
-  "mechanics": [
-   "walls",
-   "doors_keys"
-  ],
-  "solutionLen": 20
- },
- {
-  "file": "03_navigate-to-the-room-in-the-top-right-corner.gif",
-  "prompt": "navigate to the room in the top-right corner",
-  "act": "Act 1 \u00b7 The floor",
-  "family": "reach_goal",
-  "mechanics": [
-   "walls",
-   "doors_keys"
-  ],
-  "solutionLen": 27
- },
- {
-  "file": "04_cross-from-the-south-gate-to-the-north-exit.gif",
-  "prompt": "cross from the south gate to the north exit",
-  "act": "Act 1 \u00b7 The floor",
-  "family": "reach_goal",
-  "mechanics": [
-   "walls",
-   "doors_keys"
-  ],
-  "solutionLen": 36
+  "solutionLen": 30
  },
  {
   "file": "05_reach-the-tower-at-the-center-of-the-maze.gif",
@@ -53,7 +52,7 @@
    "walls",
    "doors_keys"
   ],
-  "solutionLen": 36
+  "solutionLen": 52
  },
  {
   "file": "06_cross-the-icy-slippery-frozen-maze-to-the-ex.gif",
@@ -67,108 +66,7 @@
   "solutionLen": 9
  },
  {
-  "file": "07_a-portal-is-the-sole-way-into-the-sealed-vau.gif",
-  "prompt": "a portal is the sole way into the sealed vault",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "teleporter",
-  "mechanics": [
-   "walls",
-   "teleporters"
-  ],
-  "solutionLen": 11
- },
- {
-  "file": "08_warp-past-the-wall-to-the-goal.gif",
-  "prompt": "warp past the wall to the goal",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "teleporter",
-  "mechanics": [
-   "walls",
-   "teleporters"
-  ],
-  "solutionLen": 12
- },
- {
-  "file": "09_push-the-boxes-out-of-the-way-to-reach-the-e.gif",
-  "prompt": "push the boxes out of the way to reach the exit",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "box",
-  "mechanics": [
-   "walls",
-   "boxes"
-  ],
-  "solutionLen": 13
- },
- {
-  "file": "10_use-the-teleporter-to-reach-the-sealed-exit.gif",
-  "prompt": "use the teleporter to reach the sealed exit",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "teleporter",
-  "mechanics": [
-   "walls",
-   "teleporters"
-  ],
-  "solutionLen": 13
- },
- {
-  "file": "11_shove-the-crate-onto-the-plate-to-open-the-w.gif",
-  "prompt": "shove the crate onto the plate to open the way",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "box",
-  "mechanics": [
-   "walls",
-   "boxes"
-  ],
-  "solutionLen": 14
- },
- {
-  "file": "12_a-corridor-of-crates-you-must-shove-aside-to.gif",
-  "prompt": "a corridor of crates you must shove aside to reach the goal",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "box",
-  "mechanics": [
-   "walls",
-   "boxes"
-  ],
-  "solutionLen": 14
- },
- {
-  "file": "13_a-lava-moat-surrounds-the-exit-find-the-safe.gif",
-  "prompt": "a lava moat surrounds the exit, find the safe crossing",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "hazard",
-  "mechanics": [
-   "walls",
-   "hazards"
-  ],
-  "solutionLen": 16
- },
- {
-  "file": "14_fetch-the-key-cross-the-ice-dodge-the-patrol.gif",
-  "prompt": "fetch the key, cross the ice, dodge the patrol, reach the exit",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "ice",
-  "mechanics": [
-   "walls",
-   "doors_keys",
-   "enemies",
-   "ice"
-  ],
-  "solutionLen": 18
- },
- {
-  "file": "15_hot-coals-block-the-hall-to-the-vault.gif",
-  "prompt": "hot coals block the hall to the vault",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "hazard",
-  "mechanics": [
-   "walls",
-   "hazards"
-  ],
-  "solutionLen": 19
- },
- {
-  "file": "16_cross-the-slippery-ice-past-a-patrol-to-the.gif",
+  "file": "07_cross-the-slippery-ice-past-a-patrol-to-the.gif",
   "prompt": "cross the slippery ice past a patrol to the sealed exit",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "ice",
@@ -180,22 +78,10 @@
    "ice",
    "ranged"
   ],
-  "solutionLen": 19
+  "solutionLen": 13
  },
  {
-  "file": "17_gather-the-gems-cross-the-mud-reach-the-goal.gif",
-  "prompt": "gather the gems, cross the mud, reach the goal",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "mud",
-  "mechanics": [
-   "walls",
-   "pickups",
-   "mud"
-  ],
-  "solutionLen": 21
- },
- {
-  "file": "18_navigate-the-corridors-avoiding-the-patrolli.gif",
+  "file": "08_navigate-the-corridors-avoiding-the-patrolli.gif",
   "prompt": "navigate the corridors avoiding the patrolling guard",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "patrol",
@@ -203,100 +89,101 @@
    "walls",
    "enemies"
   ],
-  "solutionLen": 21
+  "solutionLen": 13
  },
  {
-  "file": "19_a-chaser-hunts-you-across-an-open-field.gif",
-  "prompt": "a chaser hunts you across an open field",
+  "file": "09_use-the-teleporter-to-reach-the-sealed-exit.gif",
+  "prompt": "use the teleporter to reach the sealed exit",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "chase",
+  "family": "teleporter",
   "mechanics": [
    "walls",
-   "enemies"
+   "teleporters"
   ],
-  "solutionLen": 21
+  "solutionLen": 15
  },
  {
-  "file": "20_a-pressure-plate-opens-the-sealed-gate-to-th.gif",
-  "prompt": "a pressure plate opens the sealed gate to the goal",
+  "file": "10_a-corridor-of-crates-you-must-shove-aside-to.gif",
+  "prompt": "a corridor of crates you must shove aside to reach the goal",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "button",
+  "family": "box",
   "mechanics": [
    "walls",
-   "buttons"
+   "boxes"
   ],
-  "solutionLen": 22
+  "solutionLen": 16
  },
  {
-  "file": "21_a-corridor-lined-with-fire-reach-the-flag.gif",
-  "prompt": "a corridor lined with fire \u2014 reach the flag",
+  "file": "11_a-lava-moat-surrounds-the-exit-find-the-safe.gif",
+  "prompt": "a lava moat surrounds the exit, find the safe crossing",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "hazard",
   "mechanics": [
    "walls",
    "hazards"
   ],
-  "solutionLen": 22
+  "solutionLen": 16
  },
  {
-  "file": "22_a-compact-maze-with-a-single-patrolling-enem.gif",
-  "prompt": "a compact maze with a single patrolling enemy",
+  "file": "12_the-exit-is-walled-off-only-the-teleporter-r.gif",
+  "prompt": "the exit is walled off, only the teleporter reaches it",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "patrol",
+  "family": "teleporter",
   "mechanics": [
    "walls",
-   "enemies"
+   "teleporters"
   ],
-  "solutionLen": 23
+  "solutionLen": 17
  },
  {
-  "file": "23_press-the-hidden-button-that-unlocks-the-way.gif",
-  "prompt": "press the hidden button that unlocks the way out",
+  "file": "13_push-the-boxes-out-of-the-way-to-reach-the-e.gif",
+  "prompt": "push the boxes out of the way to reach the exit",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "button",
+  "family": "box",
   "mechanics": [
    "walls",
-   "buttons"
+   "boxes"
   ],
-  "solutionLen": 24
+  "solutionLen": 18
  },
  {
-  "file": "24_gather-all-the-coins-in-the-arena.gif",
-  "prompt": "gather all the coins in the arena",
+  "file": "14_a-portal-is-the-sole-way-into-the-sealed-vau.gif",
+  "prompt": "a portal is the sole way into the sealed vault",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "collect",
+  "family": "teleporter",
+  "mechanics": [
+   "walls",
+   "teleporters"
+  ],
+  "solutionLen": 18
+ },
+ {
+  "file": "15_hot-coals-block-the-hall-to-the-vault.gif",
+  "prompt": "hot coals block the hall to the vault",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "hazard",
   "mechanics": [
    "walls",
    "hazards",
-   "pickups"
+   "doors_keys"
   ],
-  "solutionLen": 24
+  "solutionLen": 19
  },
  {
-  "file": "25_a-guard-patrols-the-corridor-guarding-the-ke.gif",
-  "prompt": "a guard patrols the corridor guarding the key to the exit",
+  "file": "16_fetch-the-key-cross-the-ice-dodge-the-patrol.gif",
+  "prompt": "fetch the key, cross the ice, dodge the patrol, reach the exit",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "patrol",
+  "family": "ice",
   "mechanics": [
    "walls",
    "doors_keys",
-   "enemies"
+   "enemies",
+   "ice"
   ],
-  "solutionLen": 24
+  "solutionLen": 19
  },
  {
-  "file": "26_a-robber-hunts-you-through-the-maze-to-the-e.gif",
-  "prompt": "a robber hunts you through the maze to the exit",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "chase",
-  "mechanics": [
-   "walls",
-   "enemies"
-  ],
-  "solutionLen": 24
- },
- {
-  "file": "27_a-patrol-guarded-corridor-maze-to-the-sealed.gif",
+  "file": "17_a-patrol-guarded-corridor-maze-to-the-sealed.gif",
   "prompt": "a patrol-guarded corridor maze to the sealed exit",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "patrol",
@@ -307,34 +194,109 @@
    "enemies",
    "ranged"
   ],
-  "solutionLen": 26
+  "solutionLen": 19
  },
  {
-  "file": "28_carry-the-orb-to-the-altar-across-the-hall.gif",
+  "file": "18_cross-the-crate-bridge-to-the-goal.gif",
+  "prompt": "cross the crate bridge to the goal",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "box",
+  "mechanics": [
+   "walls",
+   "boxes"
+  ],
+  "solutionLen": 20
+ },
+ {
+  "file": "19_carry-the-orb-to-the-altar-across-the-hall.gif",
   "prompt": "carry the orb to the altar across the hall",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "carry",
   "mechanics": [
    "walls",
-   "doors_keys",
    "carry"
   ],
-  "solutionLen": 28
+  "solutionLen": 20
  },
  {
-  "file": "29_haul-the-canister-to-the-drop-point.gif",
-  "prompt": "haul the canister to the drop point",
+  "file": "20_a-compact-maze-with-a-single-patrolling-enem.gif",
+  "prompt": "a compact maze with a single patrolling enemy",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "carry",
+  "family": "patrol",
   "mechanics": [
    "walls",
-   "hazards",
-   "carry"
+   "enemies"
   ],
-  "solutionLen": 30
+  "solutionLen": 20
  },
  {
-  "file": "30_find-the-pressure-plate-that-opens-the-vault.gif",
+  "file": "21_a-robber-hunts-you-through-the-maze-to-the-e.gif",
+  "prompt": "a robber hunts you through the maze to the exit",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "chase",
+  "mechanics": [
+   "walls",
+   "enemies"
+  ],
+  "solutionLen": 20
+ },
+ {
+  "file": "22_a-chaser-hunts-you-across-an-open-field.gif",
+  "prompt": "a chaser hunts you across an open field",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "chase",
+  "mechanics": [
+   "walls",
+   "enemies"
+  ],
+  "solutionLen": 21
+ },
+ {
+  "file": "23_warp-past-the-wall-to-the-goal.gif",
+  "prompt": "warp past the wall to the goal",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "teleporter",
+  "mechanics": [
+   "walls",
+   "teleporters"
+  ],
+  "solutionLen": 22
+ },
+ {
+  "file": "24_press-the-hidden-button-that-unlocks-the-way.gif",
+  "prompt": "press the hidden button that unlocks the way out",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "button",
+  "mechanics": [
+   "walls",
+   "buttons"
+  ],
+  "solutionLen": 24
+ },
+ {
+  "file": "25_a-floor-of-fire-pits-between-you-and-the-goa.gif",
+  "prompt": "a floor of fire pits between you and the goal",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "hazard",
+  "mechanics": [
+   "walls",
+   "hazards"
+  ],
+  "solutionLen": 24
+ },
+ {
+  "file": "26_a-pressure-plate-opens-the-sealed-gate-to-th.gif",
+  "prompt": "a pressure plate opens the sealed gate to the goal",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "button",
+  "mechanics": [
+   "walls",
+   "buttons"
+  ],
+  "solutionLen": 25
+ },
+ {
+  "file": "27_find-the-pressure-plate-that-opens-the-vault.gif",
   "prompt": "find the pressure plate that opens the vault door",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "button",
@@ -342,23 +304,22 @@
    "walls",
    "buttons"
   ],
-  "solutionLen": 31
+  "solutionLen": 26
  },
  {
-  "file": "31_deliver-the-package-to-the-far-marker.gif",
-  "prompt": "deliver the package to the far marker",
+  "file": "28_gather-all-the-coins-in-the-arena.gif",
+  "prompt": "gather all the coins in the arena",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "carry",
+  "family": "collect",
   "mechanics": [
    "walls",
-   "doors_keys",
-   "carry",
-   "mud"
+   "hazards",
+   "pickups"
   ],
-  "solutionLen": 32
+  "solutionLen": 27
  },
  {
-  "file": "32_two-keys-guard-two-doors-that-both-block-the.gif",
+  "file": "29_two-keys-guard-two-doors-that-both-block-the.gif",
   "prompt": "two keys guard two doors that both block the only path out",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "key",
@@ -367,10 +328,10 @@
    "doors_keys",
    "enemies"
   ],
-  "solutionLen": 34
+  "solutionLen": 28
  },
  {
-  "file": "33_step-on-the-button-to-raise-the-portcullis-b.gif",
+  "file": "30_step-on-the-button-to-raise-the-portcullis-b.gif",
   "prompt": "step on the button to raise the portcullis blocking the exit",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "button",
@@ -378,32 +339,10 @@
    "walls",
    "buttons"
   ],
-  "solutionLen": 36
+  "solutionLen": 28
  },
  {
-  "file": "34_the-exit-is-walled-off-only-the-teleporter-r.gif",
-  "prompt": "the exit is walled off, only the teleporter reaches it",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "teleporter",
-  "mechanics": [
-   "walls",
-   "teleporters"
-  ],
-  "solutionLen": 36
- },
- {
-  "file": "35_a-maze-where-you-grab-the-key-unlock-the-doo.gif",
-  "prompt": "a maze where you grab the key, unlock the door, and reach the exit",
-  "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "key",
-  "mechanics": [
-   "walls",
-   "doors_keys"
-  ],
-  "solutionLen": 40
- },
- {
-  "file": "36_a-vault-with-two-doors-each-needing-its-own.gif",
+  "file": "31_a-vault-with-two-doors-each-needing-its-own.gif",
   "prompt": "a vault with two doors, each needing its own key",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "key",
@@ -411,10 +350,10 @@
    "walls",
    "doors_keys"
   ],
-  "solutionLen": 40
+  "solutionLen": 29
  },
  {
-  "file": "37_a-labyrinth-of-locked-doors-and-hidden-keys.gif",
+  "file": "32_a-labyrinth-of-locked-doors-and-hidden-keys.gif",
   "prompt": "a labyrinth of locked doors and hidden keys to the throne",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "key",
@@ -422,21 +361,33 @@
    "walls",
    "doors_keys"
   ],
-  "solutionLen": 44
+  "solutionLen": 32
  },
  {
-  "file": "38_slog-through-the-muddy-swamp-to-reach-the-ex.gif",
-  "prompt": "slog through the muddy swamp to reach the exit",
+  "file": "33_pick-up-every-crystal-in-the-cavern.gif",
+  "prompt": "pick up every crystal in the cavern",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "mud",
+  "family": "collect",
   "mechanics": [
    "walls",
-   "mud"
+   "pickups"
   ],
-  "solutionLen": 45
+  "solutionLen": 32
  },
  {
-  "file": "39_collect-all-the-loot-dotted-around-the-vault.gif",
+  "file": "34_a-guard-patrols-the-corridor-guarding-the-ke.gif",
+  "prompt": "a guard patrols the corridor guarding the key to the exit",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "patrol",
+  "mechanics": [
+   "walls",
+   "doors_keys",
+   "enemies"
+  ],
+  "solutionLen": 32
+ },
+ {
+  "file": "35_collect-all-the-loot-dotted-around-the-vault.gif",
   "prompt": "collect all the loot dotted around the vault",
   "act": "Act 2 \u00b7 One gadget at a time",
   "family": "collect",
@@ -445,20 +396,63 @@
    "doors_keys",
    "pickups"
   ],
-  "solutionLen": 57
+  "solutionLen": 38
  },
  {
-  "file": "40_pick-up-every-crystal-in-the-cavern.gif",
-  "prompt": "pick up every crystal in the cavern",
+  "file": "36_deliver-the-package-to-the-far-marker.gif",
+  "prompt": "deliver the package to the far marker",
   "act": "Act 2 \u00b7 One gadget at a time",
-  "family": "collect",
+  "family": "carry",
   "mechanics": [
    "walls",
-   "doors_keys",
-   "pickups",
-   "ice"
+   "carry"
   ],
-  "solutionLen": 58
+  "solutionLen": 42
+ },
+ {
+  "file": "37_gather-the-gems-cross-the-mud-reach-the-goal.gif",
+  "prompt": "gather the gems, cross the mud, reach the goal",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "mud",
+  "mechanics": [
+   "walls",
+   "pickups",
+   "mud"
+  ],
+  "solutionLen": 46
+ },
+ {
+  "file": "38_a-maze-where-you-grab-the-key-unlock-the-doo.gif",
+  "prompt": "a maze where you grab the key, unlock the door, and reach the exit",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "key",
+  "mechanics": [
+   "walls",
+   "doors_keys"
+  ],
+  "solutionLen": 48
+ },
+ {
+  "file": "39_slog-through-the-muddy-swamp-to-reach-the-ex.gif",
+  "prompt": "slog through the muddy swamp to reach the exit",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "mud",
+  "mechanics": [
+   "walls",
+   "mud"
+  ],
+  "solutionLen": 68
+ },
+ {
+  "file": "40_haul-the-canister-to-the-drop-point.gif",
+  "prompt": "haul the canister to the drop point",
+  "act": "Act 2 \u00b7 One gadget at a time",
+  "family": "carry",
+  "mechanics": [
+   "walls",
+   "carry"
+  ],
+  "solutionLen": 101
  },
  {
   "file": "41_a-guard-blocks-the-only-corridor-out-gun-him.gif",
@@ -469,13 +463,38 @@
    "walls",
    "hazards",
    "doors_keys",
-   "enemies",
    "ranged"
   ],
-  "solutionLen": 18
+  "solutionLen": 13
  },
  {
-  "file": "42_two-guards-seal-the-hall-shoot-them-both-and.gif",
+  "file": "42_snipe-the-distant-switch-to-drop-the-portcul.gif",
+  "prompt": "snipe the distant switch to drop the portcullis blocking the exit",
+  "act": "Act 3 \u00b7 The headline",
+  "family": "shoot",
+  "mechanics": [
+   "walls",
+   "hazards",
+   "doors_keys",
+   "ranged"
+  ],
+  "solutionLen": 15
+ },
+ {
+  "file": "43_shoot-the-switch-across-the-chasm-to-open-th.gif",
+  "prompt": "shoot the switch across the chasm to open the sealed exit",
+  "act": "Act 3 \u00b7 The headline",
+  "family": "shoot",
+  "mechanics": [
+   "walls",
+   "hazards",
+   "doors_keys",
+   "ranged"
+  ],
+  "solutionLen": 15
+ },
+ {
+  "file": "44_two-guards-seal-the-hall-shoot-them-both-and.gif",
   "prompt": "two guards seal the hall, shoot them both and reach the exit",
   "act": "Act 3 \u00b7 The headline",
   "family": "shoot",
@@ -486,33 +505,7 @@
    "enemies",
    "ranged"
   ],
-  "solutionLen": 18
- },
- {
-  "file": "43_the-switch-sits-across-a-lava-moat-shoot-it.gif",
-  "prompt": "the switch sits across a lava moat, shoot it to unseal the door",
-  "act": "Act 3 \u00b7 The headline",
-  "family": "shoot",
-  "mechanics": [
-   "walls",
-   "hazards",
-   "doors_keys",
-   "ranged"
-  ],
-  "solutionLen": 23
- },
- {
-  "file": "44_a-shooting-gallery-hit-the-switch-behind-the.gif",
-  "prompt": "a shooting gallery: hit the switch behind the pillars to open the exit",
-  "act": "Act 3 \u00b7 The headline",
-  "family": "shoot",
-  "mechanics": [
-   "walls",
-   "hazards",
-   "doors_keys",
-   "ranged"
-  ],
-  "solutionLen": 23
+  "solutionLen": 21
  },
  {
   "file": "45_a-switch-behind-a-lava-wall-that-only-a-shot.gif",
@@ -525,7 +518,7 @@
    "doors_keys",
    "ranged"
   ],
-  "solutionLen": 24
+  "solutionLen": 23
  },
  {
   "file": "46_an-island-switch-reachable-only-by-a-shot-op.gif",
@@ -541,22 +534,21 @@
   "solutionLen": 25
  },
  {
-  "file": "47_shoot-the-switch-across-the-chasm-to-open-th.gif",
-  "prompt": "shoot the switch across the chasm to open the sealed exit",
+  "file": "47_a-shooting-gallery-hit-the-switch-behind-the.gif",
+  "prompt": "a shooting gallery: hit the switch behind the pillars to open the exit",
   "act": "Act 3 \u00b7 The headline",
   "family": "shoot",
   "mechanics": [
    "walls",
    "hazards",
    "doors_keys",
-   "mud",
    "ranged"
   ],
-  "solutionLen": 26
+  "solutionLen": 27
  },
  {
-  "file": "48_snipe-the-distant-switch-to-drop-the-portcul.gif",
-  "prompt": "snipe the distant switch to drop the portcullis blocking the exit",
+  "file": "48_the-switch-sits-across-a-lava-moat-shoot-it.gif",
+  "prompt": "the switch sits across a lava moat, shoot it to unseal the door",
   "act": "Act 3 \u00b7 The headline",
   "family": "shoot",
   "mechanics": [
@@ -565,7 +557,7 @@
    "doors_keys",
    "ranged"
   ],
-  "solutionLen": 29
+  "solutionLen": 28
  },
  {
   "file": "49_collect-three-gems-in-three-rooms-then-shoot.gif",
@@ -579,7 +571,7 @@
    "pickups",
    "ranged"
   ],
-  "solutionLen": 41
+  "solutionLen": 51
  },
  {
   "file": "50_a-grand-vault-two-keys-a-shoot-switch-and-th.gif",
@@ -588,11 +580,10 @@
   "family": "staged",
   "mechanics": [
    "walls",
-   "hazards",
    "doors_keys",
    "pickups",
    "ranged"
   ],
-  "solutionLen": 53
+  "solutionLen": 76
  }
 ]
