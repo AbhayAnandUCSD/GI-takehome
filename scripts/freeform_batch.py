@@ -18,84 +18,83 @@ from certgym.generation.freeform import generate_and_certify_freeform
 from certgym.generation.llm_client import LLMClient
 from certgym.generation import usage
 
-# 56 prompts — every grid feature in isolation AND in combination, plus the cases the
-# keyword extractor historically misread (shoot-the-sealed-switch / gun-down-guard).
+# Wave 2 — dungeon crawls (staged/multi-room), multi-key/multi-door, location-based, and
+# complex combos. Grows the gallery toward 100. Accumulates on top of the persistent store.
 PROMPTS = [
-    # basics / structure
-    "a twisty maze that leads to the exit",
-    "a big sprawling maze with no enemies",
-    "an easy stroll through three connected rooms",
-    # key / door
-    "grab the key to unlock the door, then reach the exit",
-    "two keys and two locked doors, then reach the exit",
-    "fetch the key, open the gate, escape the dungeon",
-    "a maze where you grab the key, unlock the door, and reach the exit",
-    # button
-    "step on the button to open the gate, then reach the goal",
-    "press the switch to drop the gate, then run to the exit",
-    # box / sokoban
-    "shove the crate onto the plate to open the way",
-    "push the boxes out of the way to reach the exit",
-    "cross the crate bridge to the goal",
-    # hazard
-    "dodge the deadly lava between you and the exit",
-    "a room full of hazards you must skirt to reach the goal",
-    "a corridor lined with fire — reach the flag",
-    # patrol
-    "navigate the corridors avoiding the patrolling guard",
-    "three rooms guarded by patrols, one way out",
-    "a compact maze with a single patrolling enemy",
-    # chase
-    "a robber hunts you through the maze to the exit",
-    "a chaser hunts you across an open field",
-    "a hazard gauntlet with a homing hunter on your tail",
-    # teleporter
-    "use the teleporter to reach the sealed exit",
-    "a teleporter maze strewn with scattered keys",
-    "warp across the map to the walled-off exit",
-    # ice
-    "cross the icy, slippery, frozen maze to the exit",
-    "an ice-slide shortcut past the lava to the goal",
-    # mud
-    "slog through the muddy swamp to reach the exit",
-    "gather the gems, cross the mud, reach the goal",
-    # collect
-    "collect all the gems scattered across the rooms",
-    "gather every coin, dodging the patrol, then exit",
-    "collect every gem then reach the far exit",
-    # carry
-    "carry the package to the drop point across the room",
-    "haul the canister past the lava to the target",
-    "carry the orb through the twisty maze to the plate",
-    # shoot switch (turret / snipe / unreachable) — the headline + previously broken
-    "reach the turret and shoot the switch across the lava, then reach the exit",
-    "snipe the switch to drop the gate, then reach the goal",
-    "shoot the switch behind the wall to open the way, then exit",
-    "a switch sealed behind lava opens the gate, then reach the exit",
-    "shoot the switch across the lava, then reach the exit",
-    # shoot guard
-    "gun down the guard blocking the corridor, then escape",
-    "shoot the patrolling guard, then reach the exit",
-    # combos / staged
-    "shoot the switch, grab the key, then reach the exit",
-    "a brutal lava maze with two keys and a patrol",
-    "brutal: lava, twin keys, and a homing hunter",
-    "shoot the guard, then collect every gem, then exit",
-    "unlock two doors, dodge the lava, reach the exit",
-    "slippery ice and deep mud between you and the flag",
-    "the vault: shoot the switch, grab the loot, escape",
-    "collect all pickups while dodging two patrols",
-    "a nightmare maze of fire and locked doors",
-    "fetch the key, cross the ice, dodge the patrol, reach the exit",
-    "press the button, then shove the crate onto the plate, then leave",
-    "first grab the key, then collect all the gems, finally reach the exit",
-    "a guard patrols the corridor guarding the key to the exit",
-    "a wide arena dotted with coins and a chaser",
-    "cross the slippery ice past a patrol to the sealed exit",
+    # dungeon / staged (ordered multi-room)
+    "a three-room dungeon: grab the key in the first room, unlock the door to the second, reach the exit in the third",
+    "descend through four chambers, each gated by a button you press in turn",
+    "a dungeon crawl: unlock the door, cross the hall, then reach the throne room",
+    "first clear the antechamber, then find the key, finally escape through the sealed gate",
+    "a two-room dungeon where the key to the exit is guarded by a patrol",
+    "explore three connected chambers to find the key, then reach the far exit",
+    "a locked dungeon: press the button in room one to open room two, then reach the goal",
+    "a vault dungeon: shoot the switch in the first chamber, grab the loot, then escape",
+    "wind through a multi-room dungeon collecting every gem, then reach the exit",
+    "a four-room maze dungeon, a key hidden per room, unlock your way to the exit",
+    # multi-key / multi-door
+    "three keys for three locked doors, then the exit",
+    "a vault with two doors, each needing its own key",
+    "collect three keys to unlock the final gate",
+    "two locked doors in a row, a key for each, then reach the goal",
+    "grab the red key then the blue key to open two gates to the exit",
+    "unlock three sequential doors, each behind the last, to reach the vault",
+    "two keys guard two doors that both block the only path out",
+    # location-based
+    "the exit is in the far northeast corner past two rooms",
+    "cross from the south gate to the north exit",
+    "navigate to the room in the top-right corner",
+    "reach the tower at the center of the maze",
+    "start bottom-left, weave to the exit at top-right",
+    "the treasure is in the innermost room — dig through the outer chambers",
+    "get from the entrance hall to the far vault across the map",
+    # complex combos
+    "shoot the switch, cross the ice, grab the key, then reach the exit",
+    "a gauntlet: use the teleporter, then unlock a door, then reach the goal",
+    "collect all gems across three rooms guarded by patrols, then escape",
+    "shove two crates onto two plates to open the gate, then reach the exit",
+    "grab the key, dodge the chaser, cross the mud, reach the exit",
+    "shoot the guard, grab the key, unlock the door, then reach the goal",
+    "a teleporter shortcut past a patrol to a key-locked exit",
+    "cross the ice, shoot the switch across the gap, then reach the exit",
+    "collect every coin then shoot the switch to open the final gate",
+    "push the crate onto the plate, then grab the key, then escape the dungeon",
+    "dodge two patrols to reach the key, then unlock the exit",
+    "grab two keys in a guarded dungeon, then reach the exit",
+    "shoot two switches to drop two gates, then reach the goal",
+    # shoot variety
+    "snipe the distant switch to open the gate, then reach the exit",
+    "an island switch you can only reach by shooting, then escape",
+    "gun down two guards blocking the hall, then reach the exit",
+    "a shooting gallery: hit the switch behind the pillars, then reach the goal",
+    "shoot the switch across the chasm, then cross to the exit",
+    # mechanic-rich single
+    "an icy dungeon where you slide between locked rooms to the exit",
+    "a teleporter hub connecting four rooms to the vault",
+    "a sokoban vault: shove the crate to bridge the gap to the exit",
+    "a patrol-guarded corridor maze to the sealed exit",
+    "carry the relic through three chambers to the altar",
+    "a chaser stalks you through a twisting dungeon to the exit",
+    "a key hidden behind a shoot-open switch, then the exit",
+    # more combos to pad toward 100
+    "shoot the switch, then navigate three rooms to the exit",
+    "unlock a door, cross the ice, dodge a patrol, reach the goal",
+    "a dungeon: collect the key, press the button, then reach the exit",
+    "grab the key past a chaser, then teleport to the exit",
+    "a grand vault: two keys, a shoot-switch, and the loot, then escape",
+    "a labyrinth of locked doors and hidden keys to the throne",
+    "a four-stage quest: button, key, crate, then the exit",
+    "weave through a patrol-filled dungeon to the sealed vault",
+    "collect three gems in three rooms, then shoot the switch to escape",
+    "an ice maze with a key-locked exit and a lurking chaser",
+    "a teleporter dungeon: warp between rooms to gather two keys, then exit",
+    "a corridor of crates you must shove aside to reach the goal",
+    "the deepest vault: shoot in, grab the loot, teleport out",
 ]
 
 OUT = Path("outputs/freeform_batch")
 OUT.mkdir(parents=True, exist_ok=True)
+STORE = OUT / "shipped.pkl"   # persistent accumulator across waves (dedup by command)
 
 
 def _one(cmd, cfg, client):
@@ -126,49 +125,60 @@ def main(argv):
                               gate_coherence_llm=True)   # <-- the NEW LLM extractor in the gate
     client = LLMClient(cfg)
     assert client.available, "need OPENAI_API_KEY in .env"
-    print(f"FREEFORM + LLM-extractor coherence gate | model={model} | {len(PROMPTS)} prompts | "
-          f"{workers} workers | up to {cfg.max_repairs+1} loops\n", flush=True)
 
-    results = [None] * len(PROMPTS)
+    # load the persistent accumulator; skip prompts we've already shipped
+    store = pickle.load(open(STORE, "rb")) if STORE.exists() else []
+    have = {w["command"] for w in store}
+    todo = [p for p in PROMPTS if p not in have]
+    print(f"FREEFORM + LLM-extractor coherence gate | model={model} | store={len(store)} worlds | "
+          f"{len(todo)}/{len(PROMPTS)} new prompts | {workers} workers | up to {cfg.max_repairs+1} loops\n",
+          flush=True)
+
+    results = [None] * len(todo)
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {ex.submit(_one, p, cfg, client): i for i, p in enumerate(PROMPTS)}
+        futs = {ex.submit(_one, p, cfg, client): i for i, p in enumerate(todo)}
         done = 0
         for f in as_completed(futs):
             i = futs[f]
             try:
                 results[i] = f.result()
             except Exception as e:
-                results[i] = {"command": PROMPTS[i], "shipped": False, "attempts": 0,
+                results[i] = {"command": todo[i], "shipped": False, "attempts": 0,
                               "reject_stage": "exception", "reject_reason": f"{type(e).__name__}: {e}",
                               "solution_len": 0, "demanded": [], "coherence": {},
                               "_level": None, "_witness": []}
             done += 1
             r = results[i]
-            print(f"  [{done:>2}/{len(PROMPTS)}] {'SHIP' if r['shipped'] else 'rej '} "
+            print(f"  [{done:>2}/{len(todo)}] {'SHIP' if r['shipped'] else 'rej '} "
                   f"loops={r['attempts']:<2} {r['command'][:46]:<48} "
                   f"{('' if r['shipped'] else r['reject_stage'] or '')}", flush=True)
 
     ship = sum(1 for r in results if r["shipped"])
     sp = usage.snapshot()
 
-    # data report (drop the heavy level objects from JSON)
+    # append new ships to the persistent store (dedup by command)
+    for r in results:
+        if r["shipped"]:
+            store.append({"command": r["command"], "level": r["_level"], "witness": r["_witness"]})
+    pickle.dump(store, open(STORE, "wb"))
+    # the renderer reads the FULL cumulative set
+    with open("/tmp/freeform_shipped.pkl", "wb") as fh:
+        pickle.dump(store, fh)
+
+    # data report for THIS wave (drop the heavy level objects from JSON)
     report = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
-    (OUT / "report.json").write_text(json.dumps({
-        "model": model, "n": len(PROMPTS), "shipped": ship,
-        "ship_rate": round(100 * ship / len(PROMPTS), 1),
+    (OUT / "report_wave.json").write_text(json.dumps({
+        "model": model, "new_prompts": len(todo), "shipped_this_wave": ship,
+        "store_total": len(store),
+        "ship_rate": round(100 * ship / max(1, len(todo)), 1),
         "cost_usd": round(sp.get("total_cost", 0), 3), "calls": sp.get("total_calls", 0),
         "results": report,
     }, indent=2))
 
-    # shipped worlds -> pickle for rendering (reuses scripts/freeform_render.py format)
-    saved = [{"command": r["command"], "level": r["_level"], "witness": r["_witness"]}
-             for r in results if r["shipped"]]
-    with open("/tmp/freeform_shipped.pkl", "wb") as fh:
-        pickle.dump(saved, fh)
-
-    print(f"\n{'='*70}\nSHIP: {ship}/{len(PROMPTS)} ({100*ship//len(PROMPTS)}%)  "
-          f"| spend ${sp.get('total_cost',0):.3f}  calls={sp.get('total_calls',0)}", flush=True)
-    print(f"report -> {OUT/'report.json'}   worlds -> /tmp/freeform_shipped.pkl", flush=True)
+    print(f"\n{'='*70}\nWAVE SHIP: {ship}/{len(todo)} ({100*ship//max(1,len(todo))}%)  "
+          f"| STORE TOTAL: {len(store)} worlds  | spend ${sp.get('total_cost',0):.3f}  "
+          f"calls={sp.get('total_calls',0)}", flush=True)
+    print(f"report -> {OUT/'report_wave.json'}   worlds -> {STORE} ({len(store)} total)", flush=True)
     # quick reject breakdown
     from collections import Counter
     rej = Counter(r["reject_stage"] for r in results if not r["shipped"])

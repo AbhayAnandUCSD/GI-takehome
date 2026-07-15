@@ -51,7 +51,8 @@ def main():
         canvas[y:y + f.shape[0], x:x + f.shape[1]] = f
     Image.fromarray(canvas).save(OUT / "montage.png")
 
-    html = ("<h2 style='font-family:sans-serif;color:#e6c778'>Freeform (gpt-5.6-terra) — 9 certified worlds</h2>"
+    html = (f"<h2 style='font-family:sans-serif;color:#e6c778'>Freeform (gpt-5.6-terra) — "
+            f"{len(shipped)} certified worlds · LLM requirement extractor in the gate</h2>"
             "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:16px;background:#15100b;padding:16px'>"
             + "".join(cards) + "</div>")
     (OUT / "gallery.html").write_text(html)
