@@ -20,3 +20,6 @@ outputs/
 
 # local Claude Code tooling (worktrees, session state)
 .claude/
+
+# the durable LLM spend ledger — runtime state, never commit
+.spend.json

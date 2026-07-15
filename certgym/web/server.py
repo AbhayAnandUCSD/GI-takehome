@@ -65,28 +65,42 @@ def health() -> Dict[str, Any]:
 
     cfg = RunConfig()
     llm = bool(cfg.api_key())
-    if llm and _budget_spent() >= _DAILY_USD:
-        llm = False       # wallet shut for today — don't offer a button that only 429s
-    return {"ok": True, "llm": llm}
+    b = budget_status()
+    if llm and _over_budget() is not None:
+        llm = False       # wallet shut — don't offer a button that can only 429
+    return {"ok": True, "llm": llm, "budget": b}
 
 
 # --------------------------------------------------------------------------- #
-# rate limiting                                                               #
+# spend caps                                                                  #
 # --------------------------------------------------------------------------- #
-# /api/generate spends REAL money: ~$0.05 per attempt, and the repair loop can burn
-# several. A public, keyed, unauthenticated endpoint IS a spending endpoint — without
-# this, one `while true` empties the wallet. Three layers, cheapest check first.
+# /api/generate spends REAL money (~$0.05/attempt, and the repair loop can burn
+# several). A public, keyed, unauthenticated endpoint IS a spending endpoint.
 #
-# All state is in-process on purpose: this is one long-lived server. It would be wrong
-# under serverless (every cold start = a fresh, empty limiter = no limit at all).
-_DAILY_USD = float(os.environ.get("CERTGYM_DAILY_USD", "5"))
-_PER_IP_COOLDOWN_S = float(os.environ.get("CERTGYM_IP_COOLDOWN_S", "5"))
-_GLOBAL_CONCURRENCY = int(os.environ.get("CERTGYM_CONCURRENCY", "2"))
+# NOBODY is limited by COUNT. Not per-IP, not per-minute. Generate as much as you like:
+# the dollars are the only thing worth protecting, and a dollar cap protects them
+# exactly. A per-IP cooldown used to sit here and was deleted after measuring it — a
+# generation takes 45s-4min, so a few-second cooldown can never fire for a sequential
+# caller. It only ever looked like security.
+#
+# Both caps are needed and neither implies the other: $15/day x 30 = $450, so the
+# monthly cap binds first; but without a daily one, one bad day spends the month by
+# lunchtime.
+_DAILY_USD = float(os.environ.get("CERTGYM_DAILY_USD", "15"))
+_MONTHLY_USD = float(os.environ.get("CERTGYM_MONTHLY_USD", "300"))
+# NOT a rate limit — a server-health valve. The gate is CPU-bound (a complete BFS plus
+# one re-solve per mechanic), so unbounded parallel generations just make every one of
+# them slower and risk an OOM. 0 disables it entirely.
+_GLOBAL_CONCURRENCY = int(os.environ.get("CERTGYM_CONCURRENCY", "0"))
+# Spend must OUTLIVE the process. usage.cost() only counts calls THIS process made, so a
+# restart (deploy, crash, OOM) silently resets the cap to zero — that is not a cap, it is
+# "spend $15 per restart". Persist the ledger.
+_SPEND_FILE = Path(os.environ.get("CERTGYM_SPEND_FILE",
+                                  str(Path(__file__).resolve().parents[2] / ".spend.json")))
 
 _RL_LOCK = threading.Lock()
-_last_call: "OrderedDict[str, float]" = OrderedDict()   # ip -> monotonic of last accepted call
 _inflight = {"n": 0}
-_budget = {"day": None, "base": 0.0}
+_meter = {"base": 0.0}      # usage.cost() as of the last banked delta
 
 
 def _utc_day() -> str:
@@ -99,47 +113,79 @@ def _seconds_to_utc_midnight() -> int:
     return max(1, int((nxt - now).total_seconds()))
 
 
-def _budget_spent() -> float:
-    """Dollars spent TODAY. usage.cost() is process-life and only grows, so rebase at
-    each UTC midnight rather than trying to reset the meter itself."""
+def _load_spend() -> Dict[str, Any]:
+    """The durable ledger, rolled over to today/this month."""
+    try:
+        d = json.loads(_SPEND_FILE.read_text())
+    except Exception:  # noqa: BLE001 — a missing/corrupt ledger must never wedge the server
+        d = {}
+    day, month = _utc_day(), _utc_day()[:7]
+    if d.get("day") != day:
+        d["day"], d["day_usd"] = day, 0.0
+    if d.get("month") != month:
+        d["month"], d["month_usd"] = month, 0.0
+    return d
+
+
+def _bank_spend() -> Dict[str, Any]:
+    """Fold whatever usage.cost() accrued since the last call into the durable ledger.
+
+    usage.cost() is a monotonic, process-life meter; this turns it into per-day and
+    per-month totals that survive a restart.
+    """
     from ..generation import usage
 
+    total = usage.cost()
+    d = _load_spend()
+    delta = max(0.0, total - _meter["base"])
+    if delta:
+        _meter["base"] = total
+        d["day_usd"] = round(d.get("day_usd", 0.0) + delta, 6)
+        d["month_usd"] = round(d.get("month_usd", 0.0) + delta, 6)
+    try:
+        _SPEND_FILE.write_text(json.dumps(d))
+    except Exception:  # noqa: BLE001 — a read-only disk must not break generation
+        pass
+    return d
+
+
+def budget_status() -> Dict[str, Any]:
     with _RL_LOCK:
-        today = _utc_day()
-        if _budget["day"] != today:
-            _budget["day"] = today
-            _budget["base"] = usage.cost()
-        return max(0.0, usage.cost() - _budget["base"])
+        d = _bank_spend()
+    return {"daySpent": round(d.get("day_usd", 0.0), 4), "dayLimit": _DAILY_USD,
+            "monthSpent": round(d.get("month_usd", 0.0), 4), "monthLimit": _MONTHLY_USD}
+
+
+def _over_budget() -> Optional[Dict[str, Any]]:
+    b = budget_status()
+    if b["monthSpent"] >= _MONTHLY_USD:
+        return {"ok": False, "rateLimited": True, "retryAfter": _seconds_to_utc_midnight(),
+                "error": "This month's generation budget is spent. The archive is what it built."}
+    if b["daySpent"] >= _DAILY_USD:
+        return {"ok": False, "rateLimited": True, "retryAfter": _seconds_to_utc_midnight(),
+                "error": "Today's generation budget is spent — it resets at midnight UTC. "
+                         "The archive below is what it built."}
+    return None
 
 
 def _rate_limit(ip: str) -> Optional[Dict[str, Any]]:
-    """None => allowed (and a slot is taken — the caller MUST _rate_release()).
-    Otherwise the payload the UI shows in its banner."""
-    if _budget_spent() >= _DAILY_USD:
-        return {"ok": False, "rateLimited": True, "retryAfter": _seconds_to_utc_midnight(),
-                "error": "Today's generation budget is spent. The archive is what it built — "
-                         "and the in-browser generator still works."}
+    """None => allowed (and a slot is taken — the caller MUST _rate_release())."""
+    deny = _over_budget()
+    if deny is not None:
+        return deny
     with _RL_LOCK:
-        now = time.monotonic()
-        if _inflight["n"] >= _GLOBAL_CONCURRENCY:
-            return {"ok": False, "rateLimited": True, "retryAfter": 15,
+        if _GLOBAL_CONCURRENCY and _inflight["n"] >= _GLOBAL_CONCURRENCY:
+            return {"ok": False, "rateLimited": True, "retryAfter": 20,
                     "error": "Someone else is conjuring right now — try again in a moment."}
-        prev = _last_call.get(ip)
-        if prev is not None and (now - prev) < _PER_IP_COOLDOWN_S:
-            wait = max(1, int(round(_PER_IP_COOLDOWN_S - (now - prev))))
-            return {"ok": False, "rateLimited": True, "retryAfter": wait,
-                    "error": f"One world at a time — try again in {wait}s."}
-        _last_call[ip] = now
-        _last_call.move_to_end(ip)
-        while len(_last_call) > 4096:          # bounded — this is a public endpoint
-            _last_call.popitem(last=False)
         _inflight["n"] += 1
     return None
 
 
 def _rate_release() -> None:
     with _RL_LOCK:
+        _bank_spend()       # bank what this request spent BEFORE the next check reads it
         _inflight["n"] = max(0, _inflight["n"] - 1)
+
 
 # session_id -> {"level", "engine_cls", "human", "steps"}. Capped LRU so a long-
 # running server can't grow without bound.
