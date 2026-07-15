@@ -197,7 +197,59 @@ certgym --batch commands.txt --seeds 5
 
 `--batch commands.txt --seeds 5` pushes every prompt in the file through the gate and writes `outputs/metrics.md`: the certify **funnel** (how many drawings pass each stage), the **repair-lift** (extra envs saved by the conversational redraw), and **diversity** (mechanic coverage / distinct combos) — plus a GIF of each shipped env's oracle proof, a per-env ledger (`records.json`), and an `rm_bridge/` sample. This is the yield story: *given raw LLM drawings, how many become certified, trainable environments — and how varied are they.*
 
-Every shipped env carries the code-truth reward and the oracle's proof — and, because the reward is defined in code rather than judged from pixels, each run also drops an `rm_bridge/` sample: per-step `(frame, state, event, action, reward)` tuples pairing what a policy *sees* with what the code *knows*. That is the bridge to a reward model — train on the programmatic signal, apply it to pixels.
+### The training artifact
+
+Because the reward is defined in **code** rather than judged from pixels, every step can be labelled with certainty. That is the `rm_bridge/` sample — what a policy *sees*, next to what the code *knows*:
+
+```
+outputs/rm_bridge/
+  tuples.json
+  frames/f000.png  f001.png  …        one PNG per tick (32px tiles)
+```
+
+```jsonc
+{
+  "command":   "a twisty maze to the exit",
+  "objective": "reach_goal",
+  "note": "reward_sparse is the canonical training truth; reward_dense_logged is a
+           separate channel and is NOT an optimization target.",
+  "steps": [
+    { "t": 0, "frame": "frames/f000.png",
+      "state": { "grid_size": [16,14], "agent": [6,10], "goal": [14,3],
+                 "walls": [[0,5], …], "hazards": [], … },   // 24 keys, real JSON
+      "event": "reset",  "action": null,
+      "reward_sparse": 0.0,  "reward_dense_logged": 0.0 },
+
+    { "t": 1, "frame": "frames/f001.png",
+      "state": { "agent": [7,10], … },
+      "event": "move",   "action": "right",
+      "reward_sparse": 0.0,  "reward_dense_logged": -0.024 }
+  ]
+}
+```
+
+`reward_sparse` fires **once**, exactly when the goal predicate flips — that's the code-truth. `reward_dense_logged` is a progress signal that is *logged only*: nothing in this repo optimizes it, and neither should you. It's labelled data for a downstream reward model, not a training signal here.
+
+**Every world gives you this, not just batch runs.** `--batch` writes one as a worked example of the format; for any world, the `.txt` carries the oracle's proof and the engine is deterministic, so the frames regenerate exactly — no key, no model:
+
+```python
+from certgym import corpus
+from certgym.recording.recorder import record_actions
+from certgym.engine.grid.engine import GridEngine
+
+c    = corpus.get("25_a-floor-of-fire-pits-between-you-and-the-goa")   # exact id; --list shows them
+#      corpus.load_file("outputs/single_….txt")            # ...or one you generated
+traj = record_actions(GridEngine, c.level, list(c.witness))
+#  traj.frames    25 x (288,480,3) uint8   the pixels — len == steps + 1 (frame 0 is pre-move)
+#  traj.states    25  the full symbolic dict per tick
+#  traj.actions   24  ['down','down','down', …]   plain strings, not an enum
+#  traj.rewards   24  sparse — 0 everywhere, 1.0 on the tick it wins
+#  traj.dense     24  logged-only
+#  traj.events    24  ['move','move', …, 'win']
+#  traj.success   True
+```
+
+Storing the **actions** rather than the frames is deliberate: 414 bytes instead of 9 KB, exact rather than lossy, and re-renderable at any resolution. The GIF is a preview; the `.txt` is the artifact.
 
 ---
 
