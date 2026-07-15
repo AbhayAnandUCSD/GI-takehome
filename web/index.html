@@ -73,7 +73,6 @@
         <span style="font-family:var(--font-heading); font-weight:600; font-size:15px; letter-spacing:.14em; text-transform:uppercase; color:#e6c778;">certgym</span>
       </div>
       <div style="margin-left:auto; display:flex; align-items:center; gap:8px;">
-        <span style="{{ engineBadgeStyle }}">{{ engineBadge }}</span>
         <a href="https://github.com" target="_blank" rel="noopener" style="width:34px; height:34px; border-radius:9px; border:1px solid var(--color-accent-800); display:flex; align-items:center; justify-content:center; color:var(--color-accent-300);" style-hover="border-color:var(--color-accent);"><i class="ph ph-github-logo" style="font-size:17px;"></i></a>
       </div>
     </div>
@@ -161,7 +160,6 @@
       <div style="display:flex; align-items:center; gap:12px; max-width:760px; margin:0 auto; width:100%; height:60px; padding:0 8px 0 20px; background:linear-gradient(#241a10, #1b130a); border:1px solid var(--color-accent-800); border-radius:16px; box-shadow:0 14px 38px rgba(0,0,0,.42), inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 10%, transparent);">
         <i class="ph ph-magic-wand" style="font-size:19px; color:var(--color-accent-400);"></i>
         <input ref="{{ inputRef }}" onKeyDown="{{ onKey }}" placeholder="Describe a world to conjure…" style="flex:1; height:100%; min-width:0; border:none; background:transparent; color:var(--color-text); font-size:16px; font-family:var(--font-body); caret-color:var(--color-accent); outline:none;">
-        <button type="button" onClick="{{ onToggleEngine }}" title="{{ engineToggleTitle }}" style="{{ engineToggleStyle }}"><i class="ph {{ engineToggleIcon }}" style="font-size:15px;"></i>{{ engineToggleLabel }}</button>
         <button type="button" onClick="{{ onSubmit }}" style="{{ submitStyle }}" style-hover="background:var(--color-accent-400);"><i class="ph {{ submitIcon }}" style="font-size:16px;"></i>{{ submitLabel }}</button>
       </div>
       <div style="text-align:center; margin-top:16px; display:flex; align-items:center; justify-content:center; gap:18px;">
@@ -185,7 +183,7 @@
             </div>
           </sc-for>
         </div>
-        <div style="margin-top:15px; padding-top:11px; border-top:1px solid var(--color-accent-900); font-size:11px; line-height:1.5; color:color-mix(in srgb, var(--color-text) 36%, transparent);">The composer above runs a <em>demo</em> generator in your browser, so it works with no key. The archive below is what the real model drew.</div>
+        <div style="margin-top:15px; padding-top:11px; border-top:1px solid var(--color-accent-900); font-size:11px; line-height:1.5; color:color-mix(in srgb, var(--color-text) 36%, transparent);">Every world here is <em>drawn by the model</em> and proven by the gate — the archive below is the same pipeline, run earlier. Conjuring a fresh one takes a moment: the model draws, then a complete search proves it solvable, non-trivial, and coherent.</div>
       </div>
     </div>
 
@@ -231,8 +229,11 @@ class Component extends DCLogic {
       chips: [],
       meta: "awaiting prompt",
       hasWorld: false,
-      engine: "browser",   // "browser" (client-side, works on Pages) | "llm" (local server)
-      llmReady: false,     // set true when /api/health reports a key
+      // The model is the only generator — there is nothing to switch to, so `engine` is
+      // a constant. It stays as a field because play mode branches on it to pick a
+      // BACKEND (the Python engine over /api/play/*), which is a different question.
+      engine: "llm",
+      llmReady: false,     // can the backend serve right now? (key present, budget left)
       gallery: [],         // the baked archive manifest (assets/showcase/index.json)
       askOpen: false,      // the "what can I ask for?" disclosure
       busy: false,         // conjuring — the parchment shows its loading state
@@ -325,7 +326,9 @@ class Component extends DCLogic {
       // A key is configured server-side → default to the FREEFORM LLM path (the model draws
       // the level, certify + coherence gate it). The composer toggle still flips to the
       // in-browser mock if wanted. No key → stay in-browser.
-      if (j && j.ok) this.setState({ llmReady: !!j.llm, engine: j.llm ? "llm" : "browser" });
+      // `engine` stays "llm" always — there is no other generator to switch to. llmReady
+      // only says whether the backend can serve right now (key present, budget left).
+      if (j && j.ok) this.setState({ llmReady: !!j.llm });
     }).catch(() => {});
   }
 
@@ -513,8 +516,16 @@ class Component extends DCLogic {
     this._play = null;
     this._epoch = (this._epoch || 0) + 1;
     this.setState({ mode: "replay", outcome: null, hud: null });
-    if (this.state.engine === "llm" && this.state.llmReady) return this.generateLLM(prompt);
-    this.generateBrowser(prompt);
+    // The model is the ONLY generator. There is no in-browser option: everything the
+    // page shows came from the real pipeline (the model draws, the gate proves), live
+    // here or cached from a previous run. If the backend is unreachable, say so — do not
+    // quietly hand back a different generator's world and call it the same thing.
+    if (!this.state.llmReady) {
+      this.showToast("The model is offline right now — the archive below is what it drew.");
+      this.setState({ busy: false, meta: "model offline" });
+      return;
+    }
+    return this.generateLLM(prompt);
   }
 
   generateBrowser(prompt) {
@@ -555,11 +566,11 @@ class Component extends DCLogic {
       body: JSON.stringify({ prompt, offline: false, seed: 0 }),
     }).then((r) => r.json()).then((j) => {
       if (j && j.rateLimited) {
-        // Don't strand them: fall back to the in-browser generator so they still get a
-        // world, and say plainly why this one isn't the model's.
+        // No silent substitute: a world from a different generator is NOT the thing they
+        // asked for. Say why, and point at the archive — 50 worlds this same pipeline
+        // already drew, free and instant.
         this.showToast(j.error || "Rate limited — try again shortly.");
-        this.setState({ busy: false, meta: "rate limited — conjured in-browser instead" },
-          () => this.generateBrowser(prompt));
+        this.setState({ busy: false, meta: "rate limited — try again shortly" });
         return;
       }
       if (!j || !j.ok) { this.setState({ busy: false, meta: (j && j.error) || "generation failed" }); return; }
@@ -895,21 +906,14 @@ class Component extends DCLogic {
     this.sendActions([verb]);
   }
 
-  // ── input + engine toggle ────────────────────────────────────────────
+  // ── input ────────────────────────────────────────────────────────────
   onSubmit() { this.generate(this.inputEl ? this.inputEl.value : ""); }
   onKey(e) { if (e.key === "Enter") { e.preventDefault(); this.onSubmit(); } }
   useExample(p) { if (this.inputEl) this.inputEl.value = p; this.generate(p); }
-  toggleEngine() {
-    if (this.state.engine === "browser") {
-      if (!this.state.llmReady) return;   // no server / no key — stay in-browser
-      this.setState({ engine: "llm" });
-    } else this.setState({ engine: "browser" });
-  }
 
   renderVals() {
     const ready = this.state.phase === "ready";
     const hasWorld = this.state.hasWorld;
-    const engineLLM = this.state.engine === "llm";
 
     const bookStageStyle = ready
       ? "position:absolute; top:50%; left:50%; opacity:0; transform:translate(-50%,-50%) scale(1); pointer-events:none; transition:opacity 1.3s ease; z-index:5;"
@@ -994,39 +998,25 @@ class Component extends DCLogic {
       timeout: ["The hour ran out.", "#e0836f"],
     };
     const bannerTitle = outcome ? OUT[outcome][0] : "";
+    // No tick comparison. The player's count vs the oracle's was measuring two different
+    // things — the oracle's witness is the OPTIMAL path, a human wandering is not — so
+    // "you beat it" read as a scoreboard the number couldn't honestly keep.
     let bannerBody = "";
-    if (outcome === "win") {
-      const oracleLen = (this._last && this._last.witness) ? this._last.witness.length
-                      : (this._llm ? this._llm.solutionLen : null);
-      bannerBody = "Solved in " + (hud ? hud.t : "?") + " ticks"
-        + (oracleLen ? " — the oracle needed " + oracleLen + "." : ".");
-    } else if (outcome === "dead") {
+    if (outcome === "dead") {
       bannerBody = "The realm is still solvable — it is proven. Try again.";
     } else if (outcome === "timeout") {
-      bannerBody = (hud ? hud.horizon : "?") + " ticks spent. The realm is still solvable — it is proven.";
+      bannerBody = "The realm is still solvable — it is proven.";
     }
+    const bannerBodyShown = !!bannerBody;
     // busy wins: conjuring the next world must never render UNDER the last one's banner.
     const bannerStyle = (outcome && !busy)
       ? "position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:11px; text-align:center; padding:24px; background:radial-gradient(circle at 50% 45%, rgba(20,12,6,.82), rgba(20,12,6,.95)); backdrop-filter:blur(2px);"
       : "display:none;";
     const bannerTitleStyle = "font-family:'Cinzel Decorative', serif; font-weight:700; font-size:29px; letter-spacing:.04em; color:" + (outcome ? OUT[outcome][1] : "#efd79a") + ";";
-    const bannerBodyStyle = "font-family:'Cormorant Garamond', serif; font-style:italic; font-size:16px; color:#c9a256; max-width:38ch;";
+    const bannerBodyStyle = bannerBodyShown
+      ? "font-family:'Cormorant Garamond', serif; font-style:italic; font-size:16px; color:#c9a256; max-width:38ch;"
+      : "display:none;";
     const bannerBtnStyle = "margin-top:6px; height:38px; padding:0 18px; display:inline-flex; align-items:center; gap:7px; border-radius:11px; background:var(--color-accent); border:none; color:#231907; font-family:var(--font-heading); font-weight:600; font-size:13px; cursor:pointer;";
-
-    // Engine badge (top-right) + composer toggle. BOTH are dev-only affordances: they
-    // exist solely to flip between the two generators, and there is only something to
-    // flip TO when a keyed backend answered /api/health. On Pages that never happens,
-    // so they self-hide in prod — no manual pre-deploy step to forget.
-    const engineBadge = engineLLM ? "LLM · local server" : "offline · in-browser";
-    const engineBadgeStyle = !this.state.llmReady ? "display:none;"
-      : "font-size:11px; letter-spacing:.03em; padding:5px 11px; border-radius:999px; border:1px solid "
-      + (engineLLM ? "var(--color-accent)" : "var(--color-accent-800)") + "; color:"
-      + (engineLLM ? "var(--color-accent-200)" : "color-mix(in srgb, var(--color-text) 55%, transparent)") + ";";
-    const engineToggleLabel = engineLLM ? "LLM" : "in-browser";
-    const engineToggleIcon = engineLLM ? "ph-cloud" : "ph-cpu";
-    const engineToggleTitle = "Toggle generator: in-browser (client-side) ↔ LLM (local server)";
-    const engineToggleStyle = !this.state.llmReady ? "display:none;"
-      : "flex:none; height:40px; padding:0 13px; display:inline-flex; align-items:center; gap:6px; border-radius:11px; background:transparent; border:1px solid var(--color-accent-800); color:color-mix(in srgb, var(--color-text) 62%, transparent); font-family:var(--font-body); font-size:12px; cursor:pointer;";
 
     // Example chips: real prompts from the archive manifest, not a hardcoded list. They
     // were stale copies of the pre-freeform gallery, so a chip could offer a prompt no
@@ -1096,8 +1086,6 @@ class Component extends DCLogic {
       examples, gallery,
       galleryCount: gallery.length,
       hint: ready ? "scroll the archive" : "the tome is opening",
-      engineBadge, engineBadgeStyle,
-      engineToggleLabel, engineToggleIcon, engineToggleTitle, engineToggleStyle,
       bookStageStyle, screenStageStyle, composerStyle, infoStyle, emptyStyle, dotStyle, canvasStyle,
       busyStyle, busyLabel: this.state.busyLabel, submitStyle, submitIcon, submitLabel,
       playCtaStyle, legendStyle, legendText, hudText, hudStyle,
@@ -1127,7 +1115,6 @@ class Component extends DCLogic {
       inputRef: (el) => { this.inputEl = el; if (el && !el.value) el.value = this.defaultPrompt || ""; },
       onKey: (e) => this.onKey(e),
       onSubmit: () => this.onSubmit(),
-      onToggleEngine: () => this.toggleEngine(),
     };
   }
 }
