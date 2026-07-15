@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import random
 from collections import deque
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from ...dsl.entities import EnemyKind
 from ...dsl.schema import (
@@ -94,15 +94,53 @@ def _components(W, H, walls: Set[Pos]):
     return comps, comp_id
 
 
-def _ensure_connected(W, H, walls: Set[Pos]) -> Set[Pos]:
+def _ensure_connected(W, H, walls: Set[Pos], links: Iterable[Tuple[Pos, Pos]] = ()) -> Set[Pos]:
+    """Carve the fewest walls so every floor cell is reachable — but count ``links``
+    (teleporter endpoint pairs) as connections rather than tunnelling around them.
+
+    Walking is not the only way to move. A region reachable ONLY through a portal is
+    already connected; carving into it destroys exactly the level the prompt asked for
+    ("a portal is the sole way into the sealed vault"). Without this, the generator digs
+    the vault open and the coherence gate then rejects the level for not being sealed —
+    the drawing was right and both halves of the harness were wrong.
+
+    ``links`` defaults to empty, so every caller that has no portals is unchanged.
+    Being link-aware can only ever carve LESS; the oracle stays the backstop — if a
+    portal-only region isn't actually reachable, certify proves it UNSOLVABLE and the
+    level is rejected, never shipped.
+    """
     walls = set(walls)
+    pairs = [(tuple(a), tuple(b)) for a, b in links]
     while True:
-        comps, _ = _components(W, H, walls)
+        comps, comp_id = _components(W, H, walls)
         if len(comps) <= 1:
             return walls
-        # carve an L-tunnel from a cell of comp[1] to a cell of comp[0]
-        a = comps[0][0]
-        b = comps[1][0]
+        # Union components joined by a portal: a and b are one region for our purposes.
+        parent = list(range(len(comps)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for a, b in pairs:
+            ia, ib = comp_id.get(a), comp_id.get(b)
+            if ia is None or ib is None:
+                continue                      # an endpoint sits in a wall — not our problem
+            ra, rb = find(ia), find(ib)
+            if ra != rb:
+                parent[ra] = rb
+        groups: Dict[int, List[Pos]] = {}
+        for i, comp in enumerate(comps):
+            groups.setdefault(find(i), []).extend(comp)
+        if len(groups) <= 1:
+            return walls                      # portals already tie the map together
+        # carve an L-tunnel between two genuinely unreachable GROUPS (not components,
+        # or we would tunnel between two halves a portal already joins)
+        keys = list(groups)
+        a = groups[keys[0]][0]
+        b = groups[keys[1]][0]
         x, y = b
         while (x, y) != a:
             if x < a[0]:

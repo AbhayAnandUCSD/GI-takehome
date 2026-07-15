@@ -224,3 +224,70 @@ def test_objective_inferred_when_json_missing():
     lvl = parse_freeform(doc, seed=0)
     assert lvl.objective.type == ObjectiveType.COLLECT_ALL
     assert len(lvl.pickups) == 4
+
+
+# --------------------------------------------------------------------------- #
+# connectivity is PORTAL-AWARE                                                #
+# --------------------------------------------------------------------------- #
+# Walking is not the only way to move. structural_repair carves the fewest walls so no
+# floor cell is stranded — but a region reachable ONLY through a teleporter is not
+# stranded. Blind to portals, it tunnelled into the vault and destroyed the very level
+# the prompt asked for ("a portal is the sole way into the sealed vault"): the model
+# drew it correctly, repair unsealed it, and the coherence gate then rejected the level
+# for having a walkable alternative. The generator was breaking the gate's own rule.
+_SEALED_VAULT = """```
+#########
+#....#..#
+#....#..#
+#.p..#.PG
+#....#..#
+#@...#..#
+#########
+```
+"""
+
+
+def _walk_reachable(level, cell):
+    """Can `cell` be reached on foot alone (portals ignored)?"""
+    from certgym.engine.grid.generators import _components
+    comps, comp_id = _components(level.width, level.height, set(level.walls))
+    return comp_id.get(level.agent_start) == comp_id.get(cell)
+
+
+def test_structural_repair_keeps_a_portal_only_vault_sealed():
+    lvl = parse_freeform(_SEALED_VAULT, seed=0)
+    assert lvl.teleporters, "fixture must draw a portal pair"
+    assert not _walk_reachable(lvl, lvl.goal), "fixture must start genuinely sealed"
+
+    fixed, _notes = structural_repair(lvl)
+
+    # the seal survives: repair must not tunnel into a region the portal already reaches
+    assert not _walk_reachable(fixed, fixed.goal), (
+        "structural_repair carved the vault open — the portal is no longer the only way in"
+    )
+    assert set(fixed.walls) >= set(lvl.walls), "repair may only ever carve LESS here"
+
+
+def test_portal_blind_connectivity_would_have_broken_the_seal():
+    """Pins WHY the links= argument exists: without it, the vault gets tunnelled open."""
+    from certgym.engine.grid.generators import _ensure_connected
+
+    lvl = parse_freeform(_SEALED_VAULT, seed=0)
+    walls = set(lvl.walls)
+    blind = _ensure_connected(lvl.width, lvl.height, walls)                 # no links
+    aware = _ensure_connected(lvl.width, lvl.height, walls,
+                              links=[(t.a, t.b) for t in lvl.teleporters])
+    assert len(blind) < len(walls), "portal-blind connectivity should carve the seal open"
+    assert aware == walls, "portal-aware connectivity must leave a sealed vault alone"
+
+
+def test_connectivity_still_carves_a_genuinely_stranded_region():
+    """The fix must not make repair lazy: no portal -> the island still gets connected."""
+    from certgym.engine.grid.generators import _ensure_connected
+
+    W = H = 7
+    walls = {(x, y) for x in range(W) for y in range(H)
+             if x in (0, W - 1) or y in (0, H - 1)}
+    walls |= {(3, y) for y in range(1, H - 1)}          # a solid wall, no portal anywhere
+    out = _ensure_connected(W, H, walls, links=[])
+    assert len(out) < len(walls), "a truly unreachable region must still be carved open"

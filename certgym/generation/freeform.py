@@ -613,9 +613,12 @@ def structural_repair(level: Level) -> Tuple[Level, List[str]]:
             notes.append(f"objective: '{ot.value}' lacked its entities -> reclassified '{new_ot.value}'")
             level = replace(level, objective=ObjectiveSpec(type=new_ot, count=level.objective.count))
 
-    # 1. connectivity
+    # 1. connectivity — portals count as connections. A region reachable ONLY through a
+    # teleporter is not stranded, and carving into it destroys the very level the prompt
+    # asked for ("a portal is the sole way into the sealed vault"): the drawing is right,
+    # and unsealing it here makes the coherence gate reject the model's own good work.
     walls = set(level.walls)
-    connected = _ensure_connected(W, H, walls)
+    connected = _ensure_connected(W, H, walls, links=[(t.a, t.b) for t in level.teleporters])
     carved = len(walls) - len(connected)
     if carved:
         notes.append(f"connectivity: carved {carved} wall(s) to unseal/connect the map")

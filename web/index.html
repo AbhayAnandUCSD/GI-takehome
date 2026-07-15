@@ -190,9 +190,6 @@
         </div>
       </sc-for>
     </div>
-    <div style="margin-top:56px; padding-top:22px; border-top:1px solid var(--color-divider); font-size:12.5px; color:color-mix(in srgb, var(--color-text) 42%, transparent); text-align:center;">
-      certgym · the certification gate is the product. Generate → verify → play → measure — ship only what a machine can prove is trainable.
-    </div>
   </section>
 
 </div>
@@ -644,13 +641,22 @@ class Component extends DCLogic {
     const engineToggleStyle = !this.state.llmReady ? "display:none;"
       : "flex:none; height:40px; padding:0 13px; display:inline-flex; align-items:center; gap:6px; border-radius:11px; background:transparent; border:1px solid var(--color-accent-800); color:color-mix(in srgb, var(--color-text) 62%, transparent); font-family:var(--font-body); font-size:12px; cursor:pointer;";
 
-    const exSrc = [
-      ["shoot the switch", "shoot the switch across the lava, then reach the exit"],
-      ["lava maze", "a brutal lava maze with two keys and a patrol"],
-      ["a chaser", "a chaser hunts you across an open field"],
-      ["cross the ice", "cross the icy slippery frozen maze to the exit"],
+    // Example chips: real prompts from the archive manifest, not a hardcoded list. They
+    // were stale copies of the pre-freeform gallery, so a chip could offer a prompt no
+    // world in the archive was ever built from. One family each, headline first.
+    // Each chip names what its prompt ACTUALLY is — the `want` substring keeps the label
+    // honest (a "shoot the switch" chip must not conjure a shoot-the-guard world).
+    const CHIP_SRC = [
+      ["shoot the switch", "shoot", "switch"],
+      ["dodge the lava", "hazard", null],
+      ["a chaser", "chase", null],
+      ["cross the ice", "ice", null],
     ];
-    const examples = exSrc.map((e) => ({ label: e[0], onClick: () => this.useExample(e[1]) }));
+    const examples = CHIP_SRC.map(([label, fam, want]) => {
+      const pool = (this.state.gallery || []).filter((w) => w.family === fam);
+      const hit = (want ? pool.find((w) => w.prompt.includes(want)) : null) || pool[0];
+      return hit ? { label, onClick: () => this.useExample(hit.prompt) } : null;
+    }).filter(Boolean);
 
     // The archive: baked GIFs of certified freeform worlds — a flat grid, each card just
     // the world and the prompt that produced it.
