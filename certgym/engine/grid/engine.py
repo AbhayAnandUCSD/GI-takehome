@@ -173,6 +173,16 @@ class GridEngine(Engine):
         # tags of downed switches/guards.
         self.aim: Pos = _AIM0
         self.neutralized: frozenset = frozenset()
+        # PRESENTATION-ONLY: the cell a shot connected with on THIS tick, else None.
+        # Deliberately NOT in snapshot/dedup_key — it is not state the search may branch
+        # on, and adding it would change the ranged snapshot and blow the visited-set up
+        # (every fired/not-fired tick would become a distinct state). It exists because a
+        # shot is otherwise invisible: `_aim_overlay` traces to the first LIVE target, so
+        # the instant a switch is hit it leaves `_target_cells()` and the ray overshoots
+        # through it. The renderer cannot recompute the endpoint either — `_best_hitting_aim`
+        # aims to hit first among LIVE targets, so a ray may pass through an already-dead
+        # switch, and re-raycasting against all-ever-targets would stop the beam at the corpse.
+        self.last_shot: Optional[Pos] = None
         self.stage: int = 0
         self._advance_stages()
         self.won: bool = self.stage >= len(self._stages)
@@ -309,6 +319,7 @@ class GridEngine(Engine):
 
         agent_old = self.agent
         self.t += 1
+        self.last_shot = None       # a beam marks exactly the tick it fires, then clears
         # FIRE resolves at the TOP (before any movement/teleport path). Only ranged
         # levels ever return it from action_space.
         if self._has_ranged and action == Action.FIRE:
@@ -498,6 +509,7 @@ class GridEngine(Engine):
                        self.level.width, self.level.height)
         if hit is None:
             return Event.WAIT                       # spent shot (missed) — a dead end
+        self.last_shot = hit                        # presentation-only; see reset()
         if hit in self._switch_at:
             si = self._switch_at[hit]
             tag = ("s", si)
@@ -670,6 +682,9 @@ class GridEngine(Engine):
         return base
 
     def restore(self, snap: StateKey) -> None:
+        # A restored state has no just-fired shot: `last_shot` is presentation-only and
+        # rides outside the snapshot, so restoring must not resurrect a stale beam.
+        self.last_shot = None
         if self._has_ranged:
             base = snap[:13]
             self.neutralized, self.aim = snap[13], snap[14]

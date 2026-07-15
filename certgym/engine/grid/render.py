@@ -96,9 +96,40 @@ def render_frame(engine) -> np.ndarray:
         if ("e", i) not in getattr(engine, "neutralized", frozenset()):
             _monster(d, *org(e), S)
     _aim_overlay(d, engine, S)                                 # the mouse-delta aim ray
+    _shot_overlay(d, engine, S)                                # the beam, on the firing tick
     _agent(d, *org(engine.agent), S, engine.holding_item)
 
     return np.asarray(img, dtype=np.uint8)
+
+
+def _shot_overlay(d, engine, S):
+    """The beam, drawn ONLY on the tick a shot connects (``engine.last_shot``).
+
+    Without this a shot is nearly invisible: `_aim_overlay` traces to the first LIVE
+    target, so the moment a switch is hit it leaves ``_target_cells()`` and the thin aim
+    ray overshoots straight through it — the only cue that anything happened is a small X
+    appearing on the switch. Aim-and-shoot is the channel closest to a real controller's
+    mouse, and it deserves to be legible.
+
+    Guarded on ``last_shot``, which is None on every non-firing tick and on every
+    non-ranged level, so an unfired frame is byte-identical to before.
+    """
+    hit = getattr(engine, "last_shot", None)
+    if hit is None:
+        return
+
+    def ctr(c):
+        return (c[0] * S + S // 2, c[1] * S + S // 2)
+
+    ax, ay = ctr(engine.agent)
+    hx, hy = ctr(hit)
+    # A hot core inside a wider glow reads as a beam at a glance; a single line reads as
+    # the aim ray it sits on top of. (No muzzle flash: `_agent` draws after this and would
+    # cover it anyway.)
+    d.line([ax, ay, hx, hy], fill=(255, 176, 92), width=7)
+    d.line([ax, ay, hx, hy], fill=(255, 248, 224), width=3)
+    r = S // 2 - 2                                   # impact burst on the struck cell
+    d.ellipse([hx - r, hy - r, hx + r, hy + r], outline=(255, 232, 170), width=3)
 
 
 def _switch(d, ox, oy, S, down):
@@ -144,7 +175,10 @@ def _aim_overlay(d, engine, S):
         path.append(c)
         if c in targets:
             break
-    if path:
+    # On a firing tick the beam says where the shot went, and says it better. Drawing the
+    # ray too forks the picture: the ray is a POLYLINE through Bresenham cell centres (it
+    # zigzags), the beam is straight to the struck cell, so the two visibly diverge.
+    if path and getattr(engine, "last_shot", None) is None:
         d.line([ctr(engine.agent)] + [ctr(c) for c in path], fill=(240, 140, 90), width=2)
     cx, cy = ctr(engine.agent)
     d.line([cx, cy, cx + rx * S * 0.45, cy + ry * S * 0.45], fill=(28, 32, 42), width=5)
