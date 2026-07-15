@@ -351,57 +351,17 @@ def test_materialize_staged_spec_certifies():
     assert res.shipped, res.reject_reason
 
 
-@pytest.mark.parametrize("command", [
-    "collect all the coins then reach the exit",
-    "press the button then get to the goal",
-    "grab the key then escape to the door",
-])
-def test_mock_builds_certifiable_staged_quest(command):
-    from certgym.generation.mock import mock_spec
-    sp = mock_spec(command, seed=1)
-    assert sp.stages, "a 'then' command should yield a staged quest"
-    assert sp.objective.type == ObjectiveType.REACH_GOAL  # headline = the final leaf
-    res = certify(materialize(sp), GridEngine, GridBFSOracle(), CFG)
-    assert res.shipped, f"{command!r}: {res.reject_reason}"
-
-
-def test_spec_from_llm_staged_payload_certifies():
-    from certgym.dsl.json_schema import spec_from_llm
-    payload = {
-        "stages": [
-            {"all_of": [{"type": "collect_key", "count": None, "ref": 0}]},
-            {"all_of": [{"type": "reach_goal", "count": None, "ref": None}]},
-        ],
-        "generator": {"template": "rooms", "width": 12, "height": 10, "wall_density": 0.0,
-                      "n_rooms": 3, "n_hazards": 0, "n_keys": 1, "n_buttons": 0,
-                      "n_pickups": 0, "n_boxes": 0, "n_enemies": 0, "n_teleporters": 0,
-                      "carry_item": False},
-        "reward": {"sparse_goal_value": 1.0, "log_dense": True, "hazard_penalty": -1.0,
-                   "step_penalty": -0.01, "progress_weight": 0.1},
-        "horizon": 200,
-    }
-    sp = spec_from_llm(payload, substrate=Substrate.GRID, seed=3, command="key then exit")
-    assert len(sp.stages) == 2 and sp.objective.type == ObjectiveType.REACH_GOAL
+def test_materialize_builds_certifiable_staged_quest():
+    # a staged quest (collect all -> reach goal) built directly from a spec materializes
+    # and certifies; the headline objective is the final leaf.
+    sp = EnvSpec(Substrate.GRID, ObjectiveSpec(ObjectiveType.REACH_GOAL),
+                 GeneratorSpec(template=Template.OPEN, width=14, height=10, n_pickups=3),
+                 RewardSpec(), horizon=250, seed=1, command="collect all the coins then reach the exit",
+                 stages=((ObjectiveSpec(ObjectiveType.COLLECT_ALL),),
+                         (ObjectiveSpec(ObjectiveType.REACH_GOAL),)))
+    assert sp.stages, "a staged spec should carry stages"
     res = certify(materialize(sp), GridEngine, GridBFSOracle(), CFG)
     assert res.shipped, res.reject_reason
-
-
-def test_spec_from_llm_single_stage_is_degenerate():
-    # a 1-stage/1-leaf payload collapses to the classic single-objective form
-    from certgym.dsl.json_schema import spec_from_llm
-    payload = {
-        "stages": [{"all_of": [{"type": "reach_goal", "count": None, "ref": None}]}],
-        "generator": {"template": "maze", "width": 12, "height": 10, "wall_density": 0.0,
-                      "n_rooms": 1, "n_hazards": 0, "n_keys": 0, "n_buttons": 0,
-                      "n_pickups": 0, "n_boxes": 0, "n_enemies": 0, "n_teleporters": 0,
-                      "carry_item": False},
-        "reward": {"sparse_goal_value": 1.0, "log_dense": True, "hazard_penalty": -1.0,
-                   "step_penalty": -0.01, "progress_weight": 0.1},
-        "horizon": 200,
-    }
-    sp = spec_from_llm(payload, substrate=Substrate.GRID, seed=0, command="maze")
-    assert sp.stages == ()  # degenerate => no stages, identical to today
-    assert sp.objective.type == ObjectiveType.REACH_GOAL
 
 
 def test_staged_static_rejects_missing_leaf_entity():
@@ -433,11 +393,9 @@ def test_pickups_are_spread_and_off_the_goal():
 
 
 def test_difficulty_tiers_scale_size_and_hazards():
-    # one lever: an "easy"/"brutal" cue scales grid size + hazard clutter, and
-    # both still certify. The achieved difficulty (witness length) is measured.
-    from certgym.generation.mock import mock_spec
-    easy = mock_spec("an easy maze to the exit", seed=1)
-    brutal = mock_spec("a brutal maze to the exit", seed=1)
+    # a bigger grid with more hazard clutter still certifies (harder envs stay valid).
+    easy = _spec(ObjectiveType.REACH_GOAL, Template.OPEN, seed=1, width=10, height=8, n_hazards=1)
+    brutal = _spec(ObjectiveType.REACH_GOAL, Template.OPEN, seed=1, width=16, height=12, n_hazards=8)
     assert brutal.generator.width > easy.generator.width
     assert brutal.generator.n_hazards >= easy.generator.n_hazards + 5
     for sp in (easy, brutal):
@@ -447,22 +405,6 @@ def test_difficulty_tiers_scale_size_and_hazards():
     e = certify(materialize(easy), GridEngine, GridBFSOracle(), CFG)
     b = certify(materialize(brutal), GridEngine, GridBFSOracle(), CFG)
     assert b.solution_len > e.solution_len
-
-
-@pytest.mark.parametrize("kind", ["collect_all", "collect_key", "press_button"])
-def test_greedy_agent_solves_staged_quest(kind):
-    # the offline planner must navigate the CURRENT stage (not the headline goal)
-    from certgym.agent.policy import GreedyPolicy
-    lv = _gated_quest_level(kind)
-    e = GridEngine.instantiate(lv); e.reset()
-    pol = GreedyPolicy()
-    state = e.state()
-    for _ in range(lv.horizon):
-        sr = e.step(pol.act(state))
-        state = sr.obs
-        if sr.terminated:
-            break
-    assert e.is_success(), f"{kind}: greedy agent failed to solve the staged quest"
 
 
 # --------------------------------------------------------------------------- #
@@ -558,19 +500,17 @@ def test_mixed_patrol_and_chase_bfs_terminates_and_replays():
         assert won, "mixed patrol+chase witness must replay to a win"
 
 
-@pytest.mark.parametrize("command", [
-    "escape the room while a monster hunts you",
-    "flee to the exit as a hunter chases you",
-])
-def test_mock_chase_command_builds_certifiable_env(command):
-    from certgym.generation.mock import mock_spec
-    sp = mock_spec(command, seed=2)
+@pytest.mark.parametrize("seed", [2, 5])
+def test_chase_enemy_env_certifies(seed):
+    # a chasing (homing) enemy on a small grid certifies; the level really carries a chaser.
+    sp = _spec(ObjectiveType.REACH_GOAL, Template.OPEN, seed=seed, width=10, height=8,
+               n_enemies=1, enemy_chase=True)
     assert sp.generator.enemy_chase and sp.generator.n_enemies == 1
     assert max(sp.generator.width, sp.generator.height) <= 12  # capped for tractable BFS
     lv = materialize(sp)
     assert any(en.is_chase for en in lv.enemies)
     res = certify(lv, GridEngine, GridBFSOracle(), CFG)
-    assert res.shipped, f"{command!r}: {res.reject_reason}"
+    assert res.shipped, f"seed {seed}: {res.reject_reason}"
 
 
 
@@ -580,20 +520,18 @@ def test_mock_chase_command_builds_certifiable_env(command):
 from dataclasses import replace  # noqa: E402
 
 
-@pytest.mark.parametrize("command", [
-    "grab the key and unlock the door",
-    "find the key, then open the locked door",
-    "two keys and two doors to unlock",
-])
-def test_open_door_is_win_with_no_goal_tile(command):
-    from certgym.generation.mock import mock_spec
-    sp = mock_spec(command, seed=0)
+@pytest.mark.parametrize("n_keys", [1, 2])
+def test_open_door_is_win_with_no_goal_tile(n_keys):
+    # door-is-win (OPEN_DOOR): opening every keyed door IS the win, no goal tile.
+    sp = EnvSpec(Substrate.GRID, ObjectiveSpec(ObjectiveType.OPEN_DOOR),
+                 GeneratorSpec(template=Template.OPEN, width=12, height=10, n_keys=n_keys),
+                 RewardSpec(), horizon=200, seed=0, command="grab the key and unlock the door")
     assert sp.objective.type == ObjectiveType.OPEN_DOOR
     lv = materialize(sp)
     assert lv.goal is None, "door-is-win must NOT place a separate goal tile"
     assert lv.keys and any(not d.button_controlled for d in lv.doors)
-    res = certify(lv, GridEngine, GridBFSOracle(), CFG, command=command)
-    assert res.shipped, f"{command!r}: {res.reject_reason}"
+    res = certify(lv, GridEngine, GridBFSOracle(), CFG)
+    assert res.shipped, res.reject_reason
     # the witness genuinely wins by OPENING every keyed door (the win IS door-open,
     # so the final step's event is WIN; assert the resulting door state instead).
     eng = GridEngine(lv); eng.reset(); ok = False
@@ -609,14 +547,14 @@ def test_open_door_is_win_with_no_goal_tile(command):
 
 
 def test_box_on_target_is_win_with_no_goal_tile():
-    from certgym.generation.mock import mock_spec
-    command = "shove the crate onto the plate"
-    sp = mock_spec(command, seed=0)
+    sp = EnvSpec(Substrate.GRID, ObjectiveSpec(ObjectiveType.BOX_ON_TARGET),
+                 GeneratorSpec(template=Template.OPEN, width=12, height=10, n_boxes=1),
+                 RewardSpec(), horizon=200, seed=0, command="shove the crate onto the plate")
     assert sp.objective.type == ObjectiveType.BOX_ON_TARGET
     lv = materialize(sp)
     assert lv.goal is None and lv.boxes and lv.target is not None
     assert lv.target not in lv.boxes                     # not already satisfied
-    res = certify(lv, GridEngine, GridBFSOracle(), CFG, command=command)
+    res = certify(lv, GridEngine, GridBFSOracle(), CFG)
     assert res.shipped, res.reject_reason
     # the witness ends with a box resting on the plate (which started off the plate,
     # so it was genuinely pushed there — the winning step's event is WIN).

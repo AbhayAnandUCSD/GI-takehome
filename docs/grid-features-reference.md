@@ -4,7 +4,7 @@
 
 Every environment is produced and shipped the same way, regardless of which features it uses:
 
-- **Two representations.** `EnvSpec` = high-level *intent* (an objective/quest + a template + typed knobs) that the LLM (or the offline keyword mock) emits. `Level` = the concrete, materialized world (explicit tiles + placed entities). `materialize(EnvSpec) -> Level` is the deterministic, seeded bridge. The LLM owns *intent*; procedural code owns *that the layout is structurally valid*.
+- **Generation is LLM freeform.** The model **draws** the level directly as ASCII (`generation/freeform.py`); `parse_freeform` turns the drawing into a concrete `Level` (explicit tiles + placed entities). The LLM owns *intent*; the certify gate owns *that the level is valid, solvable, and load-bearing*. (`EnvSpec -> Level` via `materialize` still exists as the deterministic test-only compiler, but no user generation path uses it.)
 - **Determinism.** No wall-clock, no global RNG in `materialize`/`step`; everything uses `random.Random(spec.seed)`. Same spec+seed ⇒ identical level and trajectory.
 - **The certify gate** (cheapest-first, fail-fast; an env `ships` only if every stage passes):
   `static → instantiate → degeneracy_pre → oracle → witness_replay → degeneracy_naive → degeneracy_post → coherence`.

@@ -105,6 +105,14 @@ Make it REAL, not trivial — spread things out so the solution is a journey, no
     DETOUR the agent fetches, then doubles back to the door with it. Same for a box and its plate.
   - Don't cluster all the mechanics next to '@'. Put the objective several moves away.
   - A switch S must be SEALED so a shot is the only way to trigger it — never leave it walkable-to.
+  - LAVA: scattered lava the agent simply steps around is FINE when the command only sets a scene
+    ("a volcano floor", "a room split by a river of lava") — it is atmosphere, and nothing demands it
+    matter. But when the command asks the agent to DODGE / AVOID / CROSS / get PAST the lava, that
+    lava is a promise and it must CUT every short route: if a free row or column still runs straight
+    from '@' to the objective beside your lava, the agent never had to avoid it, and the level is
+    REJECTED as cosmetic. Trace the straight walk FIRST, then plug it. Leave EXACTLY ONE safe way
+    around — lava that seals the objective off completely makes the level unwinnable, rejected just
+    as hard. The target is a forced DETOUR, not a wall.
 
 Worked examples (study the placement — each mechanic is on the only route):
 
@@ -118,12 +126,13 @@ Worked examples (study the placement — each mechanic is on the only route):
       #########
   {"objective": "open_door", "horizon": 120}
 
-  reach_goal — lava walls the direct row, forcing a detour:
+  reach_goal — lava PLUGS the straight walk; the only way past is one row down:
       ###########
-      #@.......G#
-      #.LLLLLLL.#
+      #@...L...G#
+      #....L....#
       #.........#
-      ###########
+      ###########      @ and G share row 1, so the lava must sit IN row 1 (at x=5) and
+                       seal row 2 under it; the forced detour costs 12 instead of 8
   {"objective": "reach_goal", "horizon": 120}
 
   staged shoot — S sealed behind lava, | gates G (a turret is auto-placed to see S):
@@ -618,10 +627,19 @@ def structural_repair(level: Level) -> Tuple[Level, List[str]]:
     level = _ensure_anchor(level, walls, notes)
 
     # 4. hazard-free spine (objective + key + button prerequisites)
+    #
+    # The spine must route AROUND hazards (walls | hazards), never through them. Blocking on
+    # `walls` alone found a path straight THROUGH the lava and then deleted every hazard on
+    # it — which provably forces base_len == ablated_len, so the coherence gate rejected the
+    # hazard as cosmetic 100% of the time and no hazard level could ever ship.
+    # If no hazard-free route exists the hazards SEAL the level: fall back to clearing the
+    # walls-only path so the world stays solvable (certify's oracle is the backstop either way).
     hazards = set(level.hazards)
     spine: Set[Pos] = set()
     for src, dst in _spine_segments(level):
-        path = _bfs_path(src, dst, W, H, walls)
+        path = _bfs_path(src, dst, W, H, walls | hazards)
+        if not path:
+            path = _bfs_path(src, dst, W, H, walls)
         if path:
             spine.update(path)
     cleared = hazards & spine
@@ -781,7 +799,7 @@ def generate_and_certify_freeform(command: str, cfg: RunConfig, seed: int,
         if hybrid:
             level, notes = structural_repair(level)
 
-        cert = certify(level, engine_cls, oracle, cfg, command=command)   # coherence ON
+        cert = certify(level, engine_cls, oracle, cfg, command=command, client=client)   # coherence ON
         if cert.shipped:
             return FreeformResult(command, level, cert, None, "", attempt, True, raw, notes)
         reject_stage, reject_reason = cert.reject_stage, cert.reject_reason

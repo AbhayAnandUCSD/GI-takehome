@@ -55,7 +55,7 @@ class LLMClient:
 
     @property
     def available(self) -> bool:
-        return (not self.cfg.offline) and bool(self.cfg.api_key())
+        return bool(self.cfg.api_key())
 
     def _lazy(self):
         if self._client is None:

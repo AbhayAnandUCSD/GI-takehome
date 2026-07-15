@@ -1,11 +1,11 @@
 """certgym command line — one entrypoint for the whole harness.
 
-    python -m certgym.cli --command "a maze with a locked door and a key"
-    python -m certgym.cli --batch commands.txt --seeds 5
-    python -m certgym.cli --sweep-budget
-    python -m certgym.cli --demo            # tiny offline batch, fast
+Generation is LLM freeform (the model draws the level, the gate certifies it), so an
+OPENAI_API_KEY is required.
 
-Add --offline to force the no-API-key path (deterministic mock generator).
+    python -m certgym.cli --command "a maze with a locked door and a key"
+    python -m certgym.cli --repl
+    python -m certgym.cli --batch commands.txt --seeds 5     # metrics run
 """
 
 from __future__ import annotations
@@ -22,11 +22,7 @@ from .engine.registry import engine_for
 
 def _cfg(args) -> RunConfig:
     cfg = RunConfig()
-    # CLI is the real freeform path → use the LLM requirement extractor for the coherence
-    # answer-key (falls back to the keyword parser automatically when there's no key).
-    over = {"gate_coherence_llm": True}
-    if args.offline:
-        over["offline"] = True
+    over = {}
     if args.model:
         over["model"] = args.model
     if args.out:
@@ -60,20 +56,16 @@ def _quest_line(level) -> str:
     return "quest: " + " -> ".join(" & ".join(_leaf(l) for l in st) for st in stages)
 
 
-def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
-               use_vision_agent: bool = False):
-    from .agent.loop import run_episode
-    from .agent.policy import GreedyPolicy, LLMPolicy, VisionPolicy
+def run_single(command: str, cfg: RunConfig):
     from .generation.freeform import generate_and_certify_freeform
     from .generation.llm_client import LLMClient
-    from .recording.gif import side_by_side
+    from .recording.gif import save_gif
     from .recording.recorder import record_actions
 
     print(f"\n=== command: {command!r} ===")
     client = LLMClient(cfg)
     if not client.available:
-        print("freeform needs an API key — set OPENAI_API_KEY in .env (there is no offline path). "
-              "See docs for the in-browser demo at web/.")
+        print("freeform needs an API key — set OPENAI_API_KEY in .env (generation is LLM-only).")
         return
     print(f"generator: freeform (the model draws the level) · {cfg.model}")
     r = generate_and_certify_freeform(command, cfg, seed=cfg.seed, client=client)
@@ -96,82 +88,32 @@ def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
     eng = engine_cls.instantiate(r.level); eng.reset()
     print("\nlayout:\n" + eng.ascii())
 
-    if use_vision_agent and client.available:
-        policy, who = VisionPolicy(client), f"{cfg.model} VISION policy (plays from pixels)"
-    elif use_llm_agent and client.available:
-        policy, who = LLMPolicy(client), f"{cfg.model} policy"
-    else:
-        policy, who = GreedyPolicy(), "greedy planner"
-    ep = run_episode(engine_cls, r.level, policy, cfg)
-    print(f"\nagent ({who}): {ep.reason} in {ep.steps} steps.")
-
+    # The shipped artifact is the certified env + the oracle's PROOF solution — no agent.
+    # (GI plugs in their own agent to play these certified worlds.)
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     witness = record_actions(engine_cls, r.level, r.cert.witness)
-    agent = record_actions(engine_cls, r.level, ep.actions)
     out = cfg.output_dir / f"single_{_slug(command)}.gif"
-    side_by_side(witness, agent, out, labels=("oracle (proof)", f"agent · {ep.reason}"))
-    print(f"saved {out}  (left = oracle's proof solution, right = agent playing)")
+    save_gif(witness.frames, out)
+    print(f"saved {out}  (the oracle's certified proof solution)")
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="certgym", description="Certified 2D environment harness.")
+    p = argparse.ArgumentParser(prog="certgym", description="Certified 2D environment harness (LLM freeform).")
     p.add_argument("--command", help="generate, certify and play a single env from this text")
     p.add_argument("--batch", nargs="?", const="commands.txt",
-                   help="run a batch from a commands file (default commands.txt)")
+                   help="run the metrics batch from a commands file (default commands.txt)")
     p.add_argument("--seeds", type=int, default=1, help="envs per command (batch)")
     p.add_argument("--samples", type=int, default=8, help="demo GIFs to save (batch)")
-    p.add_argument("--workers", type=int, default=6, help="parallel generation workers (online)")
-    p.add_argument("--sweep-budget", action="store_true", help="oracle budget vs solvable-rate sweep")
-    p.add_argument("--freeform", help="freeform: the LLM DRAWS the level directly (needs API key), then certify + play")
-    p.add_argument("--hybrid", action="store_true",
-                   help="with --freeform: apply structural_repair (connectivity/hazard fix) to the drawing")
-    p.add_argument("--bakeoff", nargs="?", const="commands.txt",
-                   help="DSL vs freeform vs freeform+structural-repair, one certify gate (needs API key)")
-    p.add_argument("--hybrid-analysis", action="store_true",
-                   help="zero-API: re-score saved freeform drawings with vs without structural_repair")
-    p.add_argument("--vision-eval", action="store_true",
-                   help="measure a vision policy (plays from pixels) vs the code oracle on certified envs")
+    p.add_argument("--workers", type=int, default=6, help="parallel generation workers")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
-    p.add_argument("--llm-agent", action="store_true", help="let the LLM policy play (default: greedy planner)")
-    p.add_argument("--vision-agent", action="store_true",
-                   help="let a VISION policy play from rendered pixels (with --command / --freeform)")
-    p.add_argument("--demo", action="store_true", help="fast offline demo batch")
-    p.add_argument("--offline", action="store_true", help="force offline (mock generator, no API)")
     p.add_argument("--model", help="override LLM model id")
     p.add_argument("--out", help="output directory (default ./outputs)")
     args = p.parse_args(argv)
     cfg = _cfg(args)
 
-    if args.sweep_budget:
-        from .pipeline.sweep import sweep_budget
-        sweep_budget(cfg)
-        return
-
-    if args.hybrid_analysis:
-        from .pipeline.freeform_bakeoff import run_hybrid_analysis
-        run_hybrid_analysis(cfg)
-        return
-
-    if args.vision_eval:
-        from .pipeline.vision_eval import run_vision_eval
-        run_vision_eval(cfg)
-        return
-
-    if args.freeform:
-        from .pipeline.freeform_bakeoff import run_single_freeform
-        run_single_freeform(args.freeform, cfg, use_llm_agent=args.llm_agent,
-                            use_vision_agent=args.vision_agent, hybrid=args.hybrid)
-        return
-
-    if args.bakeoff is not None:
-        from .pipeline.freeform_bakeoff import run_bakeoff
-        cmds = _read_commands(args.bakeoff)
-        run_bakeoff(cmds, cfg, seeds=args.seeds, samples=args.samples)
-        return
-
     if args.repl:
-        print("certgym REPL — type a command to build+certify+play an env (blank/'q' to quit).")
-        print(f"generator: {'offline mock' if cfg.offline else cfg.model}\n")
+        print("certgym REPL — type a command to draw+certify an env, saving the oracle proof (blank/'q' to quit).")
+        print(f"generator: freeform · {cfg.model}\n")
         while True:
             try:
                 cmd = input("env> ").strip()
@@ -180,25 +122,16 @@ def main(argv=None):
             if not cmd or cmd.lower() in ("q", "quit", "exit"):
                 break
             try:
-                run_single(cmd, cfg, use_llm_agent=args.llm_agent)
+                run_single(cmd, cfg)
             except Exception as e:  # noqa: BLE001
                 print(f"  error: {e!r}")
         return
 
     if args.command:
-        run_single(args.command, cfg, use_llm_agent=args.llm_agent,
-                   use_vision_agent=args.vision_agent)
+        run_single(args.command, cfg)
         return
 
     from .pipeline.run_batch import run_batch
-    if args.demo:
-        cmds = ["a twisty maze to the exit", "find the key to unlock the door",
-                "collect all the coins", "carry the can to the target across the lava",
-                "cross the room full of hazards to the goal"]
-        cfg = dataclasses.replace(cfg, offline=True)
-        run_batch(cmds, cfg, n_seeds=1, save_samples=5)
-        return
-
     cmds = _read_commands(args.batch or "commands.txt")
     run_batch(cmds, cfg, n_seeds=args.seeds, save_samples=args.samples, workers=args.workers)
 

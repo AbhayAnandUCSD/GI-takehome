@@ -1,10 +1,14 @@
-"""Batch orchestrator: commands -> generate -> certify -> play -> measure.
+"""Batch orchestrator: commands -> freeform generate -> certify -> measure.
 
-Produces the headline deliverables: a metrics funnel (validity / solvability /
-repair-lift / agent-success), diversity numbers, demonstration GIFs (oracle
-witness beside the agent's attempt), a machine-readable ledger of every
-(env, goal, reward) triple, and a concrete RM-bridge sample — the per-step
-(frame, state, reward) tuples that are exactly the labelled data GI wants.
+Produces the headline deliverables: a certification funnel (validity / solvability /
+repair-lift / coherence), diversity numbers, demonstration GIFs of the ORACLE's
+certified proof solution, a machine-readable ledger of every (env, goal) it shipped,
+and a concrete RM-bridge sample — the per-step (frame, state, reward) tuples that are
+exactly the labelled data GI wants.
+
+Generation is LLM freeform (the model draws the level, the gate certifies it), so this
+needs an OPENAI_API_KEY. There is no built-in agent: the shipped artifact is the
+certified env plus the oracle's proof solution — GI plugs in their own agent.
 """
 
 from __future__ import annotations
@@ -13,140 +17,138 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List
 
-import imageio.v2 as imageio
 from PIL import Image
 
+from ..checks.pipeline import CertResult
 from ..config import RunConfig
 from ..dsl.schema import Substrate, derive_mechanics
 from ..engine.registry import engine_for
+from ..generation.freeform import FreeformResult, generate_and_certify_freeform
 from ..generation.llm_client import LLMClient
-from ..generation.repair import GenResult, generate_and_certify
-from ..metrics.diversity import coverage, spec_distance
+from ..metrics.diversity import coverage
 from ..metrics.funnel import build_funnel, compute_repair_lift
 from ..metrics.table import render_markdown
-from ..recording.gif import save_gif, side_by_side
+from ..recording.gif import save_gif
 from ..recording.recorder import record_actions
 
 
 @dataclass
-class EnvOutcome:
-    gen: GenResult
-    agent_success: Optional[bool] = None
-    agent_steps: int = 0
-    agent_reason: str = ""
-
-
-@dataclass
 class BatchReport:
-    outcomes: List[EnvOutcome]
+    results: List[FreeformResult]
     markdown: str
     out_dir: Path
 
 
+def _objective_label(level) -> str:
+    """Human-readable win description from a freeform Level (staged quests included)."""
+    stages = level.resolved_stages()
+    leaves = [leaf for st in stages for leaf in st]
+    if len(leaves) == 1:
+        return leaves[0].type.value
+    return " -> ".join(" & ".join(l.type.value for l in st) for st in stages)
+
+
+def _cert_or_stub(r: FreeformResult) -> CertResult:
+    """Freeform can fail before certify (LLM/parse error) — represent that as a
+    rejected CertResult so the funnel still accounts for it."""
+    if r.cert is not None:
+        return r.cert
+    return CertResult(shipped=False, level=r.level, stages=[],
+                      reject_stage=r.reject_stage or "generate",
+                      reject_reason=r.reject_reason)
+
+
 def run_batch(commands: List[str], cfg: RunConfig, *, n_seeds: int = 1,
-              play: bool = True, save_samples: int = 8, workers: int = 6,
+              save_samples: int = 8, workers: int = 6,
               substrate: Substrate = Substrate.GRID,
               progress: Callable[[str], None] = print) -> BatchReport:
-    from ..agent.loop import run_episode
-    from ..agent.policy import GreedyPolicy
+    client = LLMClient(cfg)
+    if not client.available:
+        progress("freeform batch needs an API key — set OPENAI_API_KEY in .env. "
+                 "(Generation is LLM-only; there is no offline path.)")
+        return BatchReport([], "", cfg.output_dir)
 
     tasks = [(cmd, seed) for cmd in commands for seed in range(n_seeds)]
-    client = LLMClient(cfg)
-    progress(f"generating + certifying {len(tasks)} envs "
-             f"({'offline mock' if not client.available else cfg.model}, {workers} workers)...")
+    progress(f"generating + certifying {len(tasks)} freeform envs "
+             f"({cfg.model}, {workers} workers)...")
 
     def work(task):
         cmd, seed = task
-        return generate_and_certify(cmd, cfg, seed, substrate=substrate, client=client)
+        return generate_and_certify_freeform(cmd, cfg, seed, client=client)
 
-    if workers > 1 and client.available:
+    if workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            gens: List[GenResult] = list(ex.map(work, tasks))
-    else:  # offline is CPU-bound; threads don't help and keep logs clean
+            gens: List[FreeformResult] = list(ex.map(work, tasks))
+    else:
         gens = [work(t) for t in tasks]
 
     engine_cls = engine_for(substrate)
-    outcomes: List[EnvOutcome] = []
-    for g in gens:
-        oc = EnvOutcome(gen=g)
-        if play and g.shipped:
-            ep = run_episode(engine_cls, g.level, GreedyPolicy(), cfg)
-            oc.agent_success, oc.agent_steps, oc.agent_reason = ep.success, ep.steps, ep.reason
-        outcomes.append(oc)
-
-    shipped = [o for o in outcomes if o.gen.shipped]
-    progress(f"shipped {len(shipped)}/{len(outcomes)} envs.")
+    shipped = [g for g in gens if g.shipped]
+    progress(f"shipped {len(shipped)}/{len(gens)} envs.")
 
     # ---- metrics --------------------------------------------------------- #
-    funnel = build_funnel([o.gen.cert for o in outcomes])
-    first_try = sum(1 for o in shipped if o.gen.shipped_first_try)
-    repair = compute_repair_lift(first_try, len(shipped), len(outcomes))
-    cov = coverage([o.gen.level for o in shipped], [o.gen.spec for o in shipped])
-    dist = spec_distance([o.gen.spec for o in shipped])
-    attempted = sum(1 for o in shipped if o.agent_success is not None)
-    solved = sum(1 for o in shipped if o.agent_success)
-    agent_stats = {"attempted": attempted, "solved": solved,
-                   "rate": (solved / attempted) if attempted else 0.0}
+    funnel = build_funnel([_cert_or_stub(g) for g in gens])
+    first_try = sum(1 for g in shipped if g.attempts == 0)
+    repair = compute_repair_lift(first_try, len(shipped), len(gens))
+    cov = coverage([g.level for g in shipped], [])   # freeform has no specs
+    cov["template_dist"] = {}                        # (template is a knob-era concept)
 
-    md = render_markdown(funnel, cov, dist, agent_stats, repair,
-                         title=f"Certification Metrics ({len(outcomes)} envs)")
+    md = render_markdown(funnel, cov, {}, agent_stats=None, repair=repair,
+                         title=f"Certification Metrics ({len(gens)} freeform envs · {cfg.model})")
 
     out = cfg.output_dir
     out.mkdir(parents=True, exist_ok=True)
     (out / "metrics.md").write_text(md)
-    _write_ledger(out / "records.json", outcomes)
+    _write_ledger(out / "records.json", gens)
 
-    # ---- demonstration GIFs (diverse sample) ----------------------------- #
+    # ---- demonstration GIFs: the ORACLE's certified proof solution ------- #
     gif_dir = out / "gifs"
     gif_dir.mkdir(exist_ok=True)
-    for i, o in enumerate(_diverse_sample(shipped, save_samples)):
-        _save_demo(engine_cls, o, gif_dir, i, cfg, progress)
+    for i, g in enumerate(_diverse_sample(shipped, save_samples)):
+        _save_proof(engine_cls, g, gif_dir, i, progress)
 
     # ---- RM-bridge sample (one env's per-step tuples + frames) ----------- #
     if shipped:
         _save_rm_bridge(engine_cls, shipped[0], out / "rm_bridge", progress)
 
-    progress(f"wrote {out/'metrics.md'} , {save_samples} demo GIFs, ledger + RM-bridge sample.")
-    return BatchReport(outcomes, md, out)
+    progress(f"wrote {out/'metrics.md'} , {save_samples} proof GIFs, ledger + RM-bridge sample.")
+    return BatchReport(gens, md, out)
 
 
 # --------------------------------------------------------------------------- #
-def _diverse_sample(shipped: List[EnvOutcome], k: int) -> List[EnvOutcome]:
+def _diverse_sample(shipped: List[FreeformResult], k: int) -> List[FreeformResult]:
     seen, picked, rest = set(), [], []
-    for o in shipped:
-        combo = frozenset(m.value for m in derive_mechanics(o.gen.level))
-        (picked if combo not in seen else rest).append(o)
+    for g in shipped:
+        combo = frozenset(m.value for m in derive_mechanics(g.level))
+        (picked if combo not in seen else rest).append(g)
         seen.add(combo)
         if len(picked) >= k:
             break
     return (picked + rest)[:k]
 
 
-def _save_demo(engine_cls, o: EnvOutcome, gif_dir: Path, i: int, cfg, progress):
-    lvl = o.gen.level
+def _save_proof(engine_cls, g: FreeformResult, gif_dir: Path, i: int, progress):
+    """Save the oracle's certified proof solution as a single GIF (no agent)."""
+    lvl = g.level
     tag = "-".join(m.value for m in derive_mechanics(lvl)) or "nav"
     try:
-        witness = record_actions(engine_cls, lvl, o.gen.cert.witness)
-        from ..agent.loop import run_episode
-        from ..agent.policy import GreedyPolicy
-        ep = run_episode(engine_cls, lvl, GreedyPolicy(), cfg)
-        agent = record_actions(engine_cls, lvl, ep.actions)
-        side_by_side(witness, agent, gif_dir / f"{i:02d}_{o.gen.spec.objective.type.value}_{tag[:24]}.gif",
-                     labels=("oracle (proof)", f"agent ({ep.reason})"))
+        witness = record_actions(engine_cls, lvl, g.cert.witness)
+        obj = _objective_label(lvl).replace(" ", "").replace("->", "-")[:24]
+        save_gif(witness.frames, gif_dir / f"{i:02d}_{obj}_{tag[:24]}.gif")
     except Exception as e:  # noqa: BLE001
         progress(f"  [gif {i} skipped: {e!r}]")
 
 
-def _save_rm_bridge(engine_cls, o: EnvOutcome, d: Path, progress):
+def _save_rm_bridge(engine_cls, g: FreeformResult, d: Path, progress):
     """Dump the (frame, state, event, reward, action) tuples for one env — the
     exact code-truth -> pixel labels for reward-model training."""
     d.mkdir(parents=True, exist_ok=True)
     frames_dir = d / "frames"
     frames_dir.mkdir(exist_ok=True)
     try:
-        traj = record_actions(engine_cls, o.gen.level, o.gen.cert.witness)
+        traj = record_actions(engine_cls, g.level, g.cert.witness)
         rows = []
         for t, frame in enumerate(traj.frames):
             fp = frames_dir / f"f{t:03d}.png"
@@ -161,8 +163,8 @@ def _save_rm_bridge(engine_cls, o: EnvOutcome, d: Path, progress):
                 "reward_dense_logged": traj.dense[t - 1] if t > 0 else 0.0,
             })
         (d / "tuples.json").write_text(json.dumps({
-            "command": o.gen.command,
-            "objective": o.gen.spec.objective.type.value,
+            "command": g.command,
+            "objective": _objective_label(g.level),
             "note": "reward_sparse is the canonical training truth; reward_dense_logged is a "
                     "separate channel and is NOT an optimization target.",
             "steps": rows,
@@ -171,23 +173,20 @@ def _save_rm_bridge(engine_cls, o: EnvOutcome, d: Path, progress):
         progress(f"  [rm-bridge skipped: {e!r}]")
 
 
-def _write_ledger(path: Path, outcomes: List[EnvOutcome]):
+def _write_ledger(path: Path, gens: List[FreeformResult]):
     rows = []
-    for o in outcomes:
-        g = o.gen
+    for g in gens:
+        cert = g.cert
         rows.append({
             "command": g.command,
-            "seed": g.spec.seed,
+            "seed": g.level.seed if g.level is not None else None,
             "shipped": g.shipped,
             "attempts": g.attempts,
-            "reject_stage": g.cert.reject_stage,
-            "reject_reason": g.cert.reject_reason if not g.shipped else "",
-            "objective": g.spec.objective.type.value,
-            "mechanics": [m.value for m in derive_mechanics(g.level)],
-            "solution_len": g.cert.solution_len,
-            "oracle_expanded": g.cert.oracle_result.expanded if g.cert.oracle_result else 0,
-            "agent_success": o.agent_success,
-            "agent_steps": o.agent_steps,
-            "spec": g.spec.to_dict(),
+            "reject_stage": (cert.reject_stage if cert is not None else g.reject_stage),
+            "reject_reason": ("" if g.shipped else (cert.reject_reason if cert is not None else g.reject_reason)),
+            "objective": _objective_label(g.level) if g.level is not None else "?",
+            "mechanics": [m.value for m in derive_mechanics(g.level)] if g.level is not None else [],
+            "solution_len": cert.solution_len if cert is not None else 0,
+            "oracle_expanded": (cert.oracle_result.expanded if cert is not None and cert.oracle_result else 0),
         })
     path.write_text(json.dumps(rows, indent=2))

@@ -61,7 +61,7 @@ def health() -> Dict[str, Any]:
     from ..config import RunConfig
 
     cfg = RunConfig()
-    return {"ok": True, "llm": (not cfg.offline) and bool(cfg.api_key()), "offline": bool(cfg.offline)}
+    return {"ok": True, "llm": bool(cfg.api_key())}
 
 # session_id -> {"level", "engine_cls", "human", "steps"}. Capped LRU so a long-
 # running server can't grow without bound.
@@ -110,49 +110,10 @@ def _objective_label(level) -> str:
     return " -> ".join(" & ".join(l.type.value for l in st) for st in stages)
 
 
-def _generate_offline(prompt: str, seed: int) -> Dict[str, Any]:
-    """The deterministic knob path (mock keyword spec -> materialize -> certify), no API key needed.
-    Kept for the endpoint tests and as the no-key server fallback; the browser's own in-browser JS
-    handles the no-key UI. (Slated for /archive once the requirement extractor goes LLM-based.)"""
-    from ..config import RunConfig
-    from ..dsl.schema import derive_mechanics
-    from ..engine.registry import engine_for
-    from ..generation.repair import generate_and_certify
-    from ..recording.recorder import record_actions
-
-    cfg = dataclasses.replace(RunConfig(), offline=True, seed=seed)
-    r = generate_and_certify(prompt, cfg, seed=seed)
-    funnel = [{"stage": s.stage, "passed": bool(s.passed), "costMs": round(s.cost_ms, 1),
-               "reason": s.detail.get("reason", "")} for s in r.cert.stages]
-    out: Dict[str, Any] = {
-        "ok": True, "shipped": bool(r.shipped), "prompt": prompt, "seed": seed, "offline": True,
-        "attempts": r.attempts, "funnel": funnel,
-        "objective": r.spec.objective.type.value, "template": r.spec.generator.template.value,
-    }
-    if not r.shipped:
-        out.update({"rejectStage": r.cert.reject_stage, "rejectReason": r.cert.reject_reason})
-        return out
-    engine_cls = engine_for(r.spec.substrate)
-    eng = engine_cls.instantiate(r.level); eng.reset()
-    traj = record_actions(engine_cls, r.level, r.cert.witness)
-    sid = uuid.uuid4().hex
-    _put_session(sid, {"level": r.level, "engine_cls": engine_cls, "human": None, "steps": 0})
-    out.update({
-        "session": sid, "width": r.level.width, "height": r.level.height, "horizon": r.spec.horizon,
-        "mechanics": [m.value for m in derive_mechanics(r.level)] or ["nav"],
-        "solutionLen": r.cert.solution_len, "ascii": eng.ascii(),
-        "solveFrames": [_png_b64(f) for f in traj.frames], "solveSuccess": bool(traj.success),
-    })
-    return out
-
-
-# The web UI's LLM path is FREEFORM: the model DRAWS the level (ASCII), a conversational verify loop
-# repairs it against the certify gate, and only a SOLVABLE + LOAD-BEARING world ships. The frontend
-# sends offline:false when a key is configured (auto-detected via /api/health) and offline:true
-# otherwise — so this dispatches to freeform online, the deterministic knob path offline.
+# The web UI's generation path is FREEFORM: the model DRAWS the level (ASCII), a conversational
+# verify loop repairs it against the certify gate, and only a SOLVABLE + LOAD-BEARING world ships.
+# Generation is LLM-only, so an OPENAI_API_KEY must be configured server-side.
 def generate(body: Dict[str, Any]) -> Dict[str, Any]:
-    import os
-
     from ..config import RunConfig
     from ..dsl.schema import Substrate, derive_mechanics
     from ..engine.registry import engine_for
@@ -167,16 +128,13 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
         seed = int(body.get("seed", 0))
     except (TypeError, ValueError):
         seed = 0
-    if bool(body.get("offline", False)):
-        return _generate_offline(prompt, seed)
 
-    model = os.environ.get("OPENAI_MODEL") or "gpt-5.6-terra"
-    cfg = dataclasses.replace(RunConfig(), offline=False, seed=seed, model=model, max_repairs=6,
-                              gate_coherence_llm=True)
+    cfg = dataclasses.replace(RunConfig(), seed=seed, max_repairs=6)
+    model = cfg.model
     client = LLMClient(cfg)
     if not client.available:
         return {"ok": False,
-                "error": "freeform needs OPENAI_API_KEY set server-side (offline uses the in-browser demo)"}
+                "error": "freeform needs OPENAI_API_KEY set server-side (generation is LLM-only)"}
 
     r = generate_and_certify_freeform(prompt, cfg, seed, client, hybrid=True)
 
@@ -192,7 +150,6 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
         "shipped": bool(r.shipped),
         "prompt": prompt,
         "seed": seed,
-        "offline": False,
         "attempts": r.attempts,
         "funnel": funnel,
         "objective": _objective_label(r.level) if r.level is not None else "?",
