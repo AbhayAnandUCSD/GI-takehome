@@ -40,6 +40,7 @@
   .ph { line-height:1; }
   @keyframes cgPulse { 0%,100% { opacity:.55; } 50% { opacity:1; } }
   @keyframes cgSpin { to { transform:rotate(360deg); } }
+  @keyframes cgToast { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
   .cg-tip { position:absolute; bottom:calc(100% + 9px); left:50%; transform:translateX(-50%) translateY(4px); opacity:0; pointer-events:none; white-space:nowrap; transition:opacity .14s ease, transform .14s ease; z-index:30; }
   .cg-badge:hover .cg-tip { opacity:1; transform:translateX(-50%) translateY(0); }
   .cg-card:hover .cg-card-play { opacity:1; }
@@ -50,6 +51,14 @@
 </style>
 </helmet>
 <div style="min-height:100vh; display:flex; flex-direction:column; font-family:var(--font-body); color:var(--color-text);">
+
+  <!-- rate-limit notice: /api/generate spends real money, so it throttles. A Generate
+       button that silently does nothing reads as a broken site — say why, then vanish. -->
+  <div style="{{ toastStyle }}">
+    <i class="ph ph-hourglass-medium" style="font-size:15px; color:var(--color-accent-400); flex:none; margin-top:1px;"></i>
+    <span>{{ toastText }}</span>
+  </div>
+
 
   <!-- ============ HERO ============ -->
   <section data-screen-label="Home" style="position:relative; min-height:100vh; display:flex; flex-direction:column; padding:26px 24px 30px; overflow:hidden; background:radial-gradient(150% 100% at 50% 0%, #241a10 0%, #15100b 55%, #0e0a06 100%);">
@@ -228,6 +237,7 @@ class Component extends DCLogic {
       askOpen: false,      // the "what can I ask for?" disclosure
       busy: false,         // conjuring — the parchment shows its loading state
       busyLabel: "",
+      toast: null,         // {text} — rate-limit notice, self-dismisses
       mode: "replay",      // "replay" = watch the oracle's proof | "play" = you have the controls
       hud: null,           // {t, horizon, stage, nStages, ranged} while playing
       outcome: null,       // null | "win" | "dead" | "timeout"
@@ -291,6 +301,7 @@ class Component extends DCLogic {
 
   componentWillUnmount() {
     clearTimeout(this._t); clearTimeout(this._t2); clearTimeout(this._t3); clearTimeout(this._t4);
+    clearTimeout(this._toastT);
     if (this._go) { window.removeEventListener("wheel", this._go); window.removeEventListener("keydown", this._go); window.removeEventListener("touchmove", this._go); }
     if (this._onKeyDown) window.removeEventListener("keydown", this._onKeyDown);
     if (this._boundCanvas) {
@@ -503,7 +514,10 @@ class Component extends DCLogic {
     this._epoch = (this._epoch || 0) + 1;
     this.setState({ mode: "replay", outcome: null, hud: null });
     if (this.state.engine === "llm" && this.state.llmReady) return this.generateLLM(prompt);
+    this.generateBrowser(prompt);
+  }
 
+  generateBrowser(prompt) {
     // The in-browser path (generate -> materialize -> certify -> BFS oracle -> repair) is
     // SYNCHRONOUS and blocks the main thread, so a plain setState would never paint the
     // spinner before the freeze. Show it, then hand the browser TWO frames to actually
@@ -526,12 +540,28 @@ class Component extends DCLogic {
   // model, materializes + certifies server-side, and returns the certified oracle
   // solution as pre-rendered PNG frames (same renderer, just server-side). We animate
   // those on the parchment — no coupling to the browser engine's internal shape.
+  // A rate-limit notice. The public /api/generate spends real money, so it throttles —
+  // and a Generate button that silently does nothing reads as a broken site. Say why.
+  showToast(text) {
+    clearTimeout(this._toastT);
+    this.setState({ toast: { text } });
+    this._toastT = setTimeout(() => this.setState({ toast: null }), 5000);
+  }
+
   generateLLM(prompt) {
     this.setState({ busy: true, busyLabel: "the model is drawing…", meta: "asking the model…", prompt, hasWorld: true, chips: [] });
     fetch("api/generate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, offline: false, seed: 0 }),
     }).then((r) => r.json()).then((j) => {
+      if (j && j.rateLimited) {
+        // Don't strand them: fall back to the in-browser generator so they still get a
+        // world, and say plainly why this one isn't the model's.
+        this.showToast(j.error || "Rate limited — try again shortly.");
+        this.setState({ busy: false, meta: "rate limited — conjured in-browser instead" },
+          () => this.generateBrowser(prompt));
+        return;
+      }
       if (!j || !j.ok) { this.setState({ busy: false, meta: (j && j.error) || "generation failed" }); return; }
       if (!j.shipped) { this.setState({ busy: false, meta: "rejected at " + (j.rejectStage || "?") + ": " + (j.rejectReason || "") }); return; }
       const chips = this.mechanicChips(j);
@@ -1071,6 +1101,10 @@ class Component extends DCLogic {
       bookStageStyle, screenStageStyle, composerStyle, infoStyle, emptyStyle, dotStyle, canvasStyle,
       busyStyle, busyLabel: this.state.busyLabel, submitStyle, submitIcon, submitLabel,
       playCtaStyle, legendStyle, legendText, hudText, hudStyle,
+      toastStyle: this.state.toast
+        ? "position:fixed; top:18px; right:18px; z-index:99; max-width:330px; display:flex; align-items:flex-start; gap:9px; padding:11px 14px; border-radius:12px; border:1px solid var(--color-accent-700); background:linear-gradient(#2a1d0d, #1d1409); color:var(--color-accent-100); font-size:12.5px; line-height:1.45; box-shadow:0 14px 38px rgba(0,0,0,.55); animation:cgToast .28s cubic-bezier(.2,.7,.2,1);"
+        : "display:none;",
+      toastText: this.state.toast ? this.state.toast.text : "",
       bannerStyle, bannerTitle, bannerTitleStyle, bannerBody, bannerBodyStyle, bannerBtnStyle,
       onPlayCta: () => this.enterPlay(),
       onRestart: () => this.restart(),
