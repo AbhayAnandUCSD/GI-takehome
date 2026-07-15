@@ -11,9 +11,20 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 
 <p align="center"><b>▶ Live demo &amp; write-up: <a href="https://abhayanand.com/generalintuition">abhayanand.com/generalintuition</a></b></p>
 
-<p align="center"><img src="assets/grid_aim_shoot.gif" width="72%"/></p>
+<table align="center">
+<tr>
+<td width="50%" align="center"><img src="web/assets/hero_left.gif" width="100%"/></td>
+<td width="50%" align="center"><img src="web/assets/hero_right.gif" width="100%"/></td>
+</tr>
+<tr>
+<td align="center"><code>"the switch sits across a lava moat,<br>shoot it to unseal the door"</code></td>
+<td align="center"><code>"a grand vault: two keys, a shoot-switch,<br>and the loot, then escape"</code></td>
+</tr>
+</table>
+
 <p align="center"><em>One command → a certified world, solved by the <b>proof oracle</b> (a complete BFS).<br>
-Here: <code>"shoot the switch across the lava, then reach the exit"</code> — a 2-axis <b>mouse-aim</b> dials in and fires.</em></p>
+Left: a 2-axis <b>mouse-aim</b> dials in and fires across lava the agent cannot walk.<br>
+Right: it composes — a staged quest whose every mechanic the gate proved <b>load-bearing</b>.</em></p>
 
 ---
 
@@ -126,7 +137,8 @@ certgym/
   pipeline/     run_batch.py (the metrics run)
   web/          server.py (local UI + freeform /api) · __main__
   cli.py
-library/gold/   curated, certified worlds (spec · witness · coherence · level.png · play.gif)
+scripts/        build_showcase.py (bakes the frontend's 50-world archive from the pool)
+web/            the Book of Worlds frontend (deployed to Pages) · assets/ the baked worlds
 docs/           grid-features-reference.md
 ```
 
