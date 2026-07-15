@@ -6,10 +6,9 @@ generator knobs). It sees ONLY the command — never the generated level — so 
 answer-key stays structurally independent of the (also-LLM) generator, which is
 what makes the coherence cross-check meaningful.
 
-Each ``Requirement`` carries whether it must be ``load_bearing`` (it has to matter to
-the solution), whether the prompt asserts ``necessity`` (it is the *only* way — a
-strictly stronger claim), and whether the intent is ``unsatisfiable`` under the
-substrate's semantics (e.g. "cross the lava" when grid hazards are instant death). The
+Each ``Requirement`` carries whether it must be ``load_bearing`` (necessary to the
+solution) and whether the intent is ``unsatisfiable`` under the substrate's
+semantics (e.g. "cross the lava" when grid hazards are instant death). The
 coherence audit (``checks/coherence.py``) consumes these against a concrete
 ``Level`` and *proves* each one load-bearing via the complete BFS ablation — so the
 LLM only decides *what* to check; the certification rigor is unchanged.
@@ -50,12 +49,6 @@ class Requirement:
     unsatisfiable: bool = False          # intent can't be met under substrate semantics
     note: str = ""
     depends_on: Tuple[RequirementKind, ...] = ()
-    # The prompt asserts this mechanic is the ONLY way through ("the sole route", "walled
-    # off", "sealed", "no other path"). A strictly STRONGER claim than ``load_bearing``:
-    # load_bearing asks "does it matter?" (a portal that merely saves ticks passes);
-    # necessity asks "is the goal UNREACHABLE without it?". Defaults False, so a prompt
-    # that makes no such claim is audited exactly as before.
-    necessity: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,9 +123,7 @@ _FEATURE_CATALOG = {
     RequirementKind.CHASE_ENEMY:
         "a HOMING enemy that actively pursues the agent (hunts / chases / stalks / homes / pursues).",
     RequirementKind.TELEPORTER_USED:
-        "a PORTAL / teleporter / warp linking two cells: a route the solution takes because it is "
-        "shorter — and, when the command says the destination is sealed / the portal is the sole "
-        "way in, the ONLY route (that is a necessity claim; see `necessity` below).",
+        "a PORTAL / teleporter / warp that is the (near-)shortest route into an otherwise sealed area.",
     RequirementKind.COLLECT_N:
         "the agent must COLLECT all pickups (coins / gems / pickups) — an objective. Set count if named.",
     RequirementKind.CARRY_ITEM:
@@ -175,22 +166,10 @@ each feature you emit becomes a REQUIRED check — a feature that isn't really a
 falsely reject a correct level, while missing one lets a cosmetic level ship. When a detail is just \
 theme/flavor rather than a real mechanic the user wants, leave it out.
 
-For each requirement emit: `kind`, `load_bearing` (must it matter to the win?), `necessity`, \
-`unsatisfiable` (is the literal intent impossible under the feature semantics above, e.g. walking \
-across lethal lava?), `count` (only if the command names a number, e.g. "two doors" -> 2, else \
-null), and a short `note`. Also emit ordered `stages` (groups of kinds) only for an \
-explicitly-staged quest, else [].
-
-`necessity` is a STRICTLY STRONGER claim than `load_bearing`, and you must only set it when the \
-command ASSERTS IT IN WORDS. It means: without this mechanic the objective is literally \
-UNREACHABLE — not merely slower, longer, or harder. Set necessity=true when the command says the \
-mechanic is the ONLY way ("the sole way in", "the only route", "the only way to reach it", "no \
-other path", "there is no way around") or that the target is OTHERWISE CUT OFF ("walled off", \
-"sealed", "sealed vault", "unreachable except by...", "cut off from the rest"). Set \
-necessity=false — the default — for a mechanic that is merely useful, faster, or a shortcut \
-("warp across the room", "a portal saves time", "use the teleporter", "slide over the ice"), \
-however emphatically the command recommends it. When in doubt, false: a false necessity claim \
-makes the gate reject a level the user would have accepted."""
+For each requirement emit: `kind`, `load_bearing` (must it be necessary to win?), `unsatisfiable` \
+(is the literal intent impossible under the feature semantics above, e.g. walking across lethal \
+lava?), `count` (only if the command names a number, e.g. "two doors" -> 2, else null), and a short \
+`note`. Also emit ordered `stages` (groups of kinds) only for an explicitly-staged quest, else []."""
 
 
 def _req_schema() -> dict:
@@ -207,13 +186,11 @@ def _req_schema() -> dict:
                     "properties": {
                         "kind": {"type": "string", "enum": kinds},
                         "load_bearing": {"type": "boolean"},
-                        "necessity": {"type": "boolean"},
                         "unsatisfiable": {"type": "boolean"},
                         "count": {"type": ["integer", "null"]},
                         "note": {"type": "string"},
                     },
-                    "required": ["kind", "load_bearing", "necessity", "unsatisfiable",
-                                 "count", "note"],
+                    "required": ["kind", "load_bearing", "unsatisfiable", "count", "note"],
                 },
             },
             "stages": {
@@ -249,7 +226,6 @@ def _extract_llm(command: str, substrate: Substrate, client: Any) -> Requirement
             kind=kind,
             count=item.get("count"),
             load_bearing=bool(item.get("load_bearing", True)),
-            necessity=bool(item.get("necessity", False)),
             unsatisfiable=bool(item.get("unsatisfiable", False)),
             note=str(item.get("note", "")),
         ))
