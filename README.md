@@ -61,18 +61,22 @@ Because the model draws freely, most raw drawings are broken or lazy — which i
 
 ---
 
-## The gate asks two questions
+## The gate — 8 checks, cheapest-first, fail-fast
 
-An environment ships only if the answer to **both** is yes. The grid oracle is a **complete** breadth-first search over the finite state space, so both answers are **proofs**, not heuristics.
+An env ships only if it clears **all 8**. They run in order and bail on the first failure (cheap structural checks before the expensive search). Each answers one of two questions — **is it real?** (valid + provably solvable) or **is winning it earned?** (non-trivial + every mechanic load-bearing) — and because the grid oracle is a **complete** BFS, the answers are *proofs*, not heuristics.
 
-### 1 · Is it *real*? &nbsp;(valid + provably solvable)
-- **static / instantiate** — well-formed: one agent, bounded horizon, a goal predicate that evaluates without error.
-- **oracle** — the complete BFS returns a **shortest winning witness**, or proves the level UNSOLVABLE.
-- **witness-replay** — that witness is re-executed on a *fresh* engine and must reach a win. A bad proof can never ship.
+| # | Stage | What it checks | Asks |
+| :---: | --- | --- | :---: |
+| 1 | `static` | well-formed: exactly one agent, valid glyphs, bounded horizon, a goal predicate that parses | real? |
+| 2 | `instantiate` | the engine builds, resets, and evaluates the predicate/observation with no error | real? |
+| 3 | `degeneracy_pre` | the start state doesn't *already* satisfy the objective (nothing to do) | earned? |
+| 4 | `oracle` | a **complete BFS** returns a shortest winning **witness**, or proves the level UNSOLVABLE | real? |
+| 5 | `witness_replay` | that witness, replayed on a **fresh** engine, actually reaches a win — a bad proof can't ship | real? |
+| 6 | `degeneracy_naive` | no brain-dead baseline (do-nothing / walk-at-goal) already wins it — the mechanics must matter | earned? |
+| 7 | `degeneracy_post` | the shortest solution is long enough (≥ a minimum × number of stages) — not solved in a move or two | earned? |
+| 8 | `coherence` | **ablation** — delete each requested mechanic's affordance and re-run the oracle; still solvable ⇒ that mechanic was **cosmetic** ⇒ reject | earned? |
 
-### 2 · Is winning it *earned*? &nbsp;(non-trivial + every mechanic load-bearing)
-- **degeneracy ×3** — reject anything a do-nothing or naive one-step heuristic already beats, or that's solved in fewer than a few moves.
-- **coherence (ablation)** — for each mechanic the command asked for, *remove its affordance and re-run the oracle*: still solvable with the key deleted / the lava filled / the guard gone ⇒ that mechanic was **cosmetic** ⇒ **hard-reject**. You cannot win by ignoring the point of the prompt.
+The two that carry the pitch: **`oracle`** (solvability is *proven*, not vibe-checked) and **`coherence`** (remove the key — if the level is still solvable, the key was cosmetic, so you *cannot* win by ignoring the point of the prompt).
 
 ---
 
