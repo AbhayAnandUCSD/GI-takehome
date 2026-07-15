@@ -33,6 +33,13 @@ def _dag(cmd, *kinds):
     return RequirementDAG(command=cmd, requirements=tuple(Requirement(k) for k in kinds))
 
 
+def _dag_necessity(cmd, *kinds):
+    """Same, but every kind carries the prompt's NECESSITY claim ("the sole way in") —
+    what the extractor emits for 'a portal is the only route to the sealed vault'."""
+    return RequirementDAG(command=cmd,
+                          requirements=tuple(Requirement(k, necessity=True) for k in kinds))
+
+
 class _FakeClient:
     """A stand-in LLM client for the certify-integration tests: `available` and a
     `structured` that returns a canned KEY_GATES_DOOR requirement, so certify's
@@ -80,6 +87,11 @@ def _audit(cmd, level, *kinds):
                            dag=_dag(cmd, *kinds))
 
 
+def _audit_necessity(cmd, level, *kinds):
+    return audit_coherence(cmd, level, GridEngine, GridBFSOracle(), CFG.budget,
+                           dag=_dag_necessity(cmd, *kinds))
+
+
 # --- blocking mechanics: doors ---------------------------------------------- #
 def test_cosmetic_door_is_detected():
     # door at (1,0) is bypassable via row 1 -> key never needed
@@ -109,6 +121,57 @@ def test_cosmetic_box_is_detected():
     report = _audit("push the box out of the way to reach the exit", level, RK.BOX_PUSH)
     v = report.verdict_for(RK.BOX_PUSH)
     assert v is not None and v.verdict == Verdict.COSMETIC
+
+
+# --- shortcuts: utility vs NECESSITY ----------------------------------------- #
+# A portal that merely SHORTENS the route (goal reachable on foot: 8 moves walking,
+# 2 via the portal) vs one the goal is genuinely SEALED behind (column of walls).
+_SHORTER = ["@O.....",
+            ".......",
+            ".....OG"]
+_SEALED = ["@..#O",
+           ".O.#G"]
+
+
+def test_shortcut_merely_shorter_satisfies_without_a_necessity_claim():
+    # UNCHANGED PATH: "warp past the wall" only claims utility, and a real shortcut is
+    # exactly what utility means -> SATISFIED, precisely as before this necessity work.
+    report = _audit("use the teleporter to skip across the room", build(_SHORTER),
+                    RK.TELEPORTER_USED)
+    v = report.verdict_for(RK.TELEPORTER_USED)
+    assert v is not None and v.verdict == Verdict.SATISFIED
+    assert "shortcut" in v.detail
+    assert report.ok is True
+
+
+def test_shortcut_merely_shorter_violates_a_necessity_claim():
+    # The BUG this fixes: the prompt promises the ONLY way in, but the goal is walkable
+    # (8 moves). A shorter-with-it portal must NOT satisfy "the sole way".
+    report = _audit_necessity("a portal is the sole way into the sealed vault",
+                              build(_SHORTER), RK.TELEPORTER_USED)
+    v = report.verdict_for(RK.TELEPORTER_USED)
+    assert v is not None and v.verdict == Verdict.NOT_NECESSARY
+    assert report.ok is False
+    assert "teleporter_used" in report.reject_reason
+
+
+def test_shortcut_that_is_the_only_route_satisfies_a_necessity_claim():
+    # The vault at x=4 is sealed by the wall column at x=3 — the portal is the only way
+    # in, so ablating it is UNSOLVABLE and the prompt's claim is PROVEN.
+    report = _audit_necessity("a portal is the sole way into the sealed vault",
+                              build(_SEALED), RK.TELEPORTER_USED)
+    v = report.verdict_for(RK.TELEPORTER_USED)
+    assert v is not None and v.verdict == Verdict.SATISFIED
+    assert v.method == "ablation-necessity"
+    assert report.ok is True
+
+
+def test_necessity_claim_is_the_only_behavioural_difference():
+    # Byte-identical inputs but for the necessity flag: the audits must agree on the
+    # SEALED level (necessity is provable there) and diverge ONLY on the walkable one.
+    assert (_audit("x", build(_SEALED), RK.TELEPORTER_USED).verdict_for(RK.TELEPORTER_USED).verdict
+            == _audit_necessity("x", build(_SEALED), RK.TELEPORTER_USED)
+            .verdict_for(RK.TELEPORTER_USED).verdict == Verdict.SATISFIED)
 
 
 # --- missing mechanic -------------------------------------------------------- #

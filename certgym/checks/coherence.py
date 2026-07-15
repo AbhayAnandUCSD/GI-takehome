@@ -17,6 +17,15 @@ re-running the oracle:
   **COSMETIC**.
 * **Shortcut** (teleporter): remove it — longer/unsolvable ⟹ real shortcut.
 
+**Utility is not necessity.** Those defaults answer "does this mechanic *matter*?" — a
+portal that saves four ticks passes. Some prompts assert something strictly stronger:
+"a portal is the *sole* way into the sealed vault" says the goal is UNREACHABLE without
+it. When the extractor marks a requirement ``necessity=True``, SATISFIED demands the
+ablated level be **UNSOLVABLE**; merely-shorter is ``NOT_NECESSARY`` — the mechanic is
+real but the prompt's claim is false (the "sealed" vault has an open corridor). Prompts
+that make no such claim (``necessity=False``, the default) are audited exactly as
+before, so this is purely additive.
+
 On the grid the BFS oracle is **complete**, so every verdict is a proof. When the
 oracle can't settle a verdict within budget, necessity is reported as UNKNOWN and
 corroborated by the witness-usage event check.
@@ -41,6 +50,9 @@ class Verdict(str, Enum):
     MISSING = "missing"               # required by the prompt, absent from the level
     UNKNOWN_NECESSITY = "unknown"      # oracle couldn't settle necessity within budget
     WARN_SEMANTICS = "warn_semantics"  # present but intent unsatisfiable (e.g. "cross" lethal lava)
+    NOT_NECESSARY = "not_necessary"    # useful (it shortens/changes the solution) but the prompt
+                                       # claimed it was the ONLY way and the goal is reachable
+                                       # without it (proven — the ablated level still solves)
 
 
 # mechanic classes (how to ablate + interpret)
@@ -224,6 +236,31 @@ def _substrate_of(engine_cls: Type[Engine]) -> Substrate:
     return Substrate.GRID
 
 
+def _necessity_verdict(kind, req, st, lb, evidence: str) -> Optional[MechVerdict]:
+    """The stronger claim: the prompt said this mechanic is the ONLY way through.
+
+    Utility ("it shortens the path") is NOT necessity ("the goal is unreachable without
+    it"). For a requirement the extractor marked ``necessity``, only an UNSOLVABLE
+    ablation proves the claim — the ablated level still solving is a disproof, however
+    much longer that alternative route is.
+
+    Returns None when the requirement makes no necessity claim (the default — the caller
+    then applies the unchanged utility logic) or when the oracle didn't settle the
+    ablation, so an UNKNOWN can never masquerade as a necessity disproof.
+    """
+    if not req.necessity:
+        return None
+    if st == OracleStatus.UNSOLVABLE:
+        return MechVerdict(kind, Verdict.SATISFIED, "ablation-necessity",
+                           "the prompt claims this is the only way, and ablating it makes the "
+                           "level UNSOLVABLE — necessity proven", lb)
+    if st == OracleStatus.SOLVABLE:
+        return MechVerdict(kind, Verdict.NOT_NECESSARY, "ablation-necessity",
+                           f"the prompt claims this is the ONLY way, but {evidence} — the claim "
+                           f"is false (it is merely useful)", lb)
+    return None   # UNKNOWN -> caller falls through to UNKNOWN_NECESSITY
+
+
 # --------------------------------------------------------------------------- #
 # the audit                                                                    #
 # --------------------------------------------------------------------------- #
@@ -257,9 +294,11 @@ def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
                         complete, base_ok, base_len, used_events, base_ticks)
         report.verdicts.append(mv)
 
-    # aggregate: a load-bearing-required mechanic that is COSMETIC or MISSING fails.
+    # aggregate: a load-bearing-required mechanic that is COSMETIC, MISSING, or (when the
+    # prompt claimed it was the only way) NOT_NECESSARY fails.
     bad = [v for v in report.verdicts
-           if v.load_bearing_required and v.verdict in (Verdict.COSMETIC, Verdict.MISSING)]
+           if v.load_bearing_required
+           and v.verdict in (Verdict.COSMETIC, Verdict.MISSING, Verdict.NOT_NECESSARY)]
     if bad:
         report.ok = False
         first = bad[0]
@@ -323,11 +362,21 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
             return MechVerdict(kind, Verdict.UNKNOWN_NECESSITY, "ablation",
                                "baseline not solved within budget", lb)
         res = _solve(_ablate(kind, level), engine_cls, oracle, budget)
+        if res.status == OracleStatus.SOLVABLE:
+            at = _ticks_to_win(_ablate(kind, level), engine_cls, res.witness)
+        else:
+            at = None
+        # "the only way across is the ice" is a necessity claim: solvable-as-plain-floor
+        # disproves it no matter how the clock moved. Default (necessity=False) -> None.
+        nec = _necessity_verdict(kind, req, res.status, lb,
+                                 f"the level is still solvable with the tile as a normal floor "
+                                 f"(ticks {base_ticks} -> {at})")
+        if nec is not None:
+            return nec
         if res.status == OracleStatus.UNSOLVABLE:
             return MechVerdict(kind, Verdict.SATISFIED, "ablation-ticks",
                                "removing the slide/slow (tile -> floor) makes it unsolvable", lb)
         if res.status == OracleStatus.SOLVABLE:
-            at = _ticks_to_win(_ablate(kind, level), engine_cls, res.witness)
             if base_ticks is not None and at is not None and at != base_ticks:
                 return MechVerdict(kind, Verdict.SATISFIED, "ablation-ticks",
                                    f"terrain changes ticks-to-win ({base_ticks}->{at} as floor)", lb)
@@ -378,6 +427,14 @@ def _audit_one(kind, req, level, engine_cls, oracle, budget,
                            f"ablated status {st.value}", lb)
 
     if mech_class == _SHORTCUT:
+        # "the portal is the SOLE way into the sealed vault" claims necessity, not utility:
+        # a still-solvable ablation disproves it even when the walk is longer. Prompts that
+        # merely ask for a shortcut (necessity=False, the default) skip this entirely.
+        nec = _necessity_verdict(kind, req, st, lb,
+                                 f"the level is still solvable without it "
+                                 f"(optimal path {base_len} -> {alen} when removed)")
+        if nec is not None:
+            return nec
         if st == OracleStatus.UNSOLVABLE:
             return MechVerdict(kind, Verdict.SATISFIED, "ablation",
                                "the shortcut was the only route", lb)

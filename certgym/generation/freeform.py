@@ -733,14 +733,25 @@ def _critique(cert, command: str, level: Optional[Level] = None) -> str:
             return "It is SOLVABLE only if the shot works, and it does not. " + aim if stage == "oracle" else aim
     if stage == "coherence" and cert.coherence is not None:
         bad = [v for v in cert.coherence.verdicts
-               if v.load_bearing_required and v.verdict.value in ("cosmetic", "missing")]
+               if v.load_bearing_required
+               and v.verdict.value in ("cosmetic", "missing", "not_necessary")]
         if bad:
             lines = [f"  - '{v.kind.value}' is {v.verdict.value.upper()} — {v.detail}. "
                      f"Fix: {_KIND_FIX.get(v.kind.value, 'place it on the critical path so removing it breaks the solution')}."
                      for v in bad]
-            return ("Good — it is SOLVABLE. But a requested mechanic is DECORATIVE (the solver wins while "
-                    "IGNORING it), so it is rejected. Revise YOUR level so each of these becomes LOAD-BEARING; "
-                    "keep everything that already works:\n" + "\n".join(lines))
+            # NOT_NECESSARY is a different failure than cosmetic: the mechanic DOES help, but the
+            # prompt promised it was the only way and a walkable alternative exists. Say so, or the
+            # model 'fixes' a level that is already on the critical path.
+            only_way = any(v.verdict.value == "not_necessary" for v in bad)
+            head = ("Good — it is SOLVABLE, and the mechanic below does help. But the prompt says it is "
+                    "the ONLY way, and the solver reached the goal WITHOUT it — so the level breaks its "
+                    "own promise. Revise YOUR level so the goal is genuinely UNREACHABLE without it "
+                    "(wall off / seal every alternative route); keep everything that already works:"
+                    if only_way else
+                    "Good — it is SOLVABLE. But a requested mechanic is DECORATIVE (the solver wins while "
+                    "IGNORING it), so it is rejected. Revise YOUR level so each of these becomes "
+                    "LOAD-BEARING; keep everything that already works:")
+            return head + "\n" + "\n".join(lines)
     if stage == "oracle":
         return ("Your level is UNSOLVABLE — the solver found no way to win. You likely sealed the goal / a "
                 "key / the switch behind walls or lava with no route, or a locked door has no reachable "
