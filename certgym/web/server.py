@@ -17,15 +17,18 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import datetime
 import io
 import json
+import os
 import threading
+import time
 import traceback
 import uuid
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 # The static frontend bundle lives at the repo root in web/ (the SAME bundle GitHub
 # Pages serves). Serving it here means `python -m certgym.web` hosts the exact Pages
@@ -61,7 +64,82 @@ def health() -> Dict[str, Any]:
     from ..config import RunConfig
 
     cfg = RunConfig()
-    return {"ok": True, "llm": bool(cfg.api_key())}
+    llm = bool(cfg.api_key())
+    if llm and _budget_spent() >= _DAILY_USD:
+        llm = False       # wallet shut for today — don't offer a button that only 429s
+    return {"ok": True, "llm": llm}
+
+
+# --------------------------------------------------------------------------- #
+# rate limiting                                                               #
+# --------------------------------------------------------------------------- #
+# /api/generate spends REAL money: ~$0.05 per attempt, and the repair loop can burn
+# several. A public, keyed, unauthenticated endpoint IS a spending endpoint — without
+# this, one `while true` empties the wallet. Three layers, cheapest check first.
+#
+# All state is in-process on purpose: this is one long-lived server. It would be wrong
+# under serverless (every cold start = a fresh, empty limiter = no limit at all).
+_DAILY_USD = float(os.environ.get("CERTGYM_DAILY_USD", "5"))
+_PER_IP_COOLDOWN_S = float(os.environ.get("CERTGYM_IP_COOLDOWN_S", "5"))
+_GLOBAL_CONCURRENCY = int(os.environ.get("CERTGYM_CONCURRENCY", "2"))
+
+_RL_LOCK = threading.Lock()
+_last_call: "OrderedDict[str, float]" = OrderedDict()   # ip -> monotonic of last accepted call
+_inflight = {"n": 0}
+_budget = {"day": None, "base": 0.0}
+
+
+def _utc_day() -> str:
+    return datetime.datetime.utcnow().strftime("%Y-%m-%d")
+
+
+def _seconds_to_utc_midnight() -> int:
+    now = datetime.datetime.utcnow()
+    nxt = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(1, int((nxt - now).total_seconds()))
+
+
+def _budget_spent() -> float:
+    """Dollars spent TODAY. usage.cost() is process-life and only grows, so rebase at
+    each UTC midnight rather than trying to reset the meter itself."""
+    from ..generation import usage
+
+    with _RL_LOCK:
+        today = _utc_day()
+        if _budget["day"] != today:
+            _budget["day"] = today
+            _budget["base"] = usage.cost()
+        return max(0.0, usage.cost() - _budget["base"])
+
+
+def _rate_limit(ip: str) -> Optional[Dict[str, Any]]:
+    """None => allowed (and a slot is taken — the caller MUST _rate_release()).
+    Otherwise the payload the UI shows in its banner."""
+    if _budget_spent() >= _DAILY_USD:
+        return {"ok": False, "rateLimited": True, "retryAfter": _seconds_to_utc_midnight(),
+                "error": "Today's generation budget is spent. The archive is what it built — "
+                         "and the in-browser generator still works."}
+    with _RL_LOCK:
+        now = time.monotonic()
+        if _inflight["n"] >= _GLOBAL_CONCURRENCY:
+            return {"ok": False, "rateLimited": True, "retryAfter": 15,
+                    "error": "Someone else is conjuring right now — try again in a moment."}
+        prev = _last_call.get(ip)
+        if prev is not None and (now - prev) < _PER_IP_COOLDOWN_S:
+            wait = max(1, int(round(_PER_IP_COOLDOWN_S - (now - prev))))
+            return {"ok": False, "rateLimited": True, "retryAfter": wait,
+                    "error": f"One world at a time — try again in {wait}s."}
+        _last_call[ip] = now
+        _last_call.move_to_end(ip)
+        while len(_last_call) > 4096:          # bounded — this is a public endpoint
+            _last_call.popitem(last=False)
+        _inflight["n"] += 1
+    return None
+
+
+def _rate_release() -> None:
+    with _RL_LOCK:
+        _inflight["n"] = max(0, _inflight["n"] - 1)
 
 # session_id -> {"level", "engine_cls", "human", "steps"}. Capped LRU so a long-
 # running server can't grow without bound.
@@ -325,11 +403,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _client_ip(self) -> str:
+        """The real client, not the proxy. Vercel/CF put the origin first in
+        X-Forwarded-For; trusting the socket alone would rate-limit the whole world as
+        one IP the moment this sits behind a rewrite."""
+        xff = self.headers.get("X-Forwarded-For", "")
+        if xff:
+            return xff.split(",")[0].strip()
+        return (self.client_address[0] if self.client_address else "?")
+
     def do_POST(self):  # noqa: N802
         route = _ROUTES.get(self.path)
         if route is None:
             self._send_json({"ok": False, "error": "not found"}, code=404)
             return
+        # Only /api/generate spends money. Playing is free — never throttle a keypress.
+        limited = self.path == "/api/generate"
+        if limited:
+            deny = _rate_limit(self._client_ip())
+            if deny is not None:
+                self._send_json(deny, code=429)
+                return
         try:
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length) if length else b"{}"
@@ -338,6 +432,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001 — surface any harness error to the UI
             traceback.print_exc()
             self._send_json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, code=500)
+        finally:
+            if limited:
+                _rate_release()      # must run even on a raised route / broken pipe
 
 
 def serve(port: int = 8000, host: str = "127.0.0.1") -> None:
