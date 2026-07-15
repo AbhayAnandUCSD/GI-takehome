@@ -1,4 +1,4 @@
-"""certgym command line — one entrypoint for the whole harness.
+"""The Book of Worlds command line (the `certgym` script) — one entrypoint for the whole harness.
 
 Generation is LLM freeform (the model draws the level, the gate certifies it), so an
 OPENAI_API_KEY is required.
@@ -98,7 +98,7 @@ def run_single(command: str, cfg: RunConfig):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="certgym", description="Certified 2D environment harness (LLM freeform).")
+    p = argparse.ArgumentParser(prog="certgym", description="The Book of Worlds — certified 2D environment harness (LLM freeform).")
     p.add_argument("--command", help="generate, certify and play a single env from this text")
     p.add_argument("--batch", nargs="?", const="commands.txt",
                    help="run the metrics batch from a commands file (default commands.txt)")
@@ -112,7 +112,7 @@ def main(argv=None):
     cfg = _cfg(args)
 
     if args.repl:
-        print("certgym REPL — type a command to draw+certify an env, saving the oracle proof (blank/'q' to quit).")
+        print("The Book of Worlds REPL — type a command to draw+certify an env, saving the oracle proof (blank/'q' to quit).")
         print(f"generator: freeform · {cfg.model}\n")
         while True:
             try:

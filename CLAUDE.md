@@ -2,7 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-`certgym` is a harness that turns a text command into a **certified** 2D training environment: generate → verify → play → measure. The differentiator is the **certification gate**, not the generation. Read `README.md` for the pitch.
+**The Book of Worlds** is a harness that turns a text command into a **certified** 2D training environment: generate → verify → play → measure. The differentiator is the **certification gate**, not the generation. Read `README.md` for the pitch.
+
+**The product is "The Book of Worlds"; the Python package is still `certgym`.** The name change is brand-only and deliberate — the package name, the `certgym` console script, `python -m certgym.*`, the `CERTGYM_*` env vars, and the `certgym-api` ECR repo / App Runner ARN all reach LIVE deployed infrastructure (AWS App Runner + Vercel). Renaming the env vars alone would leave the deployed service setting variables nothing reads, silently dropping the spend caps back to defaults. So: user-visible text says The Book of Worlds; identifiers say `certgym`. Don't "fix" the mismatch.
 
 This repo is **grid-only** and **freeform-only**: the LLM draws each level directly (ASCII), and the gate certifies it. The old offline/knob generation path (mock keyword generator, typed-knob LLM generator, the keyword requirement extractor) and the retired platformer/heading substrates all live in the gitignored `/archive/` — see git history if you need them. **Generation requires an `OPENAI_API_KEY`; the test suite does not** (tests build `Level`s programmatically).
 

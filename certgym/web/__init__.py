@@ -1,4 +1,4 @@
-"""A tiny, dependency-free web frontend for certgym.
+"""A tiny, dependency-free web frontend for The Book of Worlds.
 
 `python -m certgym.web` boots a stdlib HTTP server that serves a single-page UI:
 type a prompt -> the world is generated + certified -> its certified oracle

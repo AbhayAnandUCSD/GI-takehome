@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- certgym · The Book of Worlds — standalone static build.
+<!-- The Book of Worlds — standalone static build.
      Runs 100% client-side (certgym.js is a browser port of the grid harness), so it
      hosts on GitHub Pages with no backend. When served by `python -m certgym.web`
      the same origin also exposes /api/generate (the real LLM path) — see the
@@ -15,6 +15,7 @@
 <body>
 <x-dc>
 <helmet>
+<title>The Book of Worlds</title>
 <link rel="stylesheet" href="_ds/nocturne-8a101a5e-fbca-44aa-a67c-357339f3e7d2/styles.css">
 <script src="_ds/nocturne-8a101a5e-fbca-44aa-a67c-357339f3e7d2/_ds_bundle.js"></script>
 <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -44,6 +45,12 @@
   .cg-tip { position:absolute; bottom:calc(100% + 9px); left:50%; transform:translateX(-50%) translateY(4px); opacity:0; pointer-events:none; white-space:nowrap; transition:opacity .14s ease, transform .14s ease; z-index:30; }
   .cg-badge:hover .cg-tip { opacity:1; transform:translateX(-50%) translateY(0); }
   .cg-card:hover .cg-card-play { opacity:1; }
+  /* the bestiary scroll — parchment on a rod, unfurled from the right */
+  .cg-scroll-body { scrollbar-width:thin; scrollbar-color:#b08a44 transparent; }
+  .cg-scroll-body::-webkit-scrollbar { width:7px; }
+  .cg-scroll-body::-webkit-scrollbar-thumb { background:#b08a44; border-radius:99px; }
+  .cg-scroll-item { border-left:2px solid transparent; transition:border-color .14s ease, color .14s ease, background .14s ease; }
+  .cg-scroll-item:hover { border-left-color:#a5301f; background:rgba(150,110,45,.13); color:#43290d !important; }
   @media (prefers-reduced-motion: reduce) {
     .cg-pages > div { animation-duration:0.01s !important; }
     .cg-ring { animation:none !important; }
@@ -59,6 +66,72 @@
     <span>{{ toastText }}</span>
   </div>
 
+  <!-- ============ THE BESTIARY SCROLL ============
+       Every mechanic family the gate certifies. Four example chips implied four
+       capabilities; there are fourteen — so this is a rune per family, hover for its law.
+       Fixed to the viewport (NOT inside the composer — that ancestor is transformed,
+       which would make `fixed` resolve against it instead). The runes come from the SAME
+       manifest as the archive, so the panel and the gallery can never drift.
+
+       It UNROLLS: the rods are the moving parts (the lower one travels down), the
+       parchment between them animates its own height, and the content fades in behind.
+       `scaleY` would smear the text — animating height does not. -->
+  <div style="{{ scrollScrimStyle }}" onClick="{{ onCloseAsk }}"></div>
+
+  <!-- the closed state: a rolled scroll tucked into the right edge. Clicking it plays the
+       whole thing back — the scroll pops out, then unrolls. -->
+  <button type="button" onClick="{{ onOpenAsk }}" title="the bestiary — what can I ask for?" style="{{ legendTabStyle }}">
+    <i class="ph ph-scroll" style="font-size:15px;"></i>
+    <span style="writing-mode:vertical-rl; font-family:var(--font-heading); font-size:10px; letter-spacing:.22em; text-transform:uppercase;">legend</span>
+  </button>
+
+  <aside style="{{ scrollPanelStyle }}" onMouseLeave="{{ onRuneOut }}">
+    <!-- upper rod: the scroll hangs from it, so it never moves -->
+    <div style="{{ rodStyle }}">
+      <span style="{{ rodCapL }}"></span><span style="{{ rodCapR }}"></span>
+    </div>
+
+    <!-- the parchment -->
+    <div class="cg-scroll-body" style="{{ scrollSheetStyle }}">
+      <div style="{{ scrollInnerStyle }}">
+        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
+          <div>
+            <div style="font-family:var(--font-heading); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:#a5301f; margin-bottom:4px;">what can I ask for?</div>
+            <div style="font-family:var(--font-heading); font-size:21px; font-weight:600; color:#4a3111;">The Bestiary</div>
+          </div>
+          <button type="button" onClick="{{ onCloseAsk }}" title="close" style="flex:none; width:28px; height:28px; border-radius:8px; border:1px solid rgba(150,110,45,.5); background:rgba(255,255,255,.28); color:#7a5525; display:flex; align-items:center; justify-content:center; cursor:pointer;" style-hover="border-color:#a5301f; color:#a5301f;"><i class="ph ph-x" style="font-size:14px;"></i></button>
+        </div>
+
+        <div style="height:1px; margin:13px 0; background:linear-gradient(90deg, rgba(150,110,45,.55), rgba(150,110,45,.05));"></div>
+
+        <!-- the runes -->
+        <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px;">
+          <sc-for list="{{ runes }}" as="r" hint-placeholder-count="14">
+            <div onMouseEnter="{{ r.onEnter }}" onClick="{{ r.onClick }}" title="{{ r.label }}" style="{{ r.style }}">
+              <i class="ph {{ r.icon }}" style="font-size:19px;"></i>
+            </div>
+          </sc-for>
+        </div>
+
+        <!-- the law of the hovered rune. Fixed min-height: the text must not shove the
+             grid around as you sweep across it. -->
+        <div style="{{ detailBoxStyle }}">
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:7px;">
+            <i class="ph {{ detailIcon }}" style="{{ detailIconStyle }}"></i>
+            <span style="{{ detailKickerStyle }}">{{ detailLabel }}</span>
+          </div>
+          <div style="font-size:13px; line-height:1.62; color:#5f4620;">{{ detailBody }}</div>
+          <div style="{{ detailPromptStyle }}"><span style="{{ detailPromptKicker }}">click to conjure</span><br>“{{ detailPrompt }}”</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- lower rod: rides the parchment's edge as it unrolls -->
+    <div style="{{ rodStyle }}">
+      <span style="{{ rodCapL }}"></span><span style="{{ rodCapR }}"></span>
+    </div>
+  </aside>
+
 
   <!-- ============ HERO ============ -->
   <section data-screen-label="Home" style="position:relative; min-height:100vh; display:flex; flex-direction:column; padding:26px 24px 30px; overflow:hidden; background:radial-gradient(150% 100% at 50% 0%, #241a10 0%, #15100b 55%, #0e0a06 100%);">
@@ -70,10 +143,10 @@
     <div style="position:relative; z-index:3; display:flex; align-items:center; gap:11px;">
       <div style="width:38px; height:38px; border-radius:11px; border:1px solid #c69a3f; background:radial-gradient(circle at 40% 30%, #5a170e, #3a0d07); display:flex; align-items:center; justify-content:center; color:#e6c778; box-shadow:0 0 16px rgba(198,154,63,.3);"><i class="ph ph-compass" style="font-size:19px;"></i></div>
       <div style="display:flex; flex-direction:column; line-height:1.05;">
-        <span style="font-family:var(--font-heading); font-weight:600; font-size:15px; letter-spacing:.14em; text-transform:uppercase; color:#e6c778;">certgym</span>
+        <span style="font-family:var(--font-heading); font-weight:600; font-size:15px; letter-spacing:.14em; text-transform:uppercase; color:#e6c778;">The Book of Worlds</span>
       </div>
       <div style="margin-left:auto; display:flex; align-items:center; gap:8px;">
-        <a href="https://github.com/AbhayAnandUCSD/GI-takehome" target="_blank" rel="noopener" title="certgym on GitHub" style="width:34px; height:34px; border-radius:9px; border:1px solid var(--color-accent-800); display:flex; align-items:center; justify-content:center; color:var(--color-accent-300);" style-hover="border-color:var(--color-accent);"><i class="ph ph-github-logo" style="font-size:17px;"></i></a>
+        <a href="https://github.com/AbhayAnandUCSD/GI-takehome" target="_blank" rel="noopener" title="The Book of Worlds on GitHub" style="width:34px; height:34px; border-radius:9px; border:1px solid var(--color-accent-800); display:flex; align-items:center; justify-content:center; color:var(--color-accent-300);" style-hover="border-color:var(--color-accent);"><i class="ph ph-github-logo" style="font-size:17px;"></i></a>
       </div>
     </div>
 
@@ -131,10 +204,11 @@
       <!-- PARSED ICONS + PROMPT -->
       <div style="{{ infoStyle }}">
         <div style="display:flex; align-items:center; justify-content:center; gap:9px; flex-wrap:wrap; margin-bottom:12px;">
+          <!-- each chip wears its mechanic's hue (this.HUES) — same colour as its rune -->
           <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="6">
-            <span class="cg-badge" style="position:relative; width:40px; height:40px; border-radius:11px; display:inline-flex; align-items:center; justify-content:center; background:var(--color-accent-900); border:1px solid var(--color-accent-700); color:var(--color-accent-300); cursor:default;" style-hover="border-color:var(--color-accent); color:var(--color-accent-200); background:var(--color-accent-800);">
+            <span class="cg-badge" style="{{ chip.style }}">
               <i class="ph {{ chip.icon }}" style="font-size:18px;"></i>
-              <span class="cg-tip" style="background:var(--color-accent-900); border:1px solid var(--color-accent-700); color:var(--color-accent-100); font-size:12px; padding:5px 10px; border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,.45);">{{ chip.label }}</span>
+              <span class="cg-tip" style="{{ chip.tipStyle }}">{{ chip.label }}</span>
             </span>
           </sc-for>
         </div>
@@ -169,22 +243,7 @@
         <span style="font-size:11.5px; letter-spacing:.06em; color:color-mix(in srgb, var(--color-text) 34%, transparent); display:inline-flex; align-items:center; gap:7px;">{{ hint }}<i class="ph ph-arrow-down" style="font-size:13px;"></i></span>
       </div>
 
-      <!-- the bestiary: every mechanic family the gate certifies, drawn from the SAME
-           manifest as the archive so the two can never drift -->
-      <div style="{{ askPanelStyle }}">
-        <div style="font-size:12px; line-height:1.55; color:color-mix(in srgb, var(--color-text) 50%, transparent); margin-bottom:14px;">Describe a world in plain English. These are the mechanics the gate knows how to certify — click any line to conjure it.</div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:14px 20px;">
-          <sc-for list="{{ askGroups }}" as="grp" hint-placeholder-count="8">
-            <div>
-              <div style="font-family:var(--font-heading); font-size:10.5px; letter-spacing:.13em; text-transform:uppercase; color:var(--color-accent-400); margin-bottom:5px;">{{ grp.label }}</div>
-              <sc-for list="{{ grp.items }}" as="it" hint-placeholder-count="2">
-                <div onClick="{{ it.onClick }}" style="font-size:12px; line-height:1.5; color:color-mix(in srgb, var(--color-text) 62%, transparent); cursor:pointer; padding:2px 0;" style-hover="color:var(--color-accent-200);">{{ it.label }}</div>
-              </sc-for>
-            </div>
-          </sc-for>
-        </div>
-        <div style="margin-top:15px; padding-top:11px; border-top:1px solid var(--color-accent-900); font-size:11px; line-height:1.5; color:color-mix(in srgb, var(--color-text) 36%, transparent);">Every world here is <em>drawn by the model</em> and proven by the gate — the archive below is the same pipeline, run earlier. Conjuring a fresh one takes a moment: the model draws, then a complete search proves it solvable, non-trivial, and coherent.</div>
-      </div>
+      <!-- the bestiary itself unfurls as a scroll at the viewport's right edge -->
     </div>
 
   </section>
@@ -203,7 +262,7 @@
             <div class="cg-card-play" style="position:absolute; top:8px; right:8px; opacity:0; transition:opacity .2s; display:flex; align-items:center; gap:5px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-700); color:var(--color-accent-200); font-size:10px; letter-spacing:.06em; padding:3px 8px; border-radius:999px;"><i class="ph ph-check-circle" style="font-size:12px;"></i>{{ g.meta }}</div>
             <div style="position:absolute; left:8px; bottom:8px; display:flex; align-items:center; gap:5px;">
               <sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="3">
-                <span style="width:22px; height:22px; border-radius:6px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-800); color:var(--color-accent-300); display:inline-flex; align-items:center; justify-content:center;"><i class="ph {{ c.icon }}" style="font-size:12px;"></i></span>
+                <span style="{{ c.style }}"><i class="ph {{ c.icon }}" style="font-size:12px;"></i></span>
               </sc-for>
             </div>
           </div>
@@ -219,6 +278,37 @@
 class Component extends DCLogic {
   constructor(props) {
     super(props);
+
+    // ── the mechanic palette ────────────────────────────────────────────
+    // ONE hue per mechanic, used by every badge on the page: the bestiary runes, the
+    // parsed chips under the world, and the archive cards. A hue is only reused where two
+    // things are genuinely the same idea (crates and carried items are both objects you
+    // shove around; patrols and chasers are both enemies) — the icon carries the identity,
+    // the colour carries the family, so ice reads as ice everywhere it appears.
+    //   ink  = on parchment (the scroll)     glow = on the dark surfaces (chips, cards)
+    this.HUES = {
+      stone:   { ink: "#6b5a3f", glow: "#c3ae86" },
+      green:   { ink: "#4a7a3c", glow: "#93cf7c" },
+      gold:    { ink: "#a8791f", glow: "#f0c65e" },
+      teal:    { ink: "#2f7a6a", glow: "#6fd3bd" },
+      wood:    { ink: "#8a5a2a", glow: "#d9a165" },
+      lava:    { ink: "#c0401c", glow: "#ff8a5c" },
+      rose:    { ink: "#b0335f", glow: "#ff8fb2" },
+      violet:  { ink: "#7a4fb0", glow: "#c4a2ff" },
+      cyan:    { ink: "#2f88b0", glow: "#7fdcff" },
+      mud:     { ink: "#6b4f2a", glow: "#b99968" },
+      crimson: { ink: "#a5301f", glow: "#ff9c8a" },
+      magenta: { ink: "#9a2f7a", glow: "#ff9ee0" },
+      steel:   { ink: "#3f6f9a", glow: "#8fc0ee" },
+      slate:   { ink: "#5f5f7a", glow: "#b0b0d0" },
+    };
+    // The archive manifest speaks in MECHANICS; the bestiary speaks in FAMILIES. Both
+    // land on the same hue, so a cyan snowflake on a card and the cyan ice rune are
+    // visibly the same thing.
+    this.MECH_HUE = { walls: "stone", nav: "green", multi_room: "slate", hazards: "lava",
+      doors_keys: "gold", buttons: "teal", pickups: "rose", carry: "wood", boxes: "wood",
+      enemies: "crimson", teleporters: "violet", ice: "cyan", mud: "mud", ranged: "steel" };
+
     // Deep-link support: ?q=<prompt> conjures a world on load; ?auto skips the intro
     // and conjures the default prompt. Used for shareable links + the README screenshot.
     this._q = this.urlParam("q");
@@ -235,7 +325,12 @@ class Component extends DCLogic {
       engine: "llm",
       llmReady: false,     // can the backend serve right now? (key present, budget left)
       gallery: [],         // the baked archive manifest (assets/showcase/index.json)
-      askOpen: false,      // the "what can I ask for?" disclosure
+      // The bestiary scroll animates in two beats, and each needs its own flag:
+      // askOpen = the rolled scroll has popped out of the right edge;
+      // askUnroll = the parchment has unrolled. Sequenced by openAsk()/closeAsk().
+      askOpen: false,
+      askUnroll: false,
+      askHover: null,      // which rune's law is showing
       busy: false,         // conjuring — the parchment shows its loading state
       busyLabel: "",
       toast: null,         // {text} — rate-limit notice, self-dismisses
@@ -269,6 +364,8 @@ class Component extends DCLogic {
     // Bound ONCE, on window — not in the ref, which React re-invokes on every render.
     this._onKeyDown = (e) => this.onPlayKey(e);
     window.addEventListener("keydown", this._onKeyDown);
+    // No intro to wait on (introEnabled=false) — goReady() never fires, so unroll here.
+    if (this.state.phase === "ready") this.autoUnroll();
   }
 
   // The two baked manifests. The book waits for its own (the pages ARE the manifest);
@@ -302,7 +399,7 @@ class Component extends DCLogic {
 
   componentWillUnmount() {
     clearTimeout(this._t); clearTimeout(this._t2); clearTimeout(this._t3); clearTimeout(this._t4);
-    clearTimeout(this._toastT);
+    clearTimeout(this._t5); clearTimeout(this._t6); clearTimeout(this._toastT);
     if (this._go) { window.removeEventListener("wheel", this._go); window.removeEventListener("keydown", this._go); window.removeEventListener("touchmove", this._go); }
     if (this._onKeyDown) window.removeEventListener("keydown", this._onKeyDown);
     if (this._boundCanvas) {
@@ -346,7 +443,37 @@ class Component extends DCLogic {
     return { ctx, S };
   }
 
-  goReady() { if (this.state.phase !== "ready") this.setState({ phase: "ready" }); }
+  goReady() {
+    if (this.state.phase !== "ready") this.setState({ phase: "ready" });
+    this.autoUnroll();
+  }
+
+  // The scroll shows itself, ONCE, a beat after the composer lands: the fourteen
+  // capabilities are the thing a first-time visitor can't guess, and a collapsed
+  // disclosure got read as a footnote. Never on a deep link (?q= is here to see a
+  // specific world, not the menu), and never twice — reopening is the tab's job.
+  autoUnroll() {
+    if (this._autoUnrolled || this._auto) return;
+    this._autoUnrolled = true;
+    this._t5 = setTimeout(() => this.openAsk(), 900);
+  }
+
+  // Beat one, then beat two: pop the rolled scroll out of the edge, and only once it has
+  // LANDED (the pop transition is .42s) unroll the parchment. Two committed motions read
+  // as one object arriving; overlapping them reads as a panel smearing open.
+  openAsk() {
+    clearTimeout(this._t5); clearTimeout(this._t6);
+    this.setState({ askOpen: true, askHover: null });
+    this._t6 = setTimeout(() => this.setState({ askUnroll: true }), 430);
+  }
+
+  // Backwards: roll up first, THEN retract. Retracting a still-unrolled scroll would drag
+  // a full sheet of parchment across the page.
+  closeAsk() {
+    clearTimeout(this._t5); clearTimeout(this._t6);
+    this.setState({ askUnroll: false, askHover: null });
+    this._t6 = setTimeout(() => this.setState({ askOpen: false }), 560);
+  }
 
   // A book page: the baked GIF of a certified freeform world, looping its oracle proof.
   // Falls back to an in-browser still if the manifest never arrived.
@@ -478,29 +605,31 @@ class Component extends DCLogic {
   blankInner() { return '<div style="width:100%; height:100%;"></div>'; }
 
   // ── mechanic chips ───────────────────────────────────────────────────
+  // Each chip carries its mechanic's hue (see this.HUES) so the badge under the world
+  // matches the rune in the bestiary and the icon on the archive card.
   deriveChips(spec, opts) {
     const g = spec.generator, chips = [];
-    if (g.template === "maze") chips.push({ icon: "ph-shuffle-angular", label: "maze" });
-    else if (g.template === "rooms") chips.push({ icon: "ph-squares-four", label: (g.n_rooms || 3) + " rooms" });
-    else if (g.template === "corridors") chips.push({ icon: "ph-rows", label: "corridors" });
-    else chips.push({ icon: "ph-square", label: "open field" });
+    if (g.template === "maze") chips.push({ icon: "ph-shuffle-angular", label: "maze", hue: "stone" });
+    else if (g.template === "rooms") chips.push({ icon: "ph-squares-four", label: (g.n_rooms || 3) + " rooms", hue: "slate" });
+    else if (g.template === "corridors") chips.push({ icon: "ph-rows", label: "corridors", hue: "stone" });
+    else chips.push({ icon: "ph-square", label: "open field", hue: "stone" });
 
     const objLabel = { reach_goal: "reach the exit", collect_all: "collect all", pick_and_place: "carry & deliver" }[spec.objective.type] || "reach the exit";
-    chips.push({ icon: "ph-flag", label: objLabel });
+    chips.push({ icon: "ph-flag", label: objLabel, hue: "green" });
 
-    if (g.n_switches) chips.push({ icon: "ph-crosshair-simple", label: "shoot the switch (mouse-aim)" });
-    if (g.shoot_enemies) chips.push({ icon: "ph-crosshair", label: "shoot the guard (mouse-aim)" });
-    if (g.n_hazards) chips.push({ icon: "ph-fire", label: "lava ×" + g.n_hazards });
-    if (g.n_enemies) chips.push({ icon: g.enemy_chase ? "ph-eye" : "ph-shield-warning", label: g.enemy_chase ? "chaser" : "patrol guard ×" + g.n_enemies });
-    if (g.n_keys) chips.push({ icon: "ph-key", label: g.n_keys + " key" + (g.n_keys > 1 ? "s" : "") + " + door" });
-    if (g.n_buttons) chips.push({ icon: "ph-radio-button", label: "button + gate" });
-    if (g.n_ice) chips.push({ icon: "ph-snowflake", label: "ice (slide)" });
-    if (g.n_mud) chips.push({ icon: "ph-drop-half", label: "mud (slow)" });
-    if (g.n_pickups && spec.objective.type !== "collect_all") chips.push({ icon: "ph-coin", label: g.n_pickups + " pickups" });
-    if (g.n_boxes) chips.push({ icon: "ph-cube", label: "push blocks ×" + g.n_boxes });
-    if (g.n_teleporters) chips.push({ icon: "ph-atom", label: "teleporter" });
-    if (spec.stages && spec.stages.length) chips.push({ icon: "ph-list-checks", label: "staged quest" });
-    if (!opts || !opts.compact) chips.push({ icon: "ph-gauge", label: spec.difficulty || "medium" });
+    if (g.n_switches) chips.push({ icon: "ph-crosshair-simple", label: "shoot the switch (mouse-aim)", hue: "steel" });
+    if (g.shoot_enemies) chips.push({ icon: "ph-crosshair", label: "shoot the guard (mouse-aim)", hue: "steel" });
+    if (g.n_hazards) chips.push({ icon: "ph-fire", label: "lava ×" + g.n_hazards, hue: "lava" });
+    if (g.n_enemies) chips.push({ icon: g.enemy_chase ? "ph-eye" : "ph-shield-warning", label: g.enemy_chase ? "chaser" : "patrol guard ×" + g.n_enemies, hue: g.enemy_chase ? "magenta" : "crimson" });
+    if (g.n_keys) chips.push({ icon: "ph-key", label: g.n_keys + " key" + (g.n_keys > 1 ? "s" : "") + " + door", hue: "gold" });
+    if (g.n_buttons) chips.push({ icon: "ph-radio-button", label: "button + gate", hue: "teal" });
+    if (g.n_ice) chips.push({ icon: "ph-snowflake", label: "ice (slide)", hue: "cyan" });
+    if (g.n_mud) chips.push({ icon: "ph-drop-half", label: "mud (slow)", hue: "mud" });
+    if (g.n_pickups && spec.objective.type !== "collect_all") chips.push({ icon: "ph-coin", label: g.n_pickups + " pickups", hue: "rose" });
+    if (g.n_boxes) chips.push({ icon: "ph-cube", label: "push blocks ×" + g.n_boxes, hue: "wood" });
+    if (g.n_teleporters) chips.push({ icon: "ph-atom", label: "teleporter", hue: "violet" });
+    if (spec.stages && spec.stages.length) chips.push({ icon: "ph-list-checks", label: "staged quest", hue: "slate" });
+    if (!opts || !opts.compact) chips.push({ icon: "ph-gauge", label: spec.difficulty || "medium", hue: "stone" });
     return chips;
   }
 
@@ -508,6 +637,8 @@ class Component extends DCLogic {
   generate(prompt) {
     prompt = (prompt || "").trim();
     if (!prompt || !window.CG || this.state.busy) return;
+    // Roll the scroll up — whatever it draws is the thing you now want to look at.
+    if (this.state.askOpen) this.closeAsk();
     this.stopLoop();
     // Conjuring a NEW world ends the old one. Without this the win/death banner sits on
     // top of the next generation, and a stale _play keeps eating your keys.
@@ -883,6 +1014,9 @@ class Component extends DCLogic {
   onPlayKey(e) {
     if (this._typing()) return;                            // Space must never steal from the prompt
     if (e.metaKey || e.ctrlKey || e.altKey) return;        // leave browser shortcuts alone
+    // Escape rolls the scroll back up first — it opens itself, so it must always be
+    // dismissible, including before any world exists (the checks below would return).
+    if (e.key === "Escape" && this.state.askOpen) { this.closeAsk(); return; }
     if (this.state.phase !== "ready" || !this.state.hasWorld) return;
 
     if (e.code === "Space") {                              // e.code — e.key is " "
@@ -1046,37 +1180,145 @@ class Component extends DCLogic {
       prompt: w.prompt,
       src: "assets/showcase/" + w.file,
       meta: w.solutionLen + " ticks",
-      chips: (w.mechanics || []).filter((m) => m !== "walls")
-        .slice(0, 3).map((m) => ({ icon: MECH_ICON[m] || "ph-dot", label: m.replace("_", " ") })),
+      chips: (w.mechanics || []).filter((m) => m !== "walls").slice(0, 3).map((m) => {
+        const c = (this.HUES[this.MECH_HUE[m]] || this.HUES.stone).glow;
+        return { icon: MECH_ICON[m] || "ph-dot", label: m.replace("_", " "),
+          style: "width:22px; height:22px; border-radius:6px; background:rgba(20,12,6,.78); display:inline-flex; align-items:center; justify-content:center;"
+            + " border:1px solid color-mix(in srgb, " + c + " 45%, transparent); color:" + c + ";" };
+      }),
     }));
+
+    // The parsed chips under the world, tinted the same way.
+    const chips = (this.state.chips || []).map((c, i) => {
+      const g = (this.HUES[c.hue] || this.HUES.stone).glow;
+      return { id: "chip-" + i, icon: c.icon, label: c.label,
+        style: "position:relative; width:40px; height:40px; border-radius:11px; display:inline-flex; align-items:center; justify-content:center; cursor:default;"
+          + " background:color-mix(in srgb, " + g + " 9%, var(--color-accent-900));"
+          + " border:1px solid color-mix(in srgb, " + g + " 38%, transparent); color:" + g + ";",
+        tipStyle: "background:var(--color-accent-900); border:1px solid color-mix(in srgb, " + g + " 45%, transparent); color:" + g + ";"
+          + " font-size:12px; padding:5px 10px; border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,.45);" };
+    });
 
     // "What can I ask for?" — four chips imply four capabilities; there are fourteen
     // mechanic families. Sourced from the SAME manifest as the archive, so the two can
     // never drift, and every prompt listed is one the gate has actually certified.
     const askOpen = this.state.askOpen;
-    const FAM_LABEL = { reach_goal: "Navigation", key: "Keys & doors", button: "Buttons & gates",
-      box: "Crates (sokoban)", hazard: "Lava & hazards", collect: "Collect-them-all",
-      carry: "Carry & deliver", teleporter: "Teleporters", ice: "Ice (slide)", mud: "Mud (slow)",
-      patrol: "Patrolling guards", chase: "Chasers", shoot: "Aim & shoot", staged: "Staged quests" };
+    // Each family's LAW: what the mechanic actually does at the tick level, and how the
+    // gate proves it earns its place. Sourced from the engine, not the marketing copy —
+    // if you change engine dynamics, change the law that describes them.
+    const FAM = {
+      reach_goal: { label: "Navigation", icon: "ph-path", hue: "green",
+        body: "Walls carve the rooms; you move up, down, left, right, or wait. The oracle searches breadth-first and is complete — so if no route exists it says so, and the world never ships." },
+      key: { label: "Keys & doors", icon: "ph-key", hue: "gold",
+        body: "A locked door seals the only corridor; walking over the key opens it. Then the gate deletes the key and searches again, keeping the door shut. Still solvable? The key was decoration, and the draft is thrown back." },
+      button: { label: "Buttons & gates", icon: "ph-radio-button", hue: "teal",
+        body: "Stand on the plate and its gate rises. Proven the same way: delete the button, leave the gate, and the search has to come back unsolvable." },
+      box: { label: "Crates", icon: "ph-cube", hue: "wood",
+        body: "Push crates onto their plates — sokoban rules, so a crate shoved into a corner is stuck for good. The search tracks every crate's position, which is how a dead-end draft gets caught before you ever see it." },
+      hazard: { label: "Lava & hazards", icon: "ph-fire", hue: "lava",
+        body: "Lava kills the moment you step in. To count as load-bearing it has to genuinely bend the route: the gate measures the shortest path with it and without it, and rejects a lake you could simply walk around." },
+      collect: { label: "Collect them all", icon: "ph-coin", hue: "rose",
+        body: "Every gem has to be in hand before the exit counts. Winning is a conjunction of typed sub-goals, so the search proves you can get all of them, not just most." },
+      carry: { label: "Carry & deliver", icon: "ph-package", hue: "wood",
+        body: "Pick the item up, carry it, set it down on its target. What you're holding is part of the puzzle state alongside where you stand." },
+      teleporter: { label: "Teleporters", icon: "ph-atom", hue: "violet",
+        body: "Step into one portal, step out of the other. It counts as a shortcut only if it saves real ticks — and if you asked for it to be the ONLY way in, the gate demands the vault be provably unreachable without it." },
+      ice: { label: "Ice", icon: "ph-snowflake", hue: "cyan",
+        body: "Land on ice and you keep sliding the way you came until floor, wall, crate, or the map edge stops you. You commit to a direction, not a step. It's a pure function of the terrain, so the search stays complete." },
+      mud: { label: "Mud", icon: "ph-drop-half", hue: "mud",
+        body: "A step into mud costs two ticks instead of one. The oracle measures cost in real ticks, not moves, so slow ground genuinely reroutes the best path." },
+      patrol: { label: "Patrolling guards", icon: "ph-shield-warning", hue: "crimson",
+        body: "Guards walk a fixed loop in lockstep with the clock — the same tick always puts them in the same cell, so the dodge is a timing puzzle, not a reflex. Sharing a guard's cell when the tick ends is death." },
+      chase: { label: "Chasers", icon: "ph-eye", hue: "magenta",
+        body: "A hunter steps one cell toward you every tick once it has line of sight. No memory, no randomness — where it goes is a pure function of where you both stand, which is what keeps the proof reproducible. Trade places with it and you die." },
+      shoot: { label: "Aim & shoot", icon: "ph-crosshair-simple", hue: "steel",
+        body: "Aim with the mouse and fire a ray. Walls stop it; lava doesn't — so you can hit a switch across a lava lane you could never walk. Aim is certified analytically and kept out of the search entirely, which is what stops it exploding." },
+      staged: { label: "Staged quests", icon: "ph-squares-four", hue: "slate",
+        body: "An ordered quest: clear stage one, then stage two. Each stage is its own conjunction of sub-goals, and the bar for non-triviality scales with how many there are." },
+    };
+    // Families come from the archive manifest — a rune only exists if the gate has
+    // actually certified worlds of that family.
     const famOrder = [];
     const famMap = {};
     for (const w of (this.state.gallery || [])) {
       if (!famMap[w.family]) { famMap[w.family] = []; famOrder.push(w.family); }
       famMap[w.family].push(w.prompt);
     }
-    const askGroups = famOrder.map((f) => ({
-      id: "fam-" + f,
-      label: FAM_LABEL[f] || f,
-      items: famMap[f].slice(0, 3).map((p, i) => ({
-        id: f + "-" + i, label: p, onClick: () => this.useExample(p),
-      })),
-    }));
+    const hov = this.state.askHover;
+    // A rune sits in quiet sepia until you touch it, then it takes on its mechanic's own
+    // colour — ice goes icy blue, lava goes molten. Resting them all in colour would turn
+    // the parchment into confetti and cost the hover its meaning.
+    const runes = famOrder.map((f) => {
+      const on = hov === f;
+      const ink = (this.HUES[(FAM[f] || {}).hue] || this.HUES.stone).ink;
+      return {
+        id: "rune-" + f,
+        icon: (FAM[f] || {}).icon || "ph-dot",
+        label: (FAM[f] || {}).label || f,
+        style: "aspect-ratio:1/1; border-radius:9px; display:flex; align-items:center; justify-content:center; cursor:pointer;"
+          + " transition:transform .16s ease, background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;"
+          + (on
+            ? " border:1px solid " + ink + "; color:" + ink + "; transform:translateY(-2px);"
+              + " background:color-mix(in srgb, " + ink + " 15%, rgba(255,252,240,.6));"
+              + " box-shadow:0 5px 14px color-mix(in srgb, " + ink + " 28%, transparent);"
+            : " border:1px solid rgba(150,110,45,.45); background:rgba(255,252,240,.4); color:#7a5525;"),
+        onEnter: () => this.setState({ askHover: f }),
+        // Conjuring closes the scroll — the world it draws is behind it.
+        onClick: () => { this.closeAsk(); this.useExample(famMap[f][0]); },
+      };
+    });
+    const detail = hov ? FAM[hov] : null;
+    const detailInk = detail ? (this.HUES[detail.hue] || this.HUES.stone).ink : "#a5301f";
+
     const askToggleStyle = "display:inline-flex; align-items:center; gap:6px; background:none; border:none; padding:0; cursor:pointer; font-family:var(--font-body); font-size:11.5px; letter-spacing:.06em; color:color-mix(in srgb, var(--color-text) "
       + (askOpen ? "62%" : "34%") + ", transparent);";
-    const askCaret = askOpen ? "ph-caret-up" : "ph-caret-down";
-    const askPanelStyle = askOpen
-      ? "max-height:340px; opacity:1; overflow-y:auto; transition:max-height .45s cubic-bezier(.2,.7,.2,1), opacity .35s ease .05s; margin:14px auto 0; max-width:760px; text-align:left; border:1px solid var(--color-accent-800); border-radius:14px; background:linear-gradient(#1d1509, #16100a); padding:16px 18px; box-shadow:0 14px 38px rgba(0,0,0,.4);"
-      : "max-height:0; opacity:0; overflow:hidden; transition:max-height .35s cubic-bezier(.4,.02,.28,1), opacity .2s ease; margin:0 auto; max-width:760px;";
+    const askCaret = askOpen ? "ph-caret-right" : "ph-caret-down";
+
+    // Two beats, in order: the rolled scroll POPS OUT from the right edge (rods only —
+    // it reads as a cylinder), and only once it has landed does it UNROLL. `askOpen` is
+    // beat one, `askUnroll` is beat two; the timers that step between them live in
+    // openAsk()/closeAsk(). Closing plays it backwards: roll up, then retract.
+    const unrolled = this.state.askUnroll;
+
+    // The scrim only dims — it does NOT eat clicks, because the scroll opens itself and a
+    // modal you didn't ask for must never trap you.
+    const scrollScrimStyle = "position:fixed; inset:0; z-index:60; pointer-events:none;"
+      + " background:radial-gradient(120% 90% at 100% 50%, rgba(10,7,4,.62), rgba(10,7,4,.12) 70%, transparent);"
+      + " transition:opacity .45s ease;" + (unrolled ? " opacity:1;" : " opacity:0;");
+
+    // The closed state — a rolled scroll tucked into the edge. It slides away as the real
+    // one comes out, so the two never overlap.
+    const legendTabStyle = "position:fixed; z-index:59; top:50%; right:0; display:flex; flex-direction:column;"
+      + " align-items:center; gap:8px; padding:14px 7px 15px; cursor:pointer;"
+      + " border:1px solid var(--color-accent-700); border-right:none; border-radius:11px 0 0 11px;"
+      + " background:linear-gradient(#3a1109, #240a05); color:var(--color-accent-300);"
+      + " box-shadow:-6px 0 22px rgba(0,0,0,.45), inset 1px 0 0 rgba(230,199,120,.18);"
+      + " transition:transform .35s cubic-bezier(.2,.8,.25,1), opacity .25s ease;"
+      + (askOpen ? " transform:translateY(-50%) translateX(110%); opacity:0; pointer-events:none;"
+                 : " transform:translateY(-50%); opacity:1;");
+
+    // Beat one: the pop-out. A touch of overshoot so the scroll lands rather than glides,
+    // and it stays fully opaque the whole way — the point is to SEE it fly in rolled up.
+    const scrollPanelStyle = "position:fixed; z-index:61; top:8vh; right:26px; width:392px; max-width:calc(100vw - 32px);"
+      + " display:flex; flex-direction:column; text-align:left;"
+      + " transition:transform .42s cubic-bezier(.18,1.3,.4,1), opacity .18s ease;"
+      + (askOpen ? " transform:none; opacity:1;"
+                 : " transform:translateX(calc(100% + 46px)); opacity:0; pointer-events:none;");
+
+    // Beat two: the unroll. The sheet's HEIGHT animates (scaleY would smear the text), the
+    // lower rod rides its edge down, and the content fades in a beat behind the paper.
+    const scrollSheetStyle = "overflow-y:auto; background:linear-gradient(150deg, #f4e8ce, #ecdcb2 65%, #e2cc99);"
+      + " box-shadow:inset 0 0 46px rgba(120,85,30,.32), 0 22px 60px rgba(0,0,0,.5);"
+      + " border-left:1px solid rgba(150,110,45,.35); border-right:1px solid rgba(150,110,45,.35);"
+      + " transition:max-height .78s cubic-bezier(.22,.85,.24,1);"
+      + (unrolled ? " max-height:74vh;" : " max-height:0;");
+    const scrollInnerStyle = "padding:18px 20px 20px; transition:opacity .4s ease" + (unrolled ? " .3s;" : ";")
+      + (unrolled ? " opacity:1;" : " opacity:0;");
+    const rodStyle = "position:relative; height:16px; flex:none; margin:0 -10px; border-radius:9px;"
+      + " background:linear-gradient(#7d2618, #4a130c 55%, #2c0a05);"
+      + " box-shadow:0 5px 16px rgba(0,0,0,.5), inset 0 1px 0 rgba(230,199,120,.35);";
+    const rodCapL = "position:absolute; left:-4px; top:-3px; width:11px; height:22px; border-radius:4px; background:linear-gradient(#e6c778, #9a7a2e);";
+    const rodCapR = rodCapL.replace("left:-4px", "right:-4px");
 
     return {
       phase: this.state.phase,
@@ -1096,9 +1338,29 @@ class Component extends DCLogic {
       bannerStyle, bannerTitle, bannerTitleStyle, bannerBody, bannerBodyStyle, bannerBtnStyle,
       onPlayCta: () => this.enterPlay(),
       onRestart: () => this.restart(),
-      askGroups, askToggleStyle, askCaret, askPanelStyle,
-      askLabel: askOpen ? "hide the bestiary" : "what can I ask for?",
-      onToggleAsk: () => this.setState({ askOpen: !this.state.askOpen }),
+      runes, askToggleStyle, askCaret, legendTabStyle,
+      scrollScrimStyle, scrollPanelStyle, scrollSheetStyle, scrollInnerStyle,
+      rodStyle, rodCapL, rodCapR,
+      detailIcon: detail ? detail.icon : "ph-hand-pointing",
+      detailLabel: detail ? detail.label : "the fourteen laws",
+      detailBoxStyle: "margin-top:14px; min-height:132px; border-radius:10px; padding:13px 14px;"
+        + " transition:border-color .18s ease, background .18s ease;"
+        + " border:1px solid color-mix(in srgb, " + detailInk + " 45%, rgba(150,110,45,.4));"
+        + " background:color-mix(in srgb, " + detailInk + " 7%, rgba(255,252,240,.42));",
+      detailIconStyle: "font-size:15px; color:" + detailInk + "; transition:color .18s ease;",
+      detailKickerStyle: "font-family:var(--font-heading); font-size:11px; letter-spacing:.13em; text-transform:uppercase; color:" + detailInk + "; transition:color .18s ease;",
+      detailBody: detail ? detail.body
+        : "Hover a rune to read its law — what the mechanic does, and how the gate proves it earns its place. Click one to conjure a world built on it.",
+      detailPrompt: hov ? famMap[hov][0] : "",
+      detailPromptStyle: hov
+        ? "margin-top:9px; padding-top:8px; border-top:1px dashed color-mix(in srgb, " + detailInk + " 40%, transparent); font-size:12px; line-height:1.5; color:#7a5525; font-style:italic;"
+        : "display:none;",
+      detailPromptKicker: "color:" + detailInk + "; font-family:var(--font-heading); font-size:9.5px; letter-spacing:.12em; text-transform:uppercase;",
+      askLabel: askOpen ? "close the bestiary" : "what can I ask for?",
+      onToggleAsk: () => (askOpen ? this.closeAsk() : this.openAsk()),
+      onOpenAsk: () => this.openAsk(),
+      onCloseAsk: () => this.closeAsk(),
+      onRuneOut: () => this.setState({ askHover: null }),
       // Bound once and keyed on the NODE: React hands us ref(null) then ref(el) on every
       // render, but it's the same canvas element each time.
       screenRef: (el) => {
