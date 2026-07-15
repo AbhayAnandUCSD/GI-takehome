@@ -184,18 +184,19 @@ Describe a world in plain language; the model draws it and the gate certifies it
 
 ## Metrics — does it actually work at supply?
 
-One world proves a world. This is the yield curve: 20 raw LLM drawings in, how many certified environments out, and exactly which stage killed the rest.
+One world proves a world. This is the yield curve: **given 20 levels the model drew, how many survive the gate — and which stage killed the rest.**
 
 ```bash
 certgym --batch commands.txt --seeds 5
-#  writes  outputs/metrics.md      the FUNNEL — 20 drawings in -> N certified out,
-#                                  and where the rest died (unsolvable? a cosmetic
-#                                  key you never needed?)
-#          outputs/records.json    per-env ledger
-#          outputs/rm_bridge/      (frame, state, event, action, reward) per step
+#  writes  outputs/metrics.md      the FUNNEL: 20 drawn -> N certified, and where the
+#                                  rest died (unsolvable? a cosmetic key you never
+#                                  needed?) + repair-lift + mechanic diversity
+#          outputs/records.json    per-env ledger — every attempt, shipped or not
+#          outputs/gifs/           the oracle's proof for a diverse sample
+#          outputs/rm_bridge/      ONE env's per-step training tuples (see above)
 ```
 
-`--batch commands.txt --seeds 5` pushes every prompt in the file through the gate and writes `outputs/metrics.md`: the certify **funnel** (how many drawings pass each stage), the **repair-lift** (extra envs saved by the conversational redraw), and **diversity** (mechanic coverage / distinct combos) — plus a GIF of each shipped env's oracle proof, a per-env ledger (`records.json`), and an `rm_bridge/` sample. This is the yield story: *given raw LLM drawings, how many become certified, trainable environments — and how varied are they.*
+That funnel is the whole supply claim. The model draws freely, so plenty of raw levels are broken or lazy — the interesting number isn't that a world got made, it's **how many survived, and that the ones that did are provably worth training on.** The `coherence` rejects are the sharpest part: those are levels that *worked*, and got thrown out because the key you asked for turned out to be decoration.
 
 ### The training artifact
 
