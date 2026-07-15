@@ -171,7 +171,8 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
         return _generate_offline(prompt, seed)
 
     model = os.environ.get("OPENAI_MODEL") or "gpt-5.6-terra"
-    cfg = dataclasses.replace(RunConfig(), offline=False, seed=seed, model=model, max_repairs=6)
+    cfg = dataclasses.replace(RunConfig(), offline=False, seed=seed, model=model, max_repairs=6,
+                              gate_coherence_llm=True)
     client = LLMClient(cfg)
     if not client.available:
         return {"ok": False,

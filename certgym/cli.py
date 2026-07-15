@@ -22,7 +22,9 @@ from .engine.registry import engine_for
 
 def _cfg(args) -> RunConfig:
     cfg = RunConfig()
-    over = {}
+    # CLI is the real freeform path → use the LLM requirement extractor for the coherence
+    # answer-key (falls back to the keyword parser automatically when there's no key).
+    over = {"gate_coherence_llm": True}
     if args.offline:
         over["offline"] = True
     if args.model:

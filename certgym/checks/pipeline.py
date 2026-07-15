@@ -21,6 +21,7 @@ from ..config import RunConfig
 from ..dsl.schema import Level
 from ..engine.base import Engine
 from ..engine.types import Action
+from ..generation.llm_client import LLMClient
 from ..oracle.base import Oracle
 from ..oracle.result import OracleResult, OracleStatus
 from .coherence import CoherenceReport, audit_coherence
@@ -139,8 +140,13 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
     #    missing/mis-ordered mechanic.
     if cfg.gate_coherence:
         t0 = time.perf_counter()
+        # LLM extractor only when explicitly opted in (cfg.gate_coherence_llm) AND a key is
+        # available (client.available). It reads only `command`, keeping the answer-key
+        # independent of the generator. Default/offline ⇒ client is None ⇒ extract() uses the
+        # deterministic keyword parser, so the gate stays reproducible.
+        client = LLMClient(cfg) if cfg.gate_coherence_llm else None
         report = audit_coherence(command, level, engine_cls, oracle, cfg.budget,
-                                 witness=res.witness)
+                                 witness=res.witness, client=client)
         res.coherence = report
         if not record("coherence", report.ok,
                       {"reason": report.reject_reason} if not report.ok else {}, t0):

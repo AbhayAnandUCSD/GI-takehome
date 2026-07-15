@@ -51,6 +51,10 @@ class RunConfig:
     max_repairs: int = 3               # LLM repair attempts before reject
     min_solution_len: int = 3          # shorter oracle witness => "trivial" (degenerate)
     gate_coherence: bool = True        # enforce load-bearing coherence as a certify stage
+    # Use the LLM extractor for the coherence answer-key (reads only the command; independent
+    # of the generator). OFF by default so the gate stays deterministic/reproducible even when
+    # a key is present (the test suite). The real freeform entrypoints (CLI/web) opt in.
+    gate_coherence_llm: bool = False
     seed: int = 0
 
     # --- agent rollout -------------------------------------------------------

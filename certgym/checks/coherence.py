@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import List, Optional, Tuple, Type
+from typing import Any, List, Optional, Tuple, Type
 
 from ..dsl.schema import Level, ObjectiveType, Substrate
 from ..engine.base import Engine
@@ -229,10 +229,14 @@ def _substrate_of(engine_cls: Type[Engine]) -> Substrate:
 # --------------------------------------------------------------------------- #
 def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
                     oracle: Oracle, budget, witness: Optional[List[Action]] = None,
-                    substrate: Optional[Substrate] = None) -> CoherenceReport:
+                    substrate: Optional[Substrate] = None,
+                    client: Any = None) -> CoherenceReport:
     substrate = substrate or _substrate_of(engine_cls)
     complete = bool(getattr(oracle, "complete", False))
-    dag = extract(command, substrate)
+    # The answer-key. ``client`` (when available) routes to the LLM extractor, which sees
+    # ONLY ``command`` — never this ``level`` — so it stays independent of the generator.
+    # None / offline ⇒ the deterministic keyword parser (unchanged gate behaviour).
+    dag = extract(command, substrate, client=client)
 
     report = CoherenceReport(command=command)
 
