@@ -20,7 +20,7 @@ def render_markdown(
     funnel: FunnelStats,
     cov: Dict[str, object],
     dist: Dict[str, float],
-    agent_stats: Dict[str, object],
+    agent_stats: Optional[Dict[str, object]] = None,
     repair: Optional[Dict[str, float]] = None,
     title: str = "Certification Metrics",
 ) -> str:

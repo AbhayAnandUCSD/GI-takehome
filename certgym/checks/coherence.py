@@ -32,7 +32,7 @@ from ..engine.base import Engine
 from ..engine.types import Action, Event
 from ..oracle.base import Oracle
 from ..oracle.result import OracleStatus
-from ..requirements.extract import RequirementKind as RK, extract
+from ..requirements.extract import RequirementDAG, RequirementKind as RK, extract
 
 
 class Verdict(str, Enum):
@@ -230,13 +230,16 @@ def _substrate_of(engine_cls: Type[Engine]) -> Substrate:
 def audit_coherence(command: str, level: Level, engine_cls: Type[Engine],
                     oracle: Oracle, budget, witness: Optional[List[Action]] = None,
                     substrate: Optional[Substrate] = None,
-                    client: Any = None) -> CoherenceReport:
+                    client: Any = None,
+                    dag: Optional[RequirementDAG] = None) -> CoherenceReport:
     substrate = substrate or _substrate_of(engine_cls)
     complete = bool(getattr(oracle, "complete", False))
-    # The answer-key. ``client`` (when available) routes to the LLM extractor, which sees
-    # ONLY ``command`` — never this ``level`` — so it stays independent of the generator.
-    # None / offline ⇒ the deterministic keyword parser (unchanged gate behaviour).
-    dag = extract(command, substrate, client=client)
+    # The answer-key. Normally the LLM extractor reads ONLY ``command`` — never this
+    # ``level`` — so it stays independent of the (also-LLM) generator. A pre-built ``dag``
+    # may be injected instead (the test suite constructs requirements directly, so the
+    # ablation proof can be exercised with no LLM/key).
+    if dag is None:
+        dag = extract(command, substrate, client=client)
 
     report = CoherenceReport(command=command)
 

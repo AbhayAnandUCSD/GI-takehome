@@ -11,8 +11,10 @@ from dataclasses import replace
 
 import pytest
 
+from certgym.checks.coherence import audit_coherence
 from certgym.checks.pipeline import certify
 from certgym.config import RunConfig, SearchBudget
+from certgym.requirements.extract import Requirement, RequirementDAG, RequirementKind as RK
 from certgym.dsl.schema import (
     Door, EnvSpec, GeneratorSpec, Level, ObjectiveSpec, ObjectiveType, RewardSpec,
     Substrate, Switch, Template,
@@ -164,11 +166,13 @@ def test_generated_ranged_ships(guard):
     cmd = "shoot the guard then reach the exit" if guard else "shoot the switch then reach the exit"
     for s in range(6):
         lvl = materialize(_ranged_spec(s, guard))
-        r = certify(lvl, GridEngine, GridBFSOracle(), CFG, command=cmd)
+        r = certify(lvl, GridEngine, GridBFSOracle(), CFG)
         assert r.shipped, f"seed {s} guard={guard} rejected at {r.reject_stage}: {r.reject_reason}"
-        # coherence proves the shot load-bearing (ablation => unsolvable)
-        v = next((v for v in r.coherence.verdicts
-                  if v.kind.value == "shoot_target"), None)
+        # coherence proves the shot load-bearing (ablation => unsolvable). The requirement is
+        # injected directly (extraction is LLM-only), so the ablation PROOF runs with no key.
+        rep = audit_coherence(cmd, lvl, GridEngine, GridBFSOracle(), CFG.budget,
+                              dag=RequirementDAG(cmd, (Requirement(RK.SHOOT_TARGET),)))
+        v = rep.verdict_for(RK.SHOOT_TARGET)
         assert v is not None and v.verdict.value == "satisfied"
 
 

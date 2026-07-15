@@ -1,9 +1,9 @@
 """Run-wide configuration: provider/model resolution, search budgets, paths.
 
 Secrets come from the environment (a local ``.env`` is auto-loaded). Nothing here
-hard-codes a key. ``offline`` mode makes the whole pipeline runnable with no API
-key at all (a deterministic template generator + heuristic policy stand in for the
-LLM), which is what lets a reviewer run everything in one command.
+hard-codes a key. Generation is LLM-only (the model draws the level, the gate
+certifies it), so an ``OPENAI_API_KEY`` is required to generate; the test suite
+constructs levels programmatically and needs no key.
 """
 
 from __future__ import annotations
@@ -42,19 +42,13 @@ class SearchBudget:
 class RunConfig:
     # --- LLM provider (OpenAI-compatible; Grok works via base_url swap) ------
     provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "openai"))
-    model: str = field(default_factory=lambda: os.environ.get("OPENAI_MODEL", "gpt-4.1-mini"))
+    model: str = field(default_factory=lambda: os.environ.get("OPENAI_MODEL", "gpt-5.6-terra"))
     base_url: Optional[str] = field(default_factory=lambda: os.environ.get("OPENAI_BASE_URL") or None)
-    # offline => no network; deterministic mock generator + heuristic agent
-    offline: bool = field(default_factory=lambda: not bool(os.environ.get("OPENAI_API_KEY")))
 
     # --- reliability gate knobs ---------------------------------------------
     max_repairs: int = 3               # LLM repair attempts before reject
     min_solution_len: int = 3          # shorter oracle witness => "trivial" (degenerate)
     gate_coherence: bool = True        # enforce load-bearing coherence as a certify stage
-    # Use the LLM extractor for the coherence answer-key (reads only the command; independent
-    # of the generator). OFF by default so the gate stays deterministic/reproducible even when
-    # a key is present (the test suite). The real freeform entrypoints (CLI/web) opt in.
-    gate_coherence_llm: bool = False
     seed: int = 0
 
     # --- agent rollout -------------------------------------------------------

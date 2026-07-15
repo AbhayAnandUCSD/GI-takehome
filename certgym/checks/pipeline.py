@@ -53,7 +53,7 @@ class CertResult:
 
 
 def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConfig,
-            command: str = "") -> CertResult:
+            command: str = "", client: Optional[LLMClient] = None) -> CertResult:
     res = CertResult(shipped=False, level=level)
 
     def record(stage: str, passed: bool, detail: dict, t0: float) -> bool:
@@ -140,17 +140,21 @@ def certify(level: Level, engine_cls: Type[Engine], oracle: Oracle, cfg: RunConf
     #    missing/mis-ordered mechanic.
     if cfg.gate_coherence:
         t0 = time.perf_counter()
-        # LLM extractor only when explicitly opted in (cfg.gate_coherence_llm) AND a key is
-        # available (client.available). It reads only `command`, keeping the answer-key
-        # independent of the generator. Default/offline ⇒ client is None ⇒ extract() uses the
-        # deterministic keyword parser, so the gate stays reproducible.
-        client = LLMClient(cfg) if cfg.gate_coherence_llm else None
-        report = audit_coherence(command, level, engine_cls, oracle, cfg.budget,
-                                 witness=res.witness, client=client)
-        res.coherence = report
-        if not record("coherence", report.ok,
-                      {"reason": report.reject_reason} if not report.ok else {}, t0):
-            return res
+        # The answer-key is the LLM requirement extractor (it reads only `command`, keeping
+        # it independent of the generator). It needs an available client — the real
+        # entrypoints (CLI/web freeform) pass one. With no client (e.g. the test suite
+        # constructs levels directly and audits via audit_coherence(dag=...)), there is no
+        # extractor available, so this stage is recorded as skipped rather than run.
+        coh_client = client if (client is not None and client.available) else None
+        if coh_client is None:
+            record("coherence", True, {"skipped": "no LLM client — coherence not audited"}, t0)
+        else:
+            report = audit_coherence(command, level, engine_cls, oracle, cfg.budget,
+                                     witness=res.witness, client=coh_client)
+            res.coherence = report
+            if not record("coherence", report.ok,
+                          {"reason": report.reject_reason} if not report.ok else {}, t0):
+                return res
 
     res.shipped = True
     return res

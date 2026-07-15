@@ -1,38 +1,41 @@
-"""Smoke tests for the web layer (certgym/web/server.py).
+"""Smoke tests for the web backend (certgym/web/server.py).
 
-These exercise the endpoint *functions* directly (no socket) against the offline
-mock generator, so they're deterministic and fast — same discipline as the rest
-of the suite. They assert the JSON contracts the browser relies on.
+Generation is LLM-only now, so we don't exercise `/api/generate`'s model path here
+(that needs a key + network). Instead we test the deterministic contracts the browser
+relies on: the empty-prompt error, the health shape, and the human-play round trip —
+seeding a session directly with a materialized level so no LLM is involved.
 """
 
 from __future__ import annotations
 
+from certgym.dsl.schema import (
+    EnvSpec, GeneratorSpec, ObjectiveSpec, ObjectiveType, RewardSpec, Substrate, Template,
+)
+from certgym.engine.compose import materialize
+from certgym.engine.grid.engine import GridEngine
 from certgym.web import server
 
 
-def test_generate_ships_and_returns_frames():
-    out = server.generate({"prompt": "a maze with a locked door and a key",
-                           "offline": True, "seed": 0})
-    assert out["ok"] and out["shipped"]
-    # the certification funnel is fully reported and all stages pass on a shipped env
-    stages = [g["stage"] for g in out["funnel"]]
-    assert stages == ["static", "instantiate", "degeneracy_pre", "oracle",
-                      "witness_replay", "degeneracy_naive", "degeneracy_post", "coherence"]
-    assert all(g["passed"] for g in out["funnel"])
-    # the certified oracle solution comes back as base64-PNG frames (one more than steps)
-    assert out["solveFrames"] and out["solveFrames"][0].startswith("data:image/png;base64,")
-    assert len(out["solveFrames"]) == out["solutionLen"] + 1
-    assert out["session"] and out["width"] > 0 and out["height"] > 0
+def _seed_session(sid: str = "test-sid") -> str:
+    lvl = materialize(EnvSpec(Substrate.GRID, ObjectiveSpec(ObjectiveType.REACH_GOAL),
+                              GeneratorSpec(template=Template.OPEN, width=8, height=6),
+                              RewardSpec(), horizon=100, seed=0, command="test"))
+    server._put_session(sid, {"level": lvl, "engine_cls": GridEngine, "human": None, "steps": 0})
+    return sid
+
+
+def test_health_reports_llm_flag():
+    h = server.health()
+    assert h["ok"] is True and "llm" in h
 
 
 def test_generate_empty_prompt_is_a_clean_error():
-    out = server.generate({"prompt": "   ", "offline": True})
+    out = server.generate({"prompt": "   "})
     assert out["ok"] is False and "empty" in out["error"]
 
 
 def test_play_reset_then_step_round_trip():
-    gen = server.generate({"prompt": "a twisty maze to the exit", "offline": True, "seed": 1})
-    sid = gen["session"]
+    sid = _seed_session()
 
     reset = server.play_reset({"session": sid})
     assert reset["ok"] and reset["frame"].startswith("data:image/png;base64,")
@@ -46,8 +49,7 @@ def test_play_reset_then_step_round_trip():
 
 
 def test_play_rejects_bad_action_and_unknown_session():
-    gen = server.generate({"prompt": "collect all the coins", "offline": True, "seed": 2})
-    sid = gen["session"]
+    sid = _seed_session("test-sid-2")
     server.play_reset({"session": sid})
 
     bad = server.play_step({"session": sid, "action": "teleport"})

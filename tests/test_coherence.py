@@ -4,6 +4,11 @@ Grid BFS is complete, so the audit's verdicts are proofs: a mechanic is COSMETIC
 iff the level is still solvable once that mechanic can no longer be used (door
 kept shut / box made immovable), and load-bearing (SATISFIED) iff that makes it
 unsolvable. Levels are hand-built from ASCII so each test pins one behavior.
+
+Requirement extraction is LLM-only (`requirements.extract`), so these tests inject
+a `RequirementDAG` directly into `audit_coherence(dag=...)` — the point here is the
+ablation PROOF, not the command→requirements parse. The two certify-integration
+tests use a tiny fake client so the full certify→coherence wiring runs with no key.
 """
 from __future__ import annotations
 
@@ -17,9 +22,27 @@ from certgym.dsl.schema import (
 )
 from certgym.engine.grid.engine import GridEngine
 from certgym.oracle.grid_bfs import GridBFSOracle
-from certgym.requirements.extract import RequirementKind as RK
+from certgym.requirements.extract import Requirement, RequirementDAG, RequirementKind as RK
 
 CFG = RunConfig()
+
+
+def _dag(cmd, *kinds):
+    """Build a RequirementDAG directly (bypasses the LLM extractor) — every kind
+    load-bearing by default, matching what the extractor would emit for these prompts."""
+    return RequirementDAG(command=cmd, requirements=tuple(Requirement(k) for k in kinds))
+
+
+class _FakeClient:
+    """A stand-in LLM client for the certify-integration tests: `available` and a
+    `structured` that returns a canned KEY_GATES_DOOR requirement, so certify's
+    coherence stage runs the real extractor-parse → ablation path with no network."""
+    available = True
+
+    def structured(self, system, user, schema, schema_name):
+        return {"requirements": [{"kind": "key_gates_door", "load_bearing": True,
+                                  "unsatisfiable": False, "count": None, "note": ""}],
+                "stages": []}
 
 
 def build(rows, objective=ObjectiveType.REACH_GOAL, horizon=200):
@@ -52,8 +75,9 @@ def build(rows, objective=ObjectiveType.REACH_GOAL, horizon=200):
                  objective=ObjectiveSpec(objective), horizon=horizon)
 
 
-def _audit(cmd, level):
-    return audit_coherence(cmd, level, GridEngine, GridBFSOracle(), CFG.budget)
+def _audit(cmd, level, *kinds):
+    return audit_coherence(cmd, level, GridEngine, GridBFSOracle(), CFG.budget,
+                           dag=_dag(cmd, *kinds))
 
 
 # --- blocking mechanics: doors ---------------------------------------------- #
@@ -62,7 +86,7 @@ def test_cosmetic_door_is_detected():
     level = build(["@DG",
                    "...",
                    "k.."])
-    report = _audit("find the key to unlock the door", level)
+    report = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
     v = report.verdict_for(RK.KEY_GATES_DOOR)
     assert v is not None and v.verdict == Verdict.COSMETIC
 
@@ -72,7 +96,7 @@ def test_loadbearing_door_is_satisfied():
     level = build(["@#G",
                    ".D.",
                    "k#."])
-    report = _audit("find the key to unlock the door", level)
+    report = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
     v = report.verdict_for(RK.KEY_GATES_DOOR)
     assert v is not None and v.verdict == Verdict.SATISFIED
 
@@ -82,7 +106,7 @@ def test_cosmetic_box_is_detected():
     level = build(["@.G",
                    "$..",
                    "..."])
-    report = _audit("push the box out of the way to reach the exit", level)
+    report = _audit("push the box out of the way to reach the exit", level, RK.BOX_PUSH)
     v = report.verdict_for(RK.BOX_PUSH)
     assert v is not None and v.verdict == Verdict.COSMETIC
 
@@ -91,7 +115,7 @@ def test_cosmetic_box_is_detected():
 def test_missing_key_is_detected():
     level = build(["@.G",
                    "..."])   # no key/door at all
-    report = _audit("find the key to unlock the door", level)
+    report = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
     v = report.verdict_for(RK.KEY_GATES_DOOR)
     assert v is not None and v.verdict == Verdict.MISSING
 
@@ -102,7 +126,7 @@ def test_cosmetic_hazard_is_detected():
     level = build(["@.G",
                    "^..",
                    "..."])
-    report = _audit("deadly lava in the room, reach the goal", level)
+    report = _audit("deadly lava in the room, reach the goal", level, RK.HAZARD_PRESENT)
     v = report.verdict_for(RK.HAZARD_PRESENT)
     assert v is not None and v.verdict == Verdict.COSMETIC
 
@@ -112,7 +136,7 @@ def test_report_not_ok_when_required_mechanic_cosmetic():
     level = build(["@DG",
                    "...",
                    "k.."])
-    report = _audit("find the key to unlock the door", level)
+    report = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
     assert report.ok is False
     assert "key" in report.reject_reason.lower() or "door" in report.reject_reason.lower()
 
@@ -121,7 +145,7 @@ def test_report_ok_when_required_mechanic_loadbearing():
     level = build(["@#G",
                    ".D.",
                    "k#."])
-    report = _audit("find the key to unlock the door", level)
+    report = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
     assert report.ok is True
 
 
@@ -131,17 +155,27 @@ _LOADBEARING = ["@#G", ".D.", "k#."]  # only path is through the door
 
 
 def test_certify_rejects_cosmetic_grid_env():
+    # full certify→coherence wiring, driven by the fake extractor client (no network)
     res = certify(build(_COSMETIC), GridEngine, GridBFSOracle(), RunConfig(),
-                  command="find the key to unlock the door to the exit")
+                  command="find the key to unlock the door to the exit", client=_FakeClient())
     assert res.shipped is False
     assert res.reject_stage == "coherence"
 
 
 def test_certify_ships_coherent_grid_env():
     res = certify(build(_LOADBEARING), GridEngine, GridBFSOracle(), RunConfig(),
-                  command="find the key to unlock the door to the exit")
+                  command="find the key to unlock the door to the exit", client=_FakeClient())
     assert res.shipped is True
     assert res.coherence is not None and res.coherence.ok
+
+
+def test_certify_skips_coherence_without_client():
+    # no extractor client (the offline test path) -> coherence is recorded as skipped,
+    # never falsely rejecting; the cosmetic env ships because the gate could not audit it.
+    res = certify(build(_COSMETIC), GridEngine, GridBFSOracle(), RunConfig(),
+                  command="find the key to unlock the door to the exit")
+    assert res.shipped is True
+    assert res.reject_stage != "coherence"
 
 
 def test_gate_off_ships_the_cosmetic_env():
@@ -160,6 +194,6 @@ def test_audit_is_deterministic():
     level = build(["@DG",
                    "...",
                    "k.."])
-    a = _audit("find the key to unlock the door", level)
-    b = _audit("find the key to unlock the door", level)
+    a = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
+    b = _audit("find the key to unlock the door", level, RK.KEY_GATES_DOOR)
     assert [(v.kind, v.verdict) for v in a.verdicts] == [(v.kind, v.verdict) for v in b.verdicts]
