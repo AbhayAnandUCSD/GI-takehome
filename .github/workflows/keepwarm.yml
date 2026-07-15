@@ -15,7 +15,7 @@
 #
 # It hits /api/health only: no model call, no spend, no session. Just a wake-up.
 
-name: Keep the certgym backend warm
+name: Keep the Book of Worlds backend warm
 
 on:
   schedule:

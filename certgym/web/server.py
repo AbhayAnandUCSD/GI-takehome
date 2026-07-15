@@ -1,4 +1,4 @@
-"""HTTP layer for the certgym web UI — stdlib only (no Flask/FastAPI).
+"""HTTP layer for the Book of Worlds web UI — stdlib only (no Flask/FastAPI).
 
 Three JSON endpoints wrap the harness; everything is same-origin so there is no
 CORS to worry about:
@@ -485,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(port: int = 8000, host: str = "127.0.0.1") -> None:
     httpd = ThreadingHTTPServer((host, port), Handler)
-    print(f"certgym web UI  ->  http://{host}:{port}")
+    print(f"The Book of Worlds  ->  http://{host}:{port}")
     print("(Ctrl-C to stop)")
     try:
         httpd.serve_forever()

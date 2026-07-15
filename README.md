@@ -1,4 +1,4 @@
-<h1 align="center">certgym</h1>
+<h1 align="center">The Book of Worlds</h1>
 <p align="center"><b>Turn a text command into a <i>certified</i> 2D training environment.</b><br>
 An LLM draws the world; a complete-search gate ships only what it can <i>prove</i> is trainable.</p>
 
