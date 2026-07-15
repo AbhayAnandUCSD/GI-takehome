@@ -109,10 +109,6 @@ certgym --command "a tiny room with lava between you and the exit"
 
 certgym-play --file outputs/single_a-tiny-room-with-lava-between-you-and-th.txt \
              --policy mypolicy:MyPolicy
-#  world  : a tiny room with lava between you and the exit
-#           11x7, walls, hazards
-#  oracle : 16 ticks (proven optimal)
-#  policy : mypolicy:MyPolicy reading rendered frames
 ```
 
 Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**, and a freshly generated one in 16/16. It exists to show the socket works end to end with a real vision model; it isn't the product.

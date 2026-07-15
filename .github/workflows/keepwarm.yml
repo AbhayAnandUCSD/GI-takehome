@@ -1,17 +1,13 @@
-# Keep the Render free backend awake.
+# Keep the backend awake, so the demo link never greets a first-time visitor with a cold
+# start — 30-60s of a blank page reads as "broken", and that is the one impression this
+# cannot afford. Ping /api/health every 10 minutes.
 #
-# Render's free plan sleeps a service after ~15 minutes idle. A cold start is 30-60s of
-# a blank page, which reads as "broken" to someone clicking the link for the first time —
-# the one impression this demo cannot afford. So: ping /api/health every 10 minutes.
-#
-# The ping is free; the service being AWAKE is what spends the budget. Free tier is 750
-# instance-hours/month = 31.25 days, so one always-on service fits a month with ~6h to
-# spare (a 31-day month needs 744h). Two free services on the same account would exhaust
-# it mid-month and take this one down with it.
+# NOTE: nothing here is needed to RUN or REVIEW the harness. `pip install -e .` and
+# `python -m certgym.web` give you the whole thing locally, with no key needed to play.
+# This only keeps the convenience link hot.
 #
 # This is DELIBERATELY temporary — it exists for the review window. Disable it (Actions
-# tab -> this workflow -> Disable) when the review is done, and the service goes back to
-# sleeping and costs nothing.
+# tab -> this workflow -> Disable) when the review is done.
 #
 # It hits /api/health only: no model call, no spend, no session. Just a wake-up.
 
@@ -19,7 +15,7 @@ name: Keep the Book of Worlds backend warm
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # every 10 minutes (< Render's ~15 min sleep timer)
+    - cron: "*/10 * * * *"   # every 10 minutes
   workflow_dispatch:
 
 # Never let two pings overlap, and never queue a backlog if Actions is busy.
@@ -36,7 +32,7 @@ jobs:
     steps:
       - name: Wake /api/health
         env:
-          # Set this to the Render service URL. A repo VARIABLE (not a secret) — it is a
+          # Set this to the backend service URL. A repo VARIABLE (not a secret) — it is a
           # public URL, and a missing secret would silently expand to "" and "succeed".
           BACKEND: ${{ vars.CERTGYM_BACKEND_URL }}
         run: |
