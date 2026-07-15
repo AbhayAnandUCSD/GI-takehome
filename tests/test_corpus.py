@@ -23,6 +23,16 @@ IDS = [c.id for c in CORPUS]
 
 
 def test_corpus_has_the_fifty_archive_worlds():
+    """NOTE: this cannot catch the packaging failure mode. pytest runs against the editable
+    install the README prescribes, which resolves through the source tree, so the levels are
+    always found here. If `[tool.setuptools.package-data]` in pyproject.toml is dropped, a
+    real wheel ships zero levels, `glob` returns [] without raising, and `catalog()` is
+    silently empty — while this test still passes. Only building a wheel catches it:
+
+        pip wheel --no-deps . && python -c "import zipfile,glob; \\
+          print(len([x for x in zipfile.ZipFile(glob.glob('*.whl')[0]).namelist() \\
+                     if 'corpus/levels/' in x]))"   # must be 50
+    """
     assert len(CORPUS) == 50
     assert len(set(IDS)) == 50, "corpus ids must be unique — they key /api/play/new"
 
