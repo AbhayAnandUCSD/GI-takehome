@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- certgym · The Book of Worlds — standalone static build.
+     Runs 100% client-side (certgym.js is a browser port of the grid harness), so it
+     hosts on GitHub Pages with no backend. When served by `python -m certgym.web`
+     the same origin also exposes /api/generate (the real LLM path) — see the
+     "engine" toggle in the composer. -->
+<script src="./vendor/react.production.min.js"></script>
+<script src="./vendor/react-dom.production.min.js"></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/nocturne-8a101a5e-fbca-44aa-a67c-357339f3e7d2/styles.css">
+<script src="_ds/nocturne-8a101a5e-fbca-44aa-a67c-357339f3e7d2/_ds_bundle.js"></script>
+<script src="https://unpkg.com/@phosphor-icons/web"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&amp;family=Cinzel+Decorative:wght@700;900&amp;family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&amp;family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&amp;display=swap">
+<script src="certgym.js"></script>
+<style>
+  :root {
+    --color-bg:#15100b; --color-surface:#22190f; --color-text:#efe6d2;
+    --color-divider: color-mix(in srgb, #efe6d2 15%, transparent);
+    --color-neutral-800:#3c2f1e; --color-neutral-900:#241a10;
+    --color-accent:#c9a24a;
+    --color-accent-100:#fbf1d6; --color-accent-200:#f1dfa9; --color-accent-300:#e6c778;
+    --color-accent-400:#d7b155; --color-accent-500:#c29a3d; --color-accent-600:#9a7a2e;
+    --color-accent-700:#6d5622; --color-accent-800:#493916; --color-accent-900:#2c2210;
+    --red:#a5301f; --red-deep:#5f1a11;
+    --font-heading: 'Cinzel', Georgia, serif;
+    --font-body: 'EB Garamond', 'Cormorant Garamond', Georgia, serif;
+  }
+  html, body { margin:0; background:var(--color-bg); overflow-x:hidden; }
+  * { box-sizing:border-box; }
+  a { color: var(--color-accent); }
+  a:hover { color: var(--color-accent-300); }
+  .ph { line-height:1; }
+  @keyframes cgPulse { 0%,100% { opacity:.55; } 50% { opacity:1; } }
+  .cg-tip { position:absolute; bottom:calc(100% + 9px); left:50%; transform:translateX(-50%) translateY(4px); opacity:0; pointer-events:none; white-space:nowrap; transition:opacity .14s ease, transform .14s ease; z-index:30; }
+  .cg-badge:hover .cg-tip { opacity:1; transform:translateX(-50%) translateY(0); }
+  .cg-card:hover .cg-card-play { opacity:1; }
+  @media (prefers-reduced-motion: reduce) {
+    .cg-pages > div { animation-duration:0.01s !important; }
+  }
+</style>
+</helmet>
+<div style="min-height:100vh; display:flex; flex-direction:column; font-family:var(--font-body); color:var(--color-text);">
+
+  <!-- ============ HERO ============ -->
+  <section data-screen-label="Home" style="position:relative; min-height:100vh; display:flex; flex-direction:column; padding:26px 24px 30px; overflow:hidden; background:radial-gradient(150% 100% at 50% 0%, #241a10 0%, #15100b 55%, #0e0a06 100%);">
+
+    <div style="position:absolute; top:-150px; left:50%; transform:translateX(-50%); width:900px; height:560px; background:radial-gradient(ellipse at center, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 66%); pointer-events:none; filter:blur(10px);"></div>
+    <div style="position:absolute; top:-90px; left:50%; transform:translateX(-50%); width:560px; height:420px; background:radial-gradient(ellipse at center, color-mix(in srgb, var(--red) 20%, transparent), transparent 68%); pointer-events:none;"></div>
+
+    <!-- top brand -->
+    <div style="position:relative; z-index:3; display:flex; align-items:center; gap:11px;">
+      <div style="width:38px; height:38px; border-radius:11px; border:1px solid #c69a3f; background:radial-gradient(circle at 40% 30%, #5a170e, #3a0d07); display:flex; align-items:center; justify-content:center; color:#e6c778; box-shadow:0 0 16px rgba(198,154,63,.3);"><i class="ph ph-compass" style="font-size:19px;"></i></div>
+      <div style="display:flex; flex-direction:column; line-height:1.05;">
+        <span style="font-family:var(--font-heading); font-weight:600; font-size:15px; letter-spacing:.14em; text-transform:uppercase; color:#e6c778;">certgym</span>
+      </div>
+      <div style="margin-left:auto; display:flex; align-items:center; gap:8px;">
+        <span style="{{ engineBadgeStyle }}">{{ engineBadge }}</span>
+        <a href="https://github.com" target="_blank" rel="noopener" style="width:34px; height:34px; border-radius:9px; border:1px solid var(--color-accent-800); display:flex; align-items:center; justify-content:center; color:var(--color-accent-300);" style-hover="border-color:var(--color-accent);"><i class="ph ph-github-logo" style="font-size:17px;"></i></a>
+      </div>
+    </div>
+
+    <!-- stage -->
+    <div style="position:relative; flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; min-height:430px; z-index:2; margin-top:4px;">
+
+      <!-- THE WORLD — parchment page -->
+      <div style="{{ screenStageStyle }}">
+        <div style="position:relative; width:768px; max-width:95vw;">
+          <div style="position:relative; border-radius:9px; padding:15px; background:radial-gradient(130% 130% at 50% 6%, #6d2016, #4a130c 60%, #360c06); box-shadow:0 30px 70px rgba(0,0,0,.62), inset 0 0 0 1px rgba(0,0,0,.4);">
+            <div style="position:relative; border-radius:3px; overflow:hidden; background:linear-gradient(125deg,#f4e8ce,#ecdcb2 70%,#e2cc99); box-shadow:inset 0 0 46px rgba(120,85,30,.3);">
+              <div style="position:relative; z-index:3; display:flex; flex-direction:column;">
+                <div style="display:flex; align-items:center; justify-content:space-between; padding:11px 20px; border-bottom:1px solid rgba(150,110,45,.4);">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="{{ dotStyle }}"></span>
+                    <span style="font-family:Cinzel, serif; font-size:13px; font-weight:600; letter-spacing:.16em; text-transform:uppercase; color:#6b4a1e;">the world</span>
+                  </div>
+                  <span style="font-size:11px; color:#8a6a34; font-variant-numeric:tabular-nums; letter-spacing:.02em;">{{ meta }}</span>
+                </div>
+                <div style="position:relative; display:flex; align-items:center; justify-content:center; height:452px; max-height:60vw; padding:20px;">
+                  <div style="{{ emptyStyle }}">
+                    <div style="font-family:'Cormorant Garamond', serif; font-size:19px; font-style:italic; color:#7a5a2a;">Describe a world below to conjure it</div>
+                  </div>
+                  <canvas ref="{{ screenRef }}" style="{{ canvasStyle }}"></canvas>
+                </div>
+              </div>
+            </div>
+            <div style="position:absolute; inset:9px; border:1.5px solid #c69a3f; border-radius:6px; box-shadow:inset 0 0 12px rgba(198,154,63,.25); pointer-events:none; z-index:4;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PARSED ICONS + PROMPT -->
+      <div style="{{ infoStyle }}">
+        <div style="display:flex; align-items:center; justify-content:center; gap:9px; flex-wrap:wrap; margin-bottom:12px;">
+          <sc-for list="{{ chips }}" as="chip" hint-placeholder-count="6">
+            <span class="cg-badge" style="position:relative; width:40px; height:40px; border-radius:11px; display:inline-flex; align-items:center; justify-content:center; background:var(--color-accent-900); border:1px solid var(--color-accent-700); color:var(--color-accent-300); cursor:default;" style-hover="border-color:var(--color-accent); color:var(--color-accent-200); background:var(--color-accent-800);">
+              <i class="ph {{ chip.icon }}" style="font-size:18px;"></i>
+              <span class="cg-tip" style="background:var(--color-accent-900); border:1px solid var(--color-accent-700); color:var(--color-accent-100); font-size:12px; padding:5px 10px; border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,.45);">{{ chip.label }}</span>
+            </span>
+          </sc-for>
+        </div>
+        <div style="text-align:center; font-size:14px; font-style:italic; color:color-mix(in srgb, var(--color-text) 66%, transparent);">“{{ prompt }}”</div>
+      </div>
+
+      <!-- THE BOOK (intro) -->
+      <div style="{{ bookStageStyle }}">
+        <div style="position:relative; display:flex; align-items:center; justify-content:center;">
+          <div ref="{{ flipRef }}" style="width:840px; height:452px; max-width:95vw;"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- composer -->
+    <div style="{{ composerStyle }}">
+      <div style="display:flex; gap:8px; margin:0 auto 12px; max-width:760px; justify-content:center; overflow-x:auto; padding-bottom:2px;">
+        <sc-for list="{{ examples }}" as="ex" hint-placeholder-count="4">
+          <button type="button" onClick="{{ ex.onClick }}" style="flex:none; padding:6px 13px; border-radius:999px; background:transparent; border:1px solid var(--color-accent-800); color:color-mix(in srgb, var(--color-text) 68%, transparent); font-family:var(--font-body); font-size:12px; white-space:nowrap; cursor:pointer;" style-hover="border-color:var(--color-accent); color:var(--color-accent-200);">{{ ex.label }}</button>
+        </sc-for>
+      </div>
+      <div style="display:flex; align-items:center; gap:12px; max-width:760px; margin:0 auto; width:100%; height:60px; padding:0 8px 0 20px; background:linear-gradient(#241a10, #1b130a); border:1px solid var(--color-accent-800); border-radius:16px; box-shadow:0 14px 38px rgba(0,0,0,.42), inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 10%, transparent);">
+        <i class="ph ph-magic-wand" style="font-size:19px; color:var(--color-accent-400);"></i>
+        <input ref="{{ inputRef }}" onKeyDown="{{ onKey }}" placeholder="Describe a world to conjure…" style="flex:1; height:100%; min-width:0; border:none; background:transparent; color:var(--color-text); font-size:16px; font-family:var(--font-body); caret-color:var(--color-accent); outline:none;">
+        <button type="button" onClick="{{ onToggleEngine }}" title="{{ engineToggleTitle }}" style="{{ engineToggleStyle }}"><i class="ph {{ engineToggleIcon }}" style="font-size:15px;"></i>{{ engineToggleLabel }}</button>
+        <button type="button" onClick="{{ onSubmit }}" style="flex:none; height:44px; padding:0 22px; display:inline-flex; align-items:center; gap:8px; border-radius:12px; background:var(--color-accent); border:none; color:#231907; font-family:var(--font-heading); font-weight:600; font-size:14.5px; cursor:pointer;" style-hover="background:var(--color-accent-400);"><i class="ph ph-sparkle" style="font-size:16px;"></i>Generate</button>
+      </div>
+      <div style="text-align:center; margin-top:16px; font-size:11.5px; letter-spacing:.06em; color:color-mix(in srgb, var(--color-text) 34%, transparent); display:flex; align-items:center; justify-content:center; gap:7px;">
+        <span>{{ hint }}</span><i class="ph ph-arrow-down" style="font-size:13px;"></i>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ============ GALLERY ============ -->
+  <section data-screen-label="Gallery" style="padding:64px 24px 88px; max-width:1180px; margin:0 auto; width:100%;">
+    <div style="margin-bottom:30px;">
+      <div style="font-family:var(--font-heading); font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--color-accent-300); margin-bottom:8px;">the archive</div>
+      <div style="font-family:var(--font-heading); font-size:26px; color:var(--color-accent-100); margin-bottom:6px;">Fifty realms, each certified solvable</div>
+      <div style="max-width:640px; font-size:15px; color:color-mix(in srgb, var(--color-text) 68%, transparent);">Every card below is a live world — generated from its prompt, <em>proven</em> solvable by a complete search oracle, then played back. Hover to watch the certified solution.</div>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(216px, 1fr)); gap:20px;">
+      <sc-for list="{{ gallery }}" as="g" hint-placeholder-count="12">
+        <div class="cg-card">
+          <div style="position:relative; aspect-ratio:1/1; border-radius:12px; overflow:hidden; background:linear-gradient(125deg,#f4e8ce,#e2cc99); border:1px solid var(--color-accent-800); display:flex; align-items:center; justify-content:center;">
+            <canvas ref="{{ g.ref }}" style="image-rendering:pixelated; max-width:100%; max-height:100%;"></canvas>
+            <div class="cg-card-play" style="position:absolute; top:8px; right:8px; opacity:0; transition:opacity .2s; display:flex; align-items:center; gap:5px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-700); color:var(--color-accent-200); font-size:10px; letter-spacing:.06em; padding:3px 8px; border-radius:999px;"><i class="ph ph-check-circle" style="font-size:12px;"></i>certified</div>
+            <div style="position:absolute; left:8px; bottom:8px; display:flex; align-items:center; gap:5px;">
+              <sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="3">
+                <span style="width:22px; height:22px; border-radius:6px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-800); color:var(--color-accent-300); display:inline-flex; align-items:center; justify-content:center;"><i class="ph {{ c.icon }}" style="font-size:12px;"></i></span>
+              </sc-for>
+            </div>
+          </div>
+          <div style="margin-top:10px; font-size:13px; line-height:1.45; color:color-mix(in srgb, var(--color-text) 78%, transparent);">{{ g.prompt }}</div>
+        </div>
+      </sc-for>
+    </div>
+    <div style="margin-top:56px; padding-top:22px; border-top:1px solid var(--color-divider); font-size:12.5px; color:color-mix(in srgb, var(--color-text) 42%, transparent); text-align:center;">
+      certgym · the certification gate is the product. Generate → verify → play → measure — ship only what a machine can prove is trainable.
+    </div>
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;defaultPrompt&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;shoot the switch across the lava, then reach the exit&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;World&quot;},&quot;introEnabled&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Intro&quot;},&quot;playSpeed&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;default&quot;:130,&quot;min&quot;:60,&quot;max&quot;:320,&quot;step&quot;:10,&quot;unit&quot;:&quot;ms&quot;,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;World&quot;}}">
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    // Deep-link support: ?q=<prompt> conjures a world on load; ?auto skips the intro
+    // and conjures the default prompt. Used for shareable links + the README screenshot.
+    this._q = this.urlParam("q");
+    this._auto = this._q != null || this.urlParam("auto") != null;
+    this.state = {
+      phase: (this._auto || (props && props.introEnabled === false)) ? "ready" : "intro",
+      prompt: "",
+      chips: [],
+      meta: "awaiting prompt",
+      hasWorld: false,
+      engine: "browser",   // "browser" (client-side, works on Pages) | "llm" (local server)
+      llmReady: false,     // set true when /api/health reports a key
+    };
+    this._leaves = {};
+    this._cards = new Map();
+  }
+
+  componentDidMount() {
+    // The intro book riffles through a themed subset; the archive holds the full corpus.
+    this.bookPrompts = [
+      "shoot the switch across the lava",
+      "a brutal lava maze, two keys",
+      "a hunter chases you",
+      "cross the slippery ice",
+      "push crates onto the plates",
+      "collect every gem",
+      "teleporter gauntlet",
+    ];
+    // The 50+ realm archive — every grid mechanic in isolation AND in combination.
+    // The headline (aim-and-shoot / mouse-delta channel) leads.
+    this.galleryPrompts = [
+      "shoot the switch across the lava, then reach the exit",
+      "gun down the guard blocking the corridor, then escape",
+      "snipe the switch to drop the gate, then reach the goal",
+      "shoot the patrolling guard, then reach the exit",
+      "a maze where you grab the key, unlock the door, and reach the exit",
+      "a locked-door puzzle: two keys and two doors, then the exit",
+      "step on the button to open the gate, then reach the goal",
+      "push the crate out of the way to reach the exit",
+      "sokoban: shove the block onto the plate, then leave",
+      "dodge the deadly lava between you and the exit",
+      "a room full of hazards you must skirt to reach the goal",
+      "collect all the gems scattered across the rooms",
+      "gather every coin, dodging the patrol, then exit",
+      "carry the package to the drop point across the room",
+      "haul the canister past the lava to the target",
+      "navigate the corridors avoiding the patrolling guard",
+      "a robber hunts you through the maze to the exit",
+      "use the teleporter to reach the sealed exit",
+      "a twisty maze of dead ends — find the way out",
+      "cross the icy, slippery, frozen maze to the exit",
+      "slog through the muddy swamp to reach the exit",
+      "a brutal lava maze with two keys and a patrol",
+      "shoot the switch, grab the key, then reach the exit",
+      "collect every gem then reach the far exit",
+      "three rooms guarded by patrols, one way out",
+      "a chaser hunts you across an open field",
+      "press the switch to drop the gate, then run",
+      "a big sprawling maze with no enemies",
+      "fetch the key, open the gate, escape the dungeon",
+      "an ice-slide shortcut past the lava to the goal",
+      "a hazard gauntlet with a chaser on your tail",
+      "two gates, two keys, then the exit",
+      "push two crates to block the guard, then leave",
+      "warp across the map to the walled-off exit",
+      "collect all pickups while dodging two patrols",
+      "a compact maze with a single patrolling enemy",
+      "a cozy little room with one coin to grab",
+      "carry the orb through the twisty maze to the plate",
+      "a corridor lined with fire — reach the flag",
+      "shoot the guard, then collect every gem, then exit",
+      "an easy stroll through three connected rooms",
+      "brutal: lava, twin keys, and a homing hunter",
+      "gather the gems, cross the mud, reach the goal",
+      "one room, one guard, one exit",
+      "a teleporter maze strewn with scattered keys",
+      "cross the crate bridge to the goal",
+      "a nightmare maze of fire and locked doors",
+      "shoot the switch behind the wall to open the way",
+      "a wide arena dotted with coins and a chaser",
+      "unlock two doors, dodge the lava, reach the exit",
+      "slippery ice and deep mud between you and the flag",
+      "the vault: shoot the switch, grab the loot, escape",
+    ];
+    this.defaultPrompt = this.props.defaultPrompt || "shoot the switch across the lava, then reach the exit";
+
+    // Detect a local certgym backend (the LLM path). On GitHub Pages this 404s / fails
+    // and we stay in-browser; served by `python -m certgym.web` it lights up.
+    this.probeBackend();
+
+    if (this.state.phase !== "ready") {
+      this.buildFlip();
+      this._t = setTimeout(() => this.goReady(), 17000);
+    } else if (this._auto) {
+      // refs attach on this render tick — conjure on the next.
+      this._t = setTimeout(() => this.generate(this._q || this.defaultPrompt), 60);
+    }
+  }
+
+  urlParam(k) {
+    try { return new URLSearchParams(window.location.search).get(k); } catch (e) { return null; }
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this._t); clearTimeout(this._t2); clearTimeout(this._t3); clearTimeout(this._t4);
+    if (this._go) { window.removeEventListener("wheel", this._go); window.removeEventListener("keydown", this._go); window.removeEventListener("touchmove", this._go); }
+    this.stopLoop();
+    for (const c of this._cards.values()) { try { c.obs && c.obs.disconnect(); clearInterval(c.loop); clearTimeout(c.loop); } catch (e) {} }
+  }
+
+  stopLoop() { clearInterval(this._loop); clearTimeout(this._loop); }
+
+  probeBackend() {
+    if (typeof fetch !== "function") return;
+    fetch("api/health", { method: "GET" }).then((r) => r.ok ? r.json() : null).then((j) => {
+      // A key is configured server-side → default to the FREEFORM LLM path (the model draws
+      // the level, certify + coherence gate it). The composer toggle still flips to the
+      // in-browser mock if wanted. No key → stay in-browser.
+      if (j && j.ok) this.setState({ llmReady: !!j.llm, engine: j.llm ? "llm" : "browser" });
+    }).catch(() => {});
+  }
+
+  // ── rendering helpers ────────────────────────────────────────────────
+  sizeAndRender(canvas, engine, maxPx) {
+    const W = engine.level.width, H = engine.level.height;
+    const S = Math.max(6, Math.floor(maxPx / Math.max(W, H)));
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = W * S * dpr; canvas.height = H * S * dpr;
+    canvas.style.width = (W * S) + "px"; canvas.style.height = (H * S) + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    window.CG.renderFrame(ctx, engine, S);
+    return { ctx, S };
+  }
+
+  goReady() { if (this.state.phase !== "ready") this.setState({ phase: "ready" }); }
+
+  worldSrc(seed) {
+    const p = this.bookPrompts[seed % this.bookPrompts.length];
+    const spec = window.CG.mockSpec(p, seed);
+    const level = window.CG.materialize(spec);
+    const eng = new window.CG.GridEngine(level); eng.reset();
+    const canvas = document.createElement("canvas");
+    this.sizeAndRender(canvas, eng, 360);
+    return canvas.toDataURL();
+  }
+
+  coverHTML() {
+    return '<div style="position:relative; width:100%; height:100%; background:radial-gradient(130% 110% at 32% 16%, #80271b, #5a170e 58%, #420f08); overflow:hidden;">'
+      + '<div style="position:absolute; inset:0; background:radial-gradient(85% 62% at 72% 88%, rgba(0,0,0,.42), transparent 60%);"></div>'
+      + '<div style="position:absolute; inset:15px; border:2px solid #c69a3f; border-radius:6px; box-shadow:inset 0 0 12px rgba(198,154,63,.35);"></div>'
+      + '<div style="position:absolute; inset:21px; border:1px solid #a9843a; border-radius:3px;"></div>'
+      + '<div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:15px; padding:34px;">'
+      + '<div style="width:58px; height:58px; border-radius:50%; border:1.5px solid #c69a3f; display:flex; align-items:center; justify-content:center; color:#e6c778;"><i class="ph ph-compass" style="font-size:29px;"></i></div>'
+      + '<div style="font-family:Cinzel Decorative, serif; font-weight:700; font-size:35px; line-height:1.2; letter-spacing:.08em; font-kerning:none; color:#efd79a;">The Book<br>of Worlds</div>'
+      + '<div style="width:64px; height:1px; background:linear-gradient(90deg, transparent, #c69a3f, transparent);"></div>'
+      + '<div style="font-family:Cinzel, serif; font-size:10px; letter-spacing:.26em; text-transform:uppercase; color:#c9a256;">Fifty certified realms</div>'
+      + '<div style="position:absolute; bottom:22px; right:26px; font-family:Cinzel, serif; font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:#b0863f;">Abhay Anand</div>'
+      + '</div></div>';
+  }
+
+  buildFlip() {
+    const el = this.flipEl;
+    if (!el || !window.CG) { this.goReady(); return; }
+    el.style.perspective = "2200px";
+    el.style.display = "flex"; el.style.alignItems = "center"; el.style.justifyContent = "center"; el.style.position = "relative";
+    const p1 = "background:linear-gradient(105deg,#f4e8ce,#ecdcb2 78%,#e2cc99);";
+    const p2 = "background:linear-gradient(255deg,#f4e8ce,#ecdcb2 78%,#e2cc99);";
+    const fF = "background:linear-gradient(115deg,#f5ead0,#ecdcb2 60%,#ddc691);";
+    const fB = "background:linear-gradient(245deg,#f5ead0,#ecdcb2 60%,#ddc691);";
+    const faceBase = "position:absolute; inset:0; backface-visibility:hidden; overflow:hidden; border-radius:2px 12px 12px 2px; box-shadow:inset 20px 0 30px -22px rgba(90,55,18,.5), 3px 6px 16px rgba(0,0,0,.35);";
+    const leaves = 14, worlds = 12;
+    const book = document.createElement("div");
+    book.style.cssText = "position:relative; width:min(808px,94vw); height:452px; max-height:56vw; transform-style:preserve-3d; opacity:0; transition:opacity .8s ease;";
+    this._bookEl = book;
+    book.innerHTML =
+      '<div style="position:absolute; inset:-15px; border-radius:10px; background:radial-gradient(130% 130% at 50% 6%, #6d2016, #4a130c 60%, #360c06); box-shadow:0 30px 70px rgba(0,0,0,.62);"></div>'
+      + '<div style="position:absolute; left:0; top:0; width:50%; height:100%; ' + p1 + ' box-shadow:inset -18px 0 26px -18px rgba(90,55,18,.55);"></div>'
+      + '<div style="position:absolute; right:0; top:0; width:50%; height:100%; ' + p2 + ' box-shadow:inset 18px 0 26px -18px rgba(90,55,18,.55);"></div>'
+      + '<div style="position:absolute; top:0; bottom:0; left:50%; width:44px; transform:translateX(-50%); background:radial-gradient(closest-side, rgba(75,45,14,.45), transparent); z-index:2;"></div>'
+      + '<div style="position:absolute; inset:0; border:1.5px solid #c69a3f; border-radius:4px; box-shadow:inset 0 0 12px rgba(198,154,63,.22); pointer-events:none; z-index:60;"></div>';
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:absolute; right:0; top:0; width:50%; height:100%; transform-style:preserve-3d;";
+    this._leafEls = [];
+    for (let i = 0; i < leaves; i++) {
+      const isW = i < worlds;
+      const front = isW ? this.pageInner(i + 3, true) : this.blankInner();
+      const back = isW ? this.pageInner(i + 31, false) : this.blankInner();
+      const leaf = document.createElement("div");
+      leaf.style.cssText = "position:absolute; inset:0; transform-origin:left center; transform-style:preserve-3d; transition:transform .72s cubic-bezier(.4,.02,.28,1); z-index:" + (100 - i) + ";";
+      leaf.innerHTML =
+        '<div style="' + faceBase + fF + '">' + front + '<div class="cg-lshade" style="position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .72s; background:linear-gradient(92deg, rgba(46,26,8,.55), rgba(46,26,8,.08) 45%, transparent 70%);"></div></div>'
+        + '<div style="' + faceBase + fB + ' transform:rotateY(180deg);">' + back + '</div>';
+      wrap.appendChild(leaf);
+      this._leafEls.push(leaf);
+    }
+    book.appendChild(wrap);
+    const cover = document.createElement("div");
+    cover.style.cssText = "position:absolute; top:0; left:50%; width:min(352px,45vw); height:100%; margin-left:-176px; transform-origin:center center; transform-style:preserve-3d; backface-visibility:hidden; transition:transform .9s cubic-bezier(.5,.02,.3,1), opacity .9s ease; z-index:500; border-radius:6px 10px 10px 6px; overflow:hidden; box-shadow:0 26px 56px rgba(0,0,0,.6);";
+    cover.innerHTML = this.coverHTML();
+    this._coverEl = cover;
+    el.appendChild(book);
+    el.appendChild(cover);
+    this._armRiffle(el);
+  }
+
+  _armRiffle(el) {
+    const hint = document.createElement("div");
+    hint.innerHTML = '<i class="ph ph-hand-tap" style="font-size:15px;"></i> tap the book to open';
+    hint.style.cssText = "position:absolute; left:50%; bottom:-36px; transform:translateX(-50%); display:flex; align-items:center; gap:7px; font-size:12px; letter-spacing:.08em; color:#c9a256; white-space:nowrap; animation:cgPulse 1.8s ease-in-out infinite;";
+    if (el.parentNode) el.parentNode.appendChild(hint);
+    this._hint = hint;
+    el.style.cursor = "pointer";
+    const go = () => this.startRiffle();
+    this._go = go;
+    el.addEventListener("click", go);
+    window.addEventListener("wheel", go, { passive: true });
+    window.addEventListener("keydown", go);
+    window.addEventListener("touchmove", go, { passive: true });
+    this._t4 = setTimeout(go, 7000);
+  }
+
+  startRiffle() {
+    if (this._riffling) return;
+    this._riffling = true;
+    clearTimeout(this._t4);
+    const go = this._go;
+    if (go) { window.removeEventListener("wheel", go); window.removeEventListener("keydown", go); window.removeEventListener("touchmove", go); }
+    if (this._hint) { this._hint.style.transition = "opacity .4s"; this._hint.style.opacity = "0"; setTimeout(() => { try { this._hint.remove(); } catch (e) {} }, 400); }
+    if (this._bookEl) this._bookEl.style.opacity = "1";
+    if (this._coverEl) { this._coverEl.style.transform = "rotateY(-108deg)"; this._coverEl.style.opacity = "0"; }
+    const leaves = this._leafEls || [];
+    const n = leaves.length;
+    let i = 0;
+    const gap = (k) => Math.round(150 + 300 * Math.pow(2 * (k / Math.max(1, n - 1)) - 1, 2));
+    const step = () => {
+      const leaf = leaves[i];
+      if (leaf) { leaf.style.zIndex = String(300 + i); leaf.style.transform = "rotateY(-180deg)"; const sh = leaf.querySelector(".cg-lshade"); if (sh) sh.style.opacity = "1"; }
+      i++;
+      if (i < n) this._t2 = setTimeout(step, gap(i));
+      else this._t3 = setTimeout(() => this.goReady(), 1400);
+    };
+    this._t2 = setTimeout(step, 640);
+  }
+
+  pageInner(seed, withTitle) {
+    const src = this.worldSrc(seed);
+    const t = this.bookPrompts[seed % this.bookPrompts.length];
+    const title = t.charAt(0).toUpperCase() + t.slice(1);
+    return '<div style="width:100%; height:100%; box-sizing:border-box; display:flex; flex-direction:column; padding:20px 20px 24px;">'
+      + (withTitle ? '<div style="font-family:Cinzel, serif; font-weight:600; font-size:14px; letter-spacing:.09em; text-transform:uppercase; line-height:1.25; color:#5f3f18; text-align:center; margin-bottom:12px; flex:none;">' + title + '</div>' : '')
+      + '<div style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center;"><img src="' + src + '" style="max-width:100%; max-height:100%; border:1px solid #b89b5f; border-radius:3px; box-shadow:0 4px 12px rgba(80,55,20,.4);"/></div></div>';
+  }
+
+  blankInner() { return '<div style="width:100%; height:100%;"></div>'; }
+
+  // ── mechanic chips ───────────────────────────────────────────────────
+  deriveChips(spec, opts) {
+    const g = spec.generator, chips = [];
+    if (g.template === "maze") chips.push({ icon: "ph-shuffle-angular", label: "maze" });
+    else if (g.template === "rooms") chips.push({ icon: "ph-squares-four", label: (g.n_rooms || 3) + " rooms" });
+    else if (g.template === "corridors") chips.push({ icon: "ph-rows", label: "corridors" });
+    else chips.push({ icon: "ph-square", label: "open field" });
+
+    const objLabel = { reach_goal: "reach the exit", collect_all: "collect all", pick_and_place: "carry & deliver" }[spec.objective.type] || "reach the exit";
+    chips.push({ icon: "ph-flag", label: objLabel });
+
+    if (g.n_switches) chips.push({ icon: "ph-crosshair-simple", label: "shoot the switch (mouse-aim)" });
+    if (g.shoot_enemies) chips.push({ icon: "ph-crosshair", label: "shoot the guard (mouse-aim)" });
+    if (g.n_hazards) chips.push({ icon: "ph-fire", label: "lava ×" + g.n_hazards });
+    if (g.n_enemies) chips.push({ icon: g.enemy_chase ? "ph-eye" : "ph-shield-warning", label: g.enemy_chase ? "chaser" : "patrol guard ×" + g.n_enemies });
+    if (g.n_keys) chips.push({ icon: "ph-key", label: g.n_keys + " key" + (g.n_keys > 1 ? "s" : "") + " + door" });
+    if (g.n_buttons) chips.push({ icon: "ph-radio-button", label: "button + gate" });
+    if (g.n_ice) chips.push({ icon: "ph-snowflake", label: "ice (slide)" });
+    if (g.n_mud) chips.push({ icon: "ph-drop-half", label: "mud (slow)" });
+    if (g.n_pickups && spec.objective.type !== "collect_all") chips.push({ icon: "ph-coin", label: g.n_pickups + " pickups" });
+    if (g.n_boxes) chips.push({ icon: "ph-cube", label: "push blocks ×" + g.n_boxes });
+    if (g.n_teleporters) chips.push({ icon: "ph-atom", label: "teleporter" });
+    if (spec.stages && spec.stages.length) chips.push({ icon: "ph-list-checks", label: "staged quest" });
+    if (!opts || !opts.compact) chips.push({ icon: "ph-gauge", label: spec.difficulty || "medium" });
+    return chips;
+  }
+
+  // ── generate (the hero) ──────────────────────────────────────────────
+  generate(prompt) {
+    prompt = (prompt || "").trim();
+    if (!prompt || !window.CG) return;
+    this.stopLoop();
+    if (this.state.engine === "llm" && this.state.llmReady) return this.generateLLM(prompt);
+    const res = window.CG.generateAndCertify(prompt, 90210, 3);
+    this.renderResult(prompt, res.spec, res.level, (res.cert && res.cert.witness) ? res.cert.witness : null, res.cert);
+  }
+
+  // LLM path — the local `python -m certgym.web` server designs the spec with the real
+  // model, materializes + certifies server-side, and returns the certified oracle
+  // solution as pre-rendered PNG frames (same renderer, just server-side). We animate
+  // those on the parchment — no coupling to the browser engine's internal shape.
+  generateLLM(prompt) {
+    this.setState({ meta: "asking the model…", hasWorld: true, chips: [] });
+    fetch("api/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, offline: false, seed: 0 }),
+    }).then((r) => r.json()).then((j) => {
+      if (!j || !j.ok) { this.setState({ meta: (j && j.error) || "generation failed" }); return; }
+      if (!j.shipped) { this.setState({ meta: "rejected at " + (j.rejectStage || "?") + ": " + (j.rejectReason || "") }); return; }
+      const chips = this.mechanicChips(j);
+      const meta = j.width + "×" + j.height + " · " + (j.mechanics && j.mechanics.length ? j.mechanics.length + " mechanics" : "grid")
+        + (j.solveSuccess ? " · ✓ certified · solved in " + j.solutionLen : " · unsolved");
+      this.setState({ prompt, chips, meta, hasWorld: true }, () => this.animateFrames(j.solveFrames || []));
+    }).catch((e) => this.setState({ meta: "server error: " + e }));
+  }
+
+  mechanicChips(j) {
+    const icon = { walls: "ph-bounding-box", hazards: "ph-fire", doors_keys: "ph-key", buttons: "ph-radio-button",
+      pickups: "ph-coin", carry: "ph-package", boxes: "ph-cube", enemies: "ph-shield-warning", chaser: "ph-eye",
+      teleporters: "ph-atom", ice: "ph-snowflake", mud: "ph-drop-half", ranged: "ph-crosshair-simple", nav: "ph-path" };
+    const objLabel = { reach_goal: "reach the exit", collect_all: "collect all", pick_and_place: "carry & deliver",
+      open_door: "open the door", box_on_target: "box onto the plate", collect_key: "find the key",
+      press_button: "hit the button", shoot_target: "shoot the switch" }[j.objective]
+      || (String(j.objective || "").includes("->") ? "staged quest" : "reach the exit");
+    const chips = [{ icon: "ph-flag", label: objLabel }];
+    for (const m of (j.mechanics || [])) chips.push({ icon: icon[m] || "ph-dot", label: m.replace("_", " ") });
+    return chips;
+  }
+
+  animateFrames(frames) {
+    const c = this.screenCanvas;
+    if (!c || !frames.length) return;
+    const imgs = frames.map((src) => { const im = new Image(); im.src = src; return im; });
+    const first = imgs[0];
+    const draw = (im) => {
+      const maxPx = 560, W = im.naturalWidth || 512, H = im.naturalHeight || 512;
+      const scale = Math.min(maxPx / W, maxPx / H, 1) || 1;
+      c.width = W; c.height = H; c.style.width = (W * scale) + "px"; c.style.height = (H * scale) + "px";
+      c.getContext("2d").drawImage(im, 0, 0);
+    };
+    if (!first.complete) first.onload = () => this._runFrames(imgs, draw); else this._runFrames(imgs, draw);
+  }
+
+  _runFrames(imgs, draw) {
+    const speed = this.props.playSpeed || 130;
+    let i = 0, hold = 0;
+    this.stopLoop();
+    this._loop = setInterval(() => {
+      if (i >= imgs.length) { if (hold++ < Math.round(1000 / speed)) return; i = 0; hold = 0; }  // pause on the last frame, then loop
+      if (imgs[i] && imgs[i].complete) draw(imgs[i]);
+      i++;
+    }, speed);
+  }
+
+  renderResult(prompt, spec, level, witness, cert) {
+    const chips = this.deriveChips(spec);
+    const meta = level.width + "×" + level.height + " · " + (spec.difficulty || "medium")
+      + (witness && witness.length ? " · ✓ certified · solved in " + witness.length : " · unsolved");
+    this.setState({ prompt, chips, meta, hasWorld: true }, () => {
+      const c = this.screenCanvas;
+      if (!c) return;
+      const eng = new window.CG.GridEngine(level); eng.reset();
+      const r = this.sizeAndRender(c, eng, 560);
+      if (witness && witness.length) this.playLoop(c, eng, witness, r.S);
+    });
+  }
+
+  playLoop(canvas, eng, witness, S) {
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const speed = this.props.playSpeed || 130;
+    let i = 0;
+    const tick = () => {
+      if (i < witness.length) {
+        eng.step(witness[i]); i++;
+        window.CG.renderFrame(ctx, eng, S);
+      } else {
+        clearInterval(this._loop);
+        this._loop = setTimeout(() => {
+          eng.reset(); i = 0;
+          window.CG.renderFrame(ctx, eng, S);
+          this.playLoop(canvas, eng, witness, S);
+        }, 1000);
+      }
+    };
+    this._loop = setInterval(tick, speed);
+  }
+
+  // ── gallery card: lazy live render + hover-to-play ───────────────────
+  mountCard(el, prompt, idx) {
+    if (!el || !window.CG || this._cards.has(el)) return;
+    const rec = { el, prompt, idx, built: false, obs: null, loop: null };
+    this._cards.set(el, rec);
+    const build = () => {
+      if (rec.built) return; rec.built = true;
+      try {
+        const res = window.CG.generateAndCertify(prompt, 1000 + idx, 3);
+        rec.level = res.level;
+        rec.witness = (res.cert && res.cert.witness) ? res.cert.witness : null;
+        const eng = new window.CG.GridEngine(rec.level); eng.reset();
+        rec.eng = eng;
+        const r = this.sizeAndRender(el, eng, 300);
+        rec.S = r.S;
+        if (rec.witness && rec.witness.length) this.loopCard(rec);
+      } catch (e) { /* leave the parchment blank on the rare failure */ }
+    };
+    if (typeof IntersectionObserver === "function") {
+      rec.obs = new IntersectionObserver((ents) => {
+        for (const en of ents) if (en.isIntersecting) { build(); rec.obs.disconnect(); }
+      }, { rootMargin: "200px" });
+      rec.obs.observe(el);
+    } else { build(); }
+  }
+
+  loopCard(rec) {
+    const ctx = rec.el.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let i = 0;
+    const tick = () => {
+      if (!rec.witness) return;
+      if (i < rec.witness.length) { rec.eng.step(rec.witness[i]); i++; window.CG.renderFrame(ctx, rec.eng, rec.S); }
+      else { clearInterval(rec.loop); rec.loop = setTimeout(() => { rec.eng.reset(); i = 0; window.CG.renderFrame(ctx, rec.eng, rec.S); this.loopCard(rec); }, 1400); }
+    };
+    rec.loop = setInterval(tick, 150);
+  }
+
+  // ── input + engine toggle ────────────────────────────────────────────
+  onSubmit() { this.generate(this.inputEl ? this.inputEl.value : ""); }
+  onKey(e) { if (e.key === "Enter") { e.preventDefault(); this.onSubmit(); } }
+  useExample(p) { if (this.inputEl) this.inputEl.value = p; this.generate(p); }
+  toggleEngine() {
+    if (this.state.engine === "browser") {
+      if (!this.state.llmReady) return;   // no server / no key — stay in-browser
+      this.setState({ engine: "llm" });
+    } else this.setState({ engine: "browser" });
+  }
+
+  renderVals() {
+    const ready = this.state.phase === "ready";
+    const hasWorld = this.state.hasWorld;
+    const engineLLM = this.state.engine === "llm";
+
+    const bookStageStyle = ready
+      ? "position:absolute; top:50%; left:50%; opacity:0; transform:translate(-50%,-50%) scale(1); pointer-events:none; transition:opacity 1.3s ease; z-index:5;"
+      : "position:absolute; top:50%; left:50%; opacity:1; transform:translate(-50%,-50%) scale(1); transition:opacity 1.3s ease; z-index:5;";
+    const screenStageStyle = ready
+      ? "opacity:1; transform:scale(1); transition:opacity 1.3s ease .3s, transform 1.3s cubic-bezier(.2,.7,.2,1) .3s;"
+      : "opacity:0; transform:scale(.96); pointer-events:none;";
+    const composerStyle = ready
+      ? "opacity:1; transform:translateY(0); transition:opacity .8s ease .7s, transform .8s cubic-bezier(.2,.7,.2,1) .7s; position:relative; z-index:2;"
+      : "opacity:0; transform:translateY(18px); pointer-events:none; position:relative; z-index:2;";
+    const infoStyle = hasWorld
+      ? "opacity:1; transform:translateY(0); transition:opacity .5s ease, transform .5s ease; max-width:560px; width:100%;"
+      : "opacity:0; transform:translateY(8px); pointer-events:none; height:0; overflow:hidden;";
+    const emptyStyle = hasWorld
+      ? "display:none;"
+      : "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center;";
+    const dotStyle = hasWorld
+      ? "width:8px; height:8px; border-radius:50%; background:#4a8a3f; box-shadow:0 0 7px rgba(74,138,63,.8);"
+      : "width:8px; height:8px; border-radius:50%; background:#b09256;";
+    const canvasStyle = hasWorld
+      ? "image-rendering:pixelated; border-radius:4px; max-width:100%; max-height:100%; border:1px solid #b89b5f; box-shadow:0 8px 24px rgba(80,55,20,.45);"
+      : "display:none;";
+
+    // engine badge (top-right) + composer toggle
+    const engineBadge = engineLLM ? "LLM · local server" : "offline · in-browser";
+    const engineBadgeStyle = "font-size:11px; letter-spacing:.03em; padding:5px 11px; border-radius:999px; border:1px solid "
+      + (engineLLM ? "var(--color-accent)" : "var(--color-accent-800)") + "; color:"
+      + (engineLLM ? "var(--color-accent-200)" : "color-mix(in srgb, var(--color-text) 55%, transparent)") + ";";
+    const engineToggleLabel = engineLLM ? "LLM" : "in-browser";
+    const engineToggleIcon = engineLLM ? "ph-cloud" : "ph-cpu";
+    const engineToggleTitle = this.state.llmReady
+      ? "Toggle generator: in-browser (client-side) ↔ LLM (local server)"
+      : "Run `python -m certgym.web` with an OPENAI_API_KEY to enable the LLM path";
+    const engineToggleStyle = "flex:none; height:40px; padding:0 13px; display:inline-flex; align-items:center; gap:6px; border-radius:11px; background:transparent; border:1px solid var(--color-accent-800); color:color-mix(in srgb, var(--color-text) 62%, transparent); font-family:var(--font-body); font-size:12px; cursor:"
+      + (this.state.llmReady ? "pointer" : "not-allowed") + "; opacity:" + (this.state.llmReady || !engineLLM ? "1" : ".5") + ";";
+
+    const exSrc = [
+      ["shoot the switch", "shoot the switch across the lava, then reach the exit"],
+      ["lava maze", "a brutal lava maze with two keys and a patrol"],
+      ["a chaser", "a chaser hunts you across an open field"],
+      ["cross the ice", "cross the icy slippery frozen maze to the exit"],
+    ];
+    const examples = exSrc.map((e) => ({ label: e[0], onClick: () => this.useExample(e[1]) }));
+
+    const gallery = (this.galleryPrompts || []).map((prompt, i) => {
+      let chips = [];
+      try { chips = this.deriveChips(window.CG.mockSpec(prompt, 1000 + i), { compact: true }).filter((c) => c.icon !== "ph-square" && c.icon !== "ph-flag").slice(0, 3); } catch (e) {}
+      return { id: "world-" + i, prompt, chips, ref: (el) => this.mountCard(el, prompt, i) };
+    });
+
+    return {
+      phase: this.state.phase,
+      prompt: this.state.prompt,
+      chips: this.state.chips,
+      meta: this.state.meta,
+      examples, gallery,
+      hint: ready ? "scroll the archive" : "the tome is opening",
+      engineBadge, engineBadgeStyle,
+      engineToggleLabel, engineToggleIcon, engineToggleTitle, engineToggleStyle,
+      bookStageStyle, screenStageStyle, composerStyle, infoStyle, emptyStyle, dotStyle, canvasStyle,
+      screenRef: (el) => { this.screenCanvas = el; },
+      flipRef: (el) => { this.flipEl = el; },
+      inputRef: (el) => { this.inputEl = el; if (el && !el.value) el.value = this.defaultPrompt || ""; },
+      onKey: (e) => this.onKey(e),
+      onSubmit: () => this.onSubmit(),
+      onToggleEngine: () => this.toggleEngine(),
+    };
+  }
+}
+</script>
+</body>
+</html>

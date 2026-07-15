@@ -26,11 +26,11 @@ DEFAULT_OUTPUT_DIR = REPO_ROOT / "outputs"
 
 @dataclass(frozen=True)
 class SearchBudget:
-    """Oracle search limits. The platformer oracle escalates through these on
-    failure before it gives up (and reject != 'unsolvable' — see the README)."""
+    """Oracle search limits. An oracle may escalate through these on failure before
+    it gives up (and reject != 'unsolvable' — see the README)."""
     max_expansions: int = 200_000      # nodes popped before giving up
     max_depth: int = 500               # plan length ceiling
-    # platformer-only knobs
+    # continuous-search abstraction knobs (retained for experiments)
     macro_frames: int = 6              # physics frames per macro-action
     pos_cell: float = 16.0             # position-abstraction cell size (px)
     vel_bucket: float = 60.0           # velocity-abstraction bucket size (px/s)
@@ -51,6 +51,10 @@ class RunConfig:
     max_repairs: int = 3               # LLM repair attempts before reject
     min_solution_len: int = 3          # shorter oracle witness => "trivial" (degenerate)
     gate_coherence: bool = True        # enforce load-bearing coherence as a certify stage
+    # Use the LLM extractor for the coherence answer-key (reads only the command; independent
+    # of the generator). OFF by default so the gate stays deterministic/reproducible even when
+    # a key is present (the test suite). The real freeform entrypoints (CLI/web) opt in.
+    gate_coherence_llm: bool = False
     seed: int = 0
 
     # --- agent rollout -------------------------------------------------------

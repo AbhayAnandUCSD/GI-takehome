@@ -3,11 +3,11 @@
 - **substrate**: grid  ·  **seed**: 0  ·  **category**: multi-gate
 - **theme skin**: 👾 enemy  ☠️ hazard  🪙 coin  🏁 exit  🤖 agent
 
-> **Hypothesis (what this tests & why):** both gates should jointly separate the agent from the exit so both keys are required
+> **Hypothesis (what this tests & why):** both gates jointly separate agent from exit, so both keys are required
 
 - **shipped**: True (attempts: 0)
-- **mechanics present**: walls, hazards, doors_keys
-- **oracle solution length**: 85
+- **mechanics present**: walls, doors_keys
+- **oracle solution length**: 32
 - **agent**: True (win)
 - **coherent**: ✅ yes
 
@@ -26,16 +26,18 @@
 
 ## Layout
 ```
-.#...kk#.....#
-.#.#####.###.#
-.#...#...^.#.#
-.###.#D#####.#
-G..#.#.#.#...#
-##.#.#.#.#.###
-.#.#.#.@^#...#
-.#.#.#.#####.#
-...#...#..D..#
-.#######.###.#
-.........#...#
-##############
+k..#.....#....
+..D...G...#...
+...#.....#....
+..#.#...#...#.
+.....#.#......
+.....##..#....
+..............
+....#.........
+..............
+..#...........
+..#..#....#...
+.....##.......
+.#.#......##.@
+..............
 ```

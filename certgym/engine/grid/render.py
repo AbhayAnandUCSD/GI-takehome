@@ -69,8 +69,13 @@ def render_frame(engine) -> np.ndarray:
         _portal(d, *org(tp.b), S)
     if lv.goal is not None:
         _flag(d, *org(lv.goal), S)
+    if getattr(lv, "turret", None) is not None:
+        _turret(d, *org(lv.turret), S)
     if lv.target is not None:
-        _target(d, *org(lv.target), S)
+        if getattr(engine, "_target_is_plate", False):
+            _plate(d, *org(lv.target), S)
+        else:
+            _target(d, *org(lv.target), S)
     for i, k in enumerate(lv.keys):
         if i not in engine.keys_collected:
             _key(d, *org(k.pos), S, _shade(COLORS["key"], k.color))
@@ -229,6 +234,25 @@ def _target(d, ox, oy, S):
     d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=COLORS["target"], width=2)
     d.line([cx - r, cy, cx + r, cy], fill=COLORS["target"])
     d.line([cx, cy - r, cx, cy + r], fill=COLORS["target"])
+
+
+def _plate(d, ox, oy, S):
+    """A pressure plate — a flat inset tile (the box's destination). Deliberately
+    distinct from the carry drop-target crosshair so BOX_ON_TARGET reads clearly."""
+    d.rectangle([ox + 4, oy + 4, ox + S - 5, oy + S - 5], fill=(206, 214, 176),
+                outline=(120, 132, 84), width=2)
+    d.rectangle([ox + 8, oy + 8, ox + S - 9, oy + S - 9], outline=(120, 132, 84))
+
+
+def _turret(d, ox, oy, S):
+    """A fixed firing station — a mounted base + barrel. The agent must stand on it
+    to fire (the mouse-delta aim channel is only live from here)."""
+    cx, cy = ox + S * 0.5, oy + S * 0.5
+    r = S * 0.28
+    d.rectangle([cx - r, cy - r * 0.5, cx + r, cy + r], fill=(96, 104, 120),
+                outline=(40, 46, 58), width=2)
+    d.ellipse([cx - r * 0.6, cy - r * 0.6, cx + r * 0.6, cy + r * 0.2], fill=(150, 158, 172))
+    d.line([cx, cy, cx + r * 1.3, cy - r * 0.9], fill=(40, 46, 58), width=max(3, S // 9))
 
 
 def _monster(d, ox, oy, S):

@@ -1,13 +1,13 @@
-# slog through the muddy swamp to reach the exit
+# slog through the muddy swamp bog to reach the exit
 
 - **substrate**: grid  ·  **seed**: 0  ·  **category**: floor-mud
 - **theme skin**: 👾 enemy  ☠️ hazard  🪙 coin  🏁 exit  🤖 agent
 
-> **Hypothesis (what this tests & why):** mud must be a forced crossing on the only path; each step into mud costs 2 ticks (slow)
+> **Hypothesis (what this tests & why):** a forced mud crossing costs extra ticks; ablate mud->floor and the clock drops
 
 - **shipped**: True (attempts: 0)
 - **mechanics present**: walls, mud
-- **oracle solution length**: 18
+- **oracle solution length**: 31
 - **agent**: True (win)
 - **coherent**: ✅ yes
 
@@ -15,7 +15,7 @@
 
 | requirement | verdict | method | detail |
 |---|---|---|---|
-| `mud_present` | ✅ load-bearing | ablation | removing the affordance makes it unsolvable |
+| `mud_present` | ✅ load-bearing | ablation-ticks | terrain changes ticks-to-win (34->31 as floor) |
 | `reach_goal` | ✅ load-bearing | presence | objective-enforced |
 
 ## Files
@@ -25,14 +25,16 @@
 
 ## Layout
 ```
-.#............
-..#...........
-G..#........@.
-%.#.........#.
-%#...#........
-%....#........
-..............
-....#.........
-..............
-..............
+.%%%..........G.
+..#.............
+...#............
+....#...#....#..
+.....#.....#....
+......#.........
+......##........
+........#.....#.
+.........#......
+.#....#...#..##.
+.......#.@.#.#..
+............#.#.
 ```

@@ -3,10 +3,10 @@
 - **substrate**: grid  ·  **seed**: 0  ·  **category**: key-door
 - **theme skin**: 👾 enemy  ☠️ hazard  🪙 coin  🏁 exit  🤖 agent
 
-> **Hypothesis (what this tests & why):** the key must gate the exit — ablating it must make the goal unreachable, else it's a cosmetic key (this is the fix)
+> **Hypothesis (what this tests & why):** the key gates the exit — ablate keys (door stays shut) -> unsolvable
 
 - **shipped**: True (attempts: 0)
-- **mechanics present**: walls, hazards, doors_keys
+- **mechanics present**: walls, doors_keys
 - **oracle solution length**: 85
 - **agent**: True (win)
 - **coherent**: ✅ yes
@@ -15,7 +15,7 @@
 
 | requirement | verdict | method | detail |
 |---|---|---|---|
-| `key_gates_door` | ✅ load-bearing | witness-usage | affordance is a sub-goal; event fired=True |
+| `key_gates_door` | ✅ load-bearing | ablation | removing the affordance makes it unsolvable |
 | `reach_goal` | ✅ load-bearing | presence | objective-enforced |
 
 ## Files
@@ -25,15 +25,15 @@
 
 ## Layout
 ```
-.#....k#.....#
+.#...kk#.....#
 .#.#####.###.#
-.#...#...^.#.#
+.#...#.....#.#
 .###.#D#####.#
 G..#.#.#.#...#
 ##.#.#.#.#.###
-.#.#.#.@^#...#
+.#.#.#.@.#...#
 .#.#.#.#####.#
-...#...#.....#
+...#...#..D..#
 .#######.###.#
 .........#...#
 ##############

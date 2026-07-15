@@ -14,7 +14,6 @@ import random
 from ..dsl.schema import (
     EnvSpec,
     GeneratorSpec,
-    HeadingSpec,
     ObjectiveSpec,
     ObjectiveType,
     RewardSpec,
@@ -32,69 +31,9 @@ def _has(text: str, *words: str) -> bool:
     return any(w in text for w in words)
 
 
-def _heading_spec(text: str, command: str, seed: int, rng: random.Random) -> EnvSpec:
-    """Offline HEADING spec (Family 1: side-view aim-launch). Keywords tune the
-    aim difficulty (target size / wind / gravity) exactly as the grid mock tunes
-    its difficulty lever, so `--heading` runs end-to-end with no API key."""
-    if _has(text, "brutal", "insane", "nightmare", "hard", "tough", "tiny",
-            "pinpoint", "precise", "far", "sniper", "distant"):
-        target_size = "small"
-    elif _has(text, "easy", "simple", "big", "large", "close", "point-blank", "gentle"):
-        target_size = "large"
-    else:
-        target_size = "medium"
-
-    wind = 0.0
-    if _has(text, "windy", "gust", "gale", "storm", "wind"):
-        wind = rng.choice([-90.0, -70.0, 70.0, 90.0])
-    elif _has(text, "breeze", "draft"):
-        wind = rng.choice([-45.0, 45.0])
-
-    gravity = 900.0
-    if _has(text, "moon", "low gravity", "low-gravity", "floaty", "space", "lunar"):
-        gravity = 520.0
-    elif _has(text, "heavy", "dense", "high gravity", "high-gravity"):
-        gravity = 1240.0
-
-    target_motion = "static"
-    if _has(text, "moving", "move", "lead the", "drone", "flying", "patrol",
-            "tracking", "strafing", "runner"):
-        target_motion = "patrol"
-    chaser = False
-
-    # top-down lofted throw (cornhole / beanbag / lob into a zone)
-    if _has(text, "cornhole", "beanbag", "bean bag", "toss", "lob into", "into the hole",
-            "into the bucket", "landing zone", "drop zone", "top-down", "top down"):
-        world_plane, projectile_mode, target_motion = "topdown_loft", "lofted", "static"
-    # twin-stick arena: a MOBILE agent (aircraft/vehicle) that steers to navigate + fires
-    elif _has(text, "twin-stick", "twin stick", "turret", "tank", "aircraft", "vehicle",
-              "drive", "dogfight", "navigate and shoot", "steer and shoot", "arena",
-              "run and gun", "flank", "cover"):
-        world_plane, projectile_mode = "topdown_arena", "straight"
-        # a MOVING enemy the mobile agent must lead + reposition for, vs a static one
-        target_motion = "patrol" if _has(text, "moving", "flying", "patrol", "strafing",
-                                         "runner", "dogfight", "drone", "moving enemy") else "static"
-        chaser = _has(text, "chase", "hunt", "pursue", "hunter", "stalk", "chased", "chases")
-    else:
-        world_plane, projectile_mode = "sideview", "ballistic"
-
-    hs = HeadingSpec(world_plane=world_plane, control_mode="launch",
-                     projectile_mode=projectile_mode, gravity=gravity, wind=wind,
-                     power_max=760.0, target_size=target_size, target_motion=target_motion,
-                     chaser=chaser)
-    return EnvSpec(
-        substrate=Substrate.HEADING,
-        objective=ObjectiveSpec(ObjectiveType.HIT_TARGET),
-        generator=GeneratorSpec(template=Template.OPEN, width=16, height=12, heading=hs),
-        reward=RewardSpec(), horizon=300, seed=seed, command=command,
-    )
-
-
 def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID) -> EnvSpec:
     text = command.lower()
     rng = random.Random(_stable_seed(command, seed))
-    if substrate == Substrate.HEADING:
-        return _heading_spec(text, command, seed, rng)
 
     # --- template -------------------------------------------------------- #
     if _has(text, "maze"):
@@ -106,23 +45,45 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     else:
         template = Template.OPEN
 
-    # --- objective ------------------------------------------------------- #
-    if _has(text, "carry", "deliver", "bring", "place", "pick-and-place", "pick and place", " can"):
-        objective = ObjectiveType.PICK_AND_PLACE
-    elif _has(text, "collect", "gather", "all the", "coins", "gems", "pickups", "every"):
-        objective = ObjectiveType.COLLECT_ALL
-    else:
-        objective = ObjectiveType.REACH_GOAL
-
-    # --- aim-and-shoot (mouse-delta channel) ----------------------------- #
-    # A shooting command routes to the dedicated ranged generator. "switch"/"guard"
-    # here is the SHOT TARGET, so this pre-empts the button/enemy branches below.
+    # --- aim-and-shoot (mouse-delta channel) — computed early so a shot prompt can
+    # pre-empt the button/enemy/door branches (the "switch"/"guard" is the SHOT TARGET).
     is_shoot = _has(text, "shoot", "shot", "fire at", "fire a", "gun ", "gun down",
                     "laser", "blast", "snipe", "aim at", "aim and", "ranged")
+
+    # --- objective ------------------------------------------------------- #
+    # box-onto-plate and door-is-win are terminal objectives whose win is the plate/
+    # door ITSELF (no goal tile). A "plate" with a box verb is a shove target, NOT a
+    # button. A key/door prompt with no exit/goal word wins by OPENING the door.
+    # "block" (noun) is a sokoban box; "blocks/blocking" (verb — "a guard BLOCKS the
+    # key") is an enemy obstructing, NOT a box, so require an explicit box word there.
+    box_verb = (_has(text, "push", "shove", "crate", "box", "sokoban")
+                or (_has(text, "block") and not _has(text, "blocks", "blocking", "blocked")))
+    box_on_plate = box_verb and "plate" in text and not is_shoot
+    has_key_door = _has(text, "key", "lock", "door", "fetch")
+    has_goal_word = _has(text, "exit", "goal", "reach", "escape", "way out",
+                         "the end", "finish", "get out")
+    is_carry = _has(text, "carry", "deliver", "bring", "place", "pick-and-place",
+                    "pick and place", " can")
+    is_collect = _has(text, "collect", "gather", "all the", "coins", "gems", "pickups", "every")
+
+    if box_on_plate:
+        objective = ObjectiveType.BOX_ON_TARGET
+    elif is_carry:
+        objective = ObjectiveType.PICK_AND_PLACE
+    elif is_collect:
+        objective = ObjectiveType.COLLECT_ALL
+    elif has_key_door and not has_goal_word and not is_shoot:
+        objective = ObjectiveType.OPEN_DOOR          # the door IS the win, no goal tile
+    else:
+        objective = ObjectiveType.REACH_GOAL
+    door_is_win = objective == ObjectiveType.OPEN_DOOR
+    box_is_win = objective == ObjectiveType.BOX_ON_TARGET
+
     shoot_enemies = (is_shoot and _has(text, "guard", "sentry", "turret", "monster",
                      "enemy", "drone", "robot", "chaser", "hunter", "pursuer")
                      and "switch" not in text)
     n_switches = 1 if (is_shoot and not shoot_enemies) else 0
+    aim_mode = "turret" if is_shoot else "still"     # ranged levels fire from a turret
     # a MOVING shootable guard needs a timed lead shot (patrol paces / chase hunts)
     guard_motion = "still"
     if shoot_enemies:
@@ -133,11 +94,31 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
                   "wandering", "marching"):
             guard_motion = "patrol"
 
+    # what a (non-shooting) patrol guard should protect — steers _patrol_anchor_cell
+    if _has(text, "coin", "gem", "pickup"):
+        guard_target = "coin"
+    elif _has(text, "key", "lock"):
+        guard_target = "key"
+    elif _has(text, "door", "gate"):
+        guard_target = "door"
+    else:
+        guard_target = "goal"
+
     # --- mechanics ------------------------------------------------------- #
-    n_keys = rng.randint(1, 2) if _has(text, "key", "lock", "door", "fetch") else 0
-    n_buttons = rng.randint(1, 1) if _has(text, "button", "switch", "lever", "plate") else 0
+    n_keys = rng.randint(1, 2) if has_key_door else 0
+    if door_is_win:
+        n_keys = max(n_keys, 1)
+        if _has(text, "two", "both", "three"):       # multi-door dungeon
+            n_keys = max(n_keys, 2)
+    # "plate" is a button ONLY when it isn't a box's shove target; "switch" isn't a
+    # button when it's the shot target.
+    n_buttons = rng.randint(1, 1) if (_has(text, "button", "lever")
+                                      or ("switch" in text and not is_shoot)
+                                      or ("plate" in text and not box_on_plate)) else 0
     n_hazards = rng.randint(3, 6) if _has(text, "hazard", "lava", "trap", "spike", "danger", "fire") else 0
-    n_boxes = rng.randint(1, 2) if _has(text, "push", "sokoban", "crate", "block", "box") else 0
+    n_boxes = rng.randint(1, 2) if box_verb else 0
+    if box_is_win:
+        n_boxes = max(n_boxes, 1)
     n_enemies = rng.randint(1, 2) if _has(text, "enemy", "enemies", "guard", "monster", "patrol") else 0
     n_teleporters = rng.randint(1, 1) if _has(text, "teleport", "portal", "warp") else 0
     n_ice = rng.randint(2, 4) if _has(text, "ice", "icy", "slippery", "frozen", "slick", "slide") else 0
@@ -146,7 +127,8 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     # reactive (homing) enemy instead of a fixed patrol
     enemy_chase = _has(text, "chase", "hunt", "pursue", "seek", "hunter", "chaser", "stalk", "homing")
     if enemy_chase:
-        n_enemies = 1  # capped: 1 chaser keeps the complete BFS tractable
+        n_enemies = 1                # capped: 1 chaser keeps the complete BFS tractable
+        template = Template.OPEN     # chase needs DETOUR ROOM to be load-bearing (a maze has none)
 
     if objective == ObjectiveType.COLLECT_ALL:
         n_pickups = rng.randint(3, 6)
@@ -163,7 +145,8 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
     # generator places a goal). Stage 0 is the gate implied by the mechanics, and
     # we bump the matching knob so its entities actually exist.
     stages = ()
-    if _has(text, " then", "after ", "first ", "quest", "step", "finally", "once you"):
+    if (not door_is_win and not box_is_win
+            and _has(text, " then", "after ", "first ", "quest", "step", "finally", "once you")):
         if is_shoot:
             first = ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=(None if shoot_enemies else 0))
         elif objective == ObjectiveType.PICK_AND_PLACE:
@@ -223,7 +206,7 @@ def mock_spec(command: str, seed: int = 0, substrate: Substrate = Substrate.GRID
         n_pickups=n_pickups, n_boxes=n_boxes, n_enemies=n_enemies,
         n_teleporters=n_teleporters, carry_item=carry_item, enemy_chase=enemy_chase,
         n_ice=n_ice, n_mud=n_mud, n_switches=n_switches, shoot_enemies=shoot_enemies,
-        guard_motion=guard_motion,
+        guard_motion=guard_motion, guard_target=guard_target, aim_mode=aim_mode,
     )
     return EnvSpec(
         substrate=substrate,

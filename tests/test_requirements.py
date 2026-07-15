@@ -6,8 +6,8 @@ satisfy. The coherence audit then checks the materialized Level against these.
 """
 from __future__ import annotations
 
-from certgym.dsl.schema import Substrate
-from certgym.requirements.extract import extract, RequirementKind as RK
+from certgym.generation.llm_client import LLMError
+from certgym.requirements.extract import _LLM_CACHE, extract, RequirementKind as RK
 
 
 # --- grid: blocking mechanics ------------------------------------------------ #
@@ -111,12 +111,90 @@ def test_extract_is_deterministic():
     assert extract(cmd).requirements == extract(cmd).requirements
 
 
-# --- heading substrate ------------------------------------------------------- #
-def test_heading_hit_target():
-    dag = extract("hit the bullseye over the wall", substrate=Substrate.HEADING)
-    assert dag.get(RK.HIT_TARGET) is not None
+# --- LLM backend (intent understanding; independent, command-only) ----------- #
+def _req(kind, load_bearing=True, unsatisfiable=False, count=None, note=""):
+    return {"kind": kind, "load_bearing": load_bearing,
+            "unsatisfiable": unsatisfiable, "count": count, "note": note}
 
 
-def test_heading_land_in_zone():
-    dag = extract("toss the beanbag into the cornhole zone", substrate=Substrate.HEADING)
-    assert dag.get(RK.LAND_IN_ZONE) is not None
+class _FakeClient:
+    """Stand-in for LLMClient — never hits the network. Records call count so we can
+    assert the per-command cache and the fallback path."""
+    def __init__(self, payload=None, raise_err=False, available=True):
+        self.available = available
+        self._payload = payload if payload is not None else {"requirements": [], "stages": []}
+        self._raise = raise_err
+        self.calls = 0
+
+    def structured(self, *, system, user, schema, schema_name, max_retries=2):
+        self.calls += 1
+        if self._raise:
+            raise LLMError("simulated LLM failure")
+        return self._payload
+
+
+def test_llm_extractor_reads_intent_no_shoot_verb():
+    # THE headline: "a switch sealed behind lava opens the gate" has NO shoot verb, so the
+    # keyword parser misreads it as button + hazard and rejects a correct shoot-switch level.
+    # The LLM reads the intent and asks for shoot_target instead.
+    _LLM_CACHE.clear()
+    cmd = "a switch sealed behind lava opens the gate, then reach the exit"
+
+    # keyword path (the bug it fixes): button + hazard, no shoot_target
+    kw = extract(cmd)
+    assert kw.get(RK.BUTTON_GATES_DOOR) is not None
+    assert kw.get(RK.SHOOT_TARGET) is None
+
+    # LLM path: shoot_target present, the phantom button/hazard gone
+    payload = {"requirements": [
+        _req("shoot_target", note="fire a ray to trip the sealed switch"),
+        _req("reach_goal", note="reach the exit"),
+    ], "stages": [["shoot_target"], ["reach_goal"]]}
+    client = _FakeClient(payload)
+    dag = extract(cmd, client=client)
+    assert dag.get(RK.SHOOT_TARGET) is not None
+    assert dag.get(RK.BUTTON_GATES_DOOR) is None
+    assert dag.get(RK.HAZARD_PRESENT) is None
+    assert client.calls == 1
+
+
+def test_llm_extractor_maps_flags_and_count():
+    _LLM_CACHE.clear()
+    payload = {"requirements": [
+        _req("key_gates_door", count=2),
+        _req("hazard_present", unsatisfiable=True),
+        _req("multi_room", load_bearing=False),
+    ], "stages": []}
+    dag = extract("nuanced prompt A", client=_FakeClient(payload))
+    assert dag.get(RK.KEY_GATES_DOOR).count == 2
+    assert dag.get(RK.HAZARD_PRESENT).unsatisfiable is True
+    assert dag.get(RK.MULTI_ROOM).load_bearing is False
+
+
+def test_llm_extractor_falls_back_to_keyword_on_error():
+    _LLM_CACHE.clear()
+    cmd = "push the boxes out of the way to reach the exit"
+    client = _FakeClient(raise_err=True)
+    dag = extract(cmd, client=client)
+    assert client.calls == 1                          # it tried
+    assert dag.requirements == extract(cmd).requirements  # then returned the keyword result
+
+
+def test_llm_extractor_skipped_when_unavailable():
+    _LLM_CACHE.clear()
+    cmd = "a twisty maze that leads to the exit"
+    # even if the model WOULD hallucinate a chaser, an unavailable client is never called
+    client = _FakeClient({"requirements": [_req("chase_enemy")], "stages": []}, available=False)
+    dag = extract(cmd, client=client)
+    assert client.calls == 0
+    assert dag.get(RK.CHASE_ENEMY) is None            # keyword path, no phantom mechanic
+
+
+def test_llm_extractor_caches_per_command():
+    _LLM_CACHE.clear()
+    cmd = "a uniquely-worded ranged gallery prompt for the cache test"
+    client = _FakeClient({"requirements": [_req("shoot_target")], "stages": []})
+    d1 = extract(cmd, client=client)
+    d2 = extract(cmd, client=client)
+    assert client.calls == 1                          # second call served from cache
+    assert d1 is d2

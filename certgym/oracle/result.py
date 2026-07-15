@@ -1,7 +1,7 @@
 """The oracle's verdict.
 
 Crucially there are three statuses, not two. A *complete* oracle (grid BFS) can
-return SOLVABLE or UNSOLVABLE. A *witness-based* oracle (platformer forward-sim)
+return SOLVABLE or UNSOLVABLE. A *witness-based* oracle (a positive-only forward-sim)
 can only ever return SOLVABLE (it holds a replayable trajectory) or UNKNOWN (it
 did not find one within budget) — it NEVER claims UNSOLVABLE. That asymmetry is
 why our reported solvable-rate is an honest lower bound: we only ship envs we can

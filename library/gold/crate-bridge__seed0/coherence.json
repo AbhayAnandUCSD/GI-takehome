@@ -1,0 +1,35 @@
+{
+  "command": "shove the block onto the plate, then cross to the goal",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "button_gates_door",
+      "verdict": "satisfied",
+      "method": "witness-usage",
+      "detail": "affordance is a sub-goal; event fired=True",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "box_push",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "removing the affordance makes it unsolvable",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "stage_order",
+      "verdict": "satisfied",
+      "method": "permute",
+      "detail": "multi-stage quest; order enforced by the win predicate",
+      "load_bearing_required": true
+    }
+  ]
+}

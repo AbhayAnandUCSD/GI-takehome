@@ -159,7 +159,6 @@ DELTA = """
 KNOWN_BUGS = [
     "chase enemies: a mid-path spawn seals the corridor (unsolvable), so making a homing chaser load-bearing AND solvable needs oracle-verify — deferred; a cosmetic chaser is rejected by the gate + repair re-rolls.",
     "grid buttons open ALL button-doors at once → multiple buttons are degenerate (single-button is fine; multi-button fix is witness-replay-sensitive, deferred).",
-    "platformer lava sits only inside gaps that already kill by fall-out; heading 'over the wall' makes no wall — positive-only substrate fixes, deferred (their gate is warn-only anyway).",
 ]
 
 PAGE = """<title>certgym · coherence audit</title>
@@ -317,8 +316,8 @@ footer code {{ font-family:ui-monospace,Menlo,monospace; color:var(--accent-ink)
   <footer>
     Method: <code>requirements.extract</code> parses the prompt into a required-mechanic DAG;
     <code>checks.coherence</code> ablates each affordance and re-runs <code>GridBFSOracle</code>
-    (complete → verdicts are proofs). Positive-only substrates (platformer/heading) report necessity
-    as <em>unknown</em> rather than claim a false proof. Generated on the <code>feat/coherence-audit</code> branch.
+    (complete → verdicts are proofs). When the oracle can't settle a verdict within budget it reports
+    necessity as <em>unknown</em> rather than claim a false proof. Generated on the <code>feat/coherence-audit</code> branch.
   </footer>
 </div>
 

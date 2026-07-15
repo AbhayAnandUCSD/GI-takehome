@@ -1,5 +1,5 @@
 """Curated demoable GIF library for the artifact: a small, diverse, hand-picked
-set spanning the fix win, the honest remaining bugs, and all 3 substrates.
+set of grid environments spanning the fix win and the honest remaining bugs.
 Runs the real LLM with play=True (oracle|agent GIFs)."""
 import json
 from pathlib import Path
@@ -47,27 +47,6 @@ CURATED = [
     {"id": "mud-slog", "prompt": "slog through the muddy swamp to reach the exit",
      "substrate": "grid", "category": "floor-mud",
      "hypothesis": "mud must be a forced crossing on the only path; each step into mud costs 2 ticks (slow)"},
-    {"id": "aim-bullseye", "prompt": "aim and fire to hit the bullseye target",
-     "substrate": "heading", "category": "aim-launch",
-     "hypothesis": "positive-only: target hittable on the aim grid but not by naive default aims"},
-    {"id": "aim-moving-drone", "prompt": "lead and shoot the moving drone with your cannon",
-     "substrate": "heading", "category": "aim-launch",
-     "hypothesis": "a moving target requires leading the shot (timing macro)"},
-    {"id": "cornhole-toss", "prompt": "toss the beanbag into the cornhole landing zone",
-     "substrate": "heading", "category": "lofted-throw",
-     "hypothesis": "top-down lofted throw must land in the zone (fake-z arc)"},
-    {"id": "arena-turret", "prompt": "navigate around the cover and shoot the turret in the arena",
-     "substrate": "heading", "category": "twin-stick",
-     "hypothesis": "a mobile agent must steer around cover, then fire — cover should be load-bearing"},
-    {"id": "arena-chaser", "prompt": "a chaser hunts you while you line up the shot on the enemy",
-     "substrate": "heading", "category": "twin-stick",
-     "hypothesis": "the chaser should pressure the agent while it repositions to fire"},
-    {"id": "plat-lava-flag", "prompt": "jump over the lava pit to reach the flag",
-     "substrate": "platformer", "category": "reach-goal",
-     "hypothesis": "positive-only physics; KNOWN bug: platformer lava sits in gaps that already kill (inert)"},
-    {"id": "plat-key-door", "prompt": "grab the key to open the locked door before the flag",
-     "substrate": "platformer", "category": "key-door",
-     "hypothesis": "positive-only: coherence necessity is reported unknown, never a false proof"},
 ]
 
 out = Path("outputs/library_gifs")

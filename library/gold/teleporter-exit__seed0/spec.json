@@ -7,11 +7,11 @@
   },
   "generator": {
     "template": "open",
-    "width": 12,
-    "height": 10,
-    "wall_density": 0.15,
+    "width": 15,
+    "height": 11,
+    "wall_density": 0.18,
     "n_rooms": 1,
-    "n_hazards": 2,
+    "n_hazards": 0,
     "n_keys": 0,
     "n_buttons": 0,
     "n_pickups": 0,
@@ -28,8 +28,8 @@
     "step_penalty": -0.01,
     "progress_weight": 0.1
   },
-  "horizon": 120,
+  "horizon": 225,
   "seed": 0,
-  "command": "use the teleporter to reach the exit",
+  "command": "use the teleporter to reach the sealed exit",
   "stages": []
 }

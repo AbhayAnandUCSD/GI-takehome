@@ -1,0 +1,21 @@
+{
+  "command": "cross a big open arena dotted with hazards to the far goal",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "hazard_present",
+      "verdict": "warn_semantics",
+      "method": "presence",
+      "detail": "intent wants CROSSING a lethal hazard (unsatisfiable in grid) \u2014 hazards can only force a detour",
+      "load_bearing_required": false
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

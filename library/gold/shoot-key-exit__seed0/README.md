@@ -1,0 +1,38 @@
+# shoot the switch, then grab the key, then reach the exit
+
+- **substrate**: grid  ·  **seed**: 0  ·  **category**: combo
+- **theme skin**: 👾 enemy  ☠️ hazard  🪙 coin  🏁 exit  🤖 agent
+
+> **Hypothesis (what this tests & why):** a 3-stage quest chaining the mouse-aim channel with a keyed gate
+
+- **shipped**: True (attempts: 0)
+- **mechanics present**: walls, hazards, doors_keys, ranged
+- **oracle solution length**: 15
+- **agent**: False (timeout)
+- **coherent**: ✅ yes
+
+## Coherence verdicts (is each requested mechanic load-bearing?)
+
+| requirement | verdict | method | detail |
+|---|---|---|---|
+| `shoot_target` | ✅ load-bearing | ablation | removing the affordance makes it unsolvable |
+| `reach_goal` | ✅ load-bearing | presence | objective-enforced |
+| `stage_order` | ✅ load-bearing | permute | multi-stage quest; order enforced by the win predicate |
+
+## Files
+- `play.gif` — oracle proof (left) vs agent (right)
+- `level.txt` / `level.png` — the materialized world
+- `spec.json` · `witness.json` · `coherence.json`
+
+## Layout
+```
+###########
+##S#.#....#
+#.^..#....#
+#....#....#
+#@...D...G#
+#....#....#
+#....#....#
+#....#....#
+###########
+```

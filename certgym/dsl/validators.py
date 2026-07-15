@@ -117,6 +117,20 @@ def validate_level(level: Level) -> List[str]:
                 reasons.append("press_button objective but there is no button")
             if not any(d.button_controlled for d in level.doors):
                 reasons.append("press_button objective but no button-controlled door")
+        elif o == ObjectiveType.OPEN_DOOR:
+            # the door IS the goal: need at least one keyed (non-button) door
+            if not any(not d.button_controlled for d in level.doors):
+                reasons.append("open_door objective but no keyed (non-button) door")
+        elif o == ObjectiveType.BOX_ON_TARGET:
+            # sokoban-to-plate: need a box and a plate, and they can't start coincident
+            if not level.boxes:
+                reasons.append("box_on_target objective but no box")
+            if level.target is None:
+                reasons.append("box_on_target objective but no target plate")
+            elif level.target in level.boxes:
+                reasons.append("box_on_target already satisfied (box starts on the plate)")
+            else:
+                check_cell(level.target, "target")
         elif o == ObjectiveType.SHOOT_TARGET:
             if not level.switches and not (level.shoot_enemies and level.enemies):
                 reasons.append("shoot_target objective but no shootable switch/guard")

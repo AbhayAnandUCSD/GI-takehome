@@ -5,8 +5,6 @@ sparse-reward contract. Run: pytest -q
 
 from __future__ import annotations
 
-import dataclasses
-
 import pytest
 
 from certgym.checks.pipeline import certify
@@ -18,10 +16,8 @@ from certgym.dsl.schema import (
 )
 from certgym.engine.compose import materialize
 from certgym.engine.grid.engine import GridEngine
-from certgym.engine.registry import engine_for
 from certgym.engine.types import Action, Event
 from certgym.oracle.grid_bfs import GridBFSOracle
-from certgym.oracle.registry import oracle_for
 from certgym.oracle.result import OracleStatus
 
 CFG = RunConfig()
@@ -577,307 +573,59 @@ def test_mock_chase_command_builds_certifiable_env(command):
     assert res.shipped, f"{command!r}: {res.reject_reason}"
 
 
+
 # --------------------------------------------------------------------------- #
-# platformer (physics) — reach-goal certifies with a replayable witness
+# semantic objectives: door-is-win (OPEN_DOOR) and box-onto-plate (BOX_ON_TARGET)
 # --------------------------------------------------------------------------- #
-def test_platformer_certifies_and_replays():
+from dataclasses import replace  # noqa: E402
+
+
+@pytest.mark.parametrize("command", [
+    "grab the key and unlock the door",
+    "find the key, then open the locked door",
+    "two keys and two doors to unlock",
+])
+def test_open_door_is_win_with_no_goal_tile(command):
     from certgym.generation.mock import mock_spec
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    sp = mock_spec("jump across the lava pits to the goal", 0, Substrate.PLATFORMER)
+    sp = mock_spec(command, seed=0)
+    assert sp.objective.type == ObjectiveType.OPEN_DOOR
     lv = materialize(sp)
-    ec = engine_for(Substrate.PLATFORMER)
-    res = certify(lv, ec, oracle_for(Substrate.PLATFORMER), cfg)
-    assert res.shipped, res.reject_reason
-    # fresh-instance replay reaches the goal (the physics determinism guarantee)
-    e = ec.instantiate(lv); e.reset()
-    won = False
+    assert lv.goal is None, "door-is-win must NOT place a separate goal tile"
+    assert lv.keys and any(not d.button_controlled for d in lv.doors)
+    res = certify(lv, GridEngine, GridBFSOracle(), CFG, command=command)
+    assert res.shipped, f"{command!r}: {res.reject_reason}"
+    # the witness genuinely wins by OPENING every keyed door (the win IS door-open,
+    # so the final step's event is WIN; assert the resulting door state instead).
+    eng = GridEngine(lv); eng.reset(); ok = False
     for a in res.witness:
-        sr = e.step(a)
+        sr = eng.step(a)
         if sr.terminated:
-            won = sr.success
-            break
-    assert won
+            ok = sr.success; break
+    assert ok
+    assert all(i in eng.doors_open for i, d in enumerate(lv.doors) if not d.button_controlled)
+    # ablate the key => the door can never open => provably UNSOLVABLE
+    nokey = replace(lv, keys=())
+    assert GridBFSOracle().solve(GridEngine(nokey), CFG.budget).status == OracleStatus.UNSOLVABLE
 
 
-# --------------------------------------------------------------------------- #
-# platformer difficulty gate — a brain-dead baseline must not already win
-# --------------------------------------------------------------------------- #
-def _flat_platformer_level(**kw):
-    """A dead-flat run: agent bottom-left, goal bottom-right, one ground slab.
-    Hold-RIGHT walks straight to the flag — i.e. trivially solvable."""
-    from certgym.engine.platformer.level import PlatformerLevel, Rect
-    world_w, world_h = 400.0, 200.0
-    ground_y = world_h - 32
-    return PlatformerLevel(
-        world_w=world_w, world_h=world_h,
-        agent_start=(30.0, ground_y - 16.0),
-        goal=Rect(world_w - 45.0, ground_y - 40.0, 30.0, 40.0),
-        platforms=(Rect(0.0, ground_y, world_w, 32.0),),
-        horizon=300, **kw)
-
-
-def test_platformer_naive_solvable_is_rejected():
-    from certgym.checks.degeneracy import naive_solvable
-    ec = engine_for(Substrate.PLATFORMER)
-    lv = _flat_platformer_level()
-    # the gate's probe directly flags it (hold-RIGHT wins)
-    reason = naive_solvable(ec, lv)
-    assert reason is not None and "hold-RIGHT" in reason
-    # and certify() rejects it precisely at the difficulty gate (it is solvable +
-    # the witness replays, so the ONLY thing that stops it is degeneracy_naive)
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    res = certify(lv, ec, oracle_for(Substrate.PLATFORMER), cfg)
-    assert not res.shipped
-    assert res.reject_stage == "degeneracy_naive", res.reject_stage
-
-
-def test_platformer_nontrivial_survives_naive_gate():
-    # a real level that ships must NOT be flagged by the naive gate (no false reject)
+def test_box_on_target_is_win_with_no_goal_tile():
     from certgym.generation.mock import mock_spec
-    from certgym.checks.degeneracy import naive_solvable
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    ec = engine_for(Substrate.PLATFORMER)
-    sp = mock_spec("jump across the lava pits to the goal", 0, Substrate.PLATFORMER)
+    command = "shove the crate onto the plate"
+    sp = mock_spec(command, seed=0)
+    assert sp.objective.type == ObjectiveType.BOX_ON_TARGET
     lv = materialize(sp)
-    res = certify(lv, ec, oracle_for(Substrate.PLATFORMER), cfg)
+    assert lv.goal is None and lv.boxes and lv.target is not None
+    assert lv.target not in lv.boxes                     # not already satisfied
+    res = certify(lv, GridEngine, GridBFSOracle(), CFG, command=command)
     assert res.shipped, res.reject_reason
-    assert naive_solvable(ec, lv) is None, "a genuinely non-trivial shipped level must survive the gate"
-
-
-# --------------------------------------------------------------------------- #
-# platformer dense reward — 2D, sub-goal-aware, meaningful magnitude (logged-only)
-# --------------------------------------------------------------------------- #
-def test_platformer_dense_is_2d_and_subgoal_aware():
-    from certgym.engine.platformer.level import PlatformerLevel, Rect
-    ec = engine_for(Substrate.PLATFORMER)
-
-    # (a) vertical-awareness + magnitude: goal ABOVE the agent. The old horizontal-
-    #     only term was identical for these two X-equal points; the new one is not.
-    lv = PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, 260.0),
-                         goal=Rect(185.0, 40.0, 30.0, 40.0),
-                         platforms=(Rect(0.0, 268.0, 400.0, 32.0),), horizon=300)
-    e = ec.instantiate(lv); e.reset()
-    e.body.position = (30.0, 260.0); d_far = e._dense(0.0)
-    e.body.position = (30.0, 100.0); d_up = e._dense(0.0)     # only Y changed, toward goal
-    assert d_up > d_far, "dense must reward vertical progress (Y-aware)"
-    e.body.position = (200.0, 60.0); d_goal = e._dense(0.0)   # at the goal centre
-    assert (d_goal - d_far) > 0.1, "shaped span must clear the step-penalty floor"
-
-    # (b) collect_all targets the nearest uncollected coin (not goal.cx), and each
-    #     pickup bumps the potential up.
-    coins = ((100.0, 250.0), (350.0, 250.0))
-    lv2 = PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, 260.0),
-                          goal=Rect(360.0, 228.0, 30.0, 40.0),
-                          platforms=(Rect(0.0, 268.0, 400.0, 32.0),), coins=coins,
-                          objective=ObjectiveSpec(ObjectiveType.COLLECT_ALL, None),
-                          horizon=300)
-    e2 = ec.instantiate(lv2); e2.reset()
-    assert e2._subgoal_point() == (100.0, 250.0)              # nearest coin, not the goal
-    d0 = e2._dense(0.0)
-    e2.collected = frozenset({0})
-    assert e2._subgoal_point() == (350.0, 250.0)              # switches to the next coin
-    d1 = e2._dense(0.0)
-    assert d1 > d0, "collecting a coin must raise the potential"
-
-
-def test_platformer_collect_all_certifies():
-    # the coin-aware oracle heuristic lets a collect_all level certify end-to-end
-    from certgym.generation.mock import mock_spec
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    ec = engine_for(Substrate.PLATFORMER)
-    orc = oracle_for(Substrate.PLATFORMER)
-    shipped_any = False
-    for s in range(5):
-        sp = mock_spec("collect all the coins", s, Substrate.PLATFORMER)
-        lv = materialize(sp)
-        assert lv.objective.type == ObjectiveType.COLLECT_ALL
-        if certify(lv, ec, orc, cfg).shipped:
-            shipped_any = True
-            break
-    assert shipped_any, "no collect_all platformer level certified across seeds 0-4"
-
-
-# --------------------------------------------------------------------------- #
-# platformer springs — a bounce pad fires only when you FALL onto it
-# --------------------------------------------------------------------------- #
-def test_platformer_spring_launches_and_gates():
-    from certgym.engine.platformer.level import PlatformerLevel, Rect
-    ec = engine_for(Substrate.PLATFORMER)
-    gy = 268.0
-    spring = Rect(190.0, gy - 16.0, 32.0, 16.0)
-    lv = PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, gy - 16.0),
-                         goal=Rect(360.0, 228.0, 30.0, 40.0),
-                         platforms=(Rect(0.0, gy, 400.0, 32.0),), springs=(spring,), horizon=300)
-    e = ec.instantiate(lv); e.reset()
-    # falling onto the pad launches far harder than a jump
-    e.body.position = (spring.cx, spring.y - e.level.agent_h / 2 - 1)
-    e.body.velocity = (0.0, 120.0)
-    e.step(Action.WAIT)
-    assert e.body.velocity[1] <= -e.level.spring_speed * 0.95
-    assert e.body.velocity[1] < -e.level.jump_speed
-    # walking across it (not falling) must NOT launch — springs are a deliberate mechanic
-    e.reset()
-    e.body.position = (spring.cx, spring.y - e.level.agent_h / 2 - 1)
-    e.body.velocity = (e.level.move_speed, 0.0)
-    e.step(Action.RIGHT)
-    assert e.body.velocity[1] > -e.level.jump_speed
-
-
-def test_platformer_spring_level_certifies_nontrivial():
-    from certgym.generation.mock import mock_spec
-    from certgym.checks.degeneracy import naive_solvable
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    ec = engine_for(Substrate.PLATFORMER); orc = oracle_for(Substrate.PLATFORMER)
-    shipped = None
-    for s in range(1, 4):
-        sp = mock_spec("bounce off a spring to reach the high exit", s, Substrate.PLATFORMER)
-        lv = materialize(sp)
-        assert lv.springs, "a spring command must emit a bounce pad"
-        if certify(lv, ec, orc, cfg).shipped:
-            shipped = lv
-            break
-    assert shipped is not None, "a spring level should certify"
-    # the pad is load-bearing: no brain-dead policy reaches the lifted goal
-    assert naive_solvable(ec, shipped) is None
-
-
-# --------------------------------------------------------------------------- #
-# platformer Goombas — stomp from above kills them; any other contact kills you
-# --------------------------------------------------------------------------- #
-def _goomba_level(**kw):
-    from certgym.engine.platformer.level import PlatformerLevel, Rect, PatrolEnemy
-    gy = 268.0
-    enemy = PatrolEnemy(x0=200.0, x1=200.0, y=gy - 12.0, w=24.0, h=24.0, period=80)
-    return PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, gy - 16.0),
-                           goal=Rect(360.0, 228.0, 30.0, 40.0),
-                           platforms=(Rect(0.0, gy, 400.0, 32.0),), enemies=(enemy,),
-                           horizon=300, **kw), enemy, gy
-
-
-def test_platformer_stomp_vs_side_contact():
-    ec = engine_for(Substrate.PLATFORMER)
-    lv, enemy, gy = _goomba_level()
-    e = ec.instantiate(lv); e.reset()
-    # stomp: fall onto the head -> enemy dies, you bounce, you live
-    e.body.position = (200.0, (gy - 24.0) - e.level.agent_h / 2 - 2)
-    e.body.velocity = (0.0, 150.0)
-    sr = e.step(Action.WAIT)
-    assert 0 in e.stomped and not e.dead
-    assert e.body.velocity[1] < 0.0            # bounced upward
-    assert sr.event != Event.DIE_ENEMY
-    # side contact at the same height -> death
-    e.reset()
-    e.body.position = (200.0, gy - 12.0)
-    e.body.velocity = (e.level.move_speed, 0.0)
-    sr = e.step(Action.RIGHT)
-    assert e.dead and sr.event == Event.DIE_ENEMY
-
-
-def test_platformer_enemy_phase_folds_into_dedup_key():
-    # the t-mod-P fold: states differing by a non-multiple of P must NOT dedup,
-    # states exactly P apart must (same enemy configuration) — else the oracle
-    # either ships an unsound witness or blows up its frontier.
-    from certgym.engine.platformer.level import PlatformerLevel, Rect, PatrolEnemy
-    ec = engine_for(Substrate.PLATFORMER)
-    gy = 268.0
-    enemy = PatrolEnemy(x0=100.0, x1=300.0, y=gy - 12.0, w=24.0, h=24.0, period=40)
-    lv = PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, gy - 16.0),
-                         goal=Rect(360.0, 228.0, 30.0, 40.0),
-                         platforms=(Rect(0.0, gy, 400.0, 32.0),), enemies=(enemy,), horizon=500)
-    assert lv.patrol_period_lcm() == 40
-    e = ec.instantiate(lv); e.reset()
-    e.body.position = (150.0, gy - 16.0); e.body.velocity = (0.0, 0.0)
-    e.t = 5;  k5 = e.abstract_key(16.0, 60.0)
-    e.t = 12; k12 = e.abstract_key(16.0, 60.0)
-    e.t = 45; k45 = e.abstract_key(16.0, 60.0)      # 5 + 40 == same phase
-    assert k5 != k12, "different enemy phase must not dedup"
-    assert k5 == k45, "states exactly P apart must dedup"
-
-
-def test_platformer_goomba_level_certifies_nontrivial():
-    from certgym.generation.mock import mock_spec
-    from certgym.checks.degeneracy import naive_solvable
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    ec = engine_for(Substrate.PLATFORMER); orc = oracle_for(Substrate.PLATFORMER)
-    shipped = None
-    for s in range(4):
-        lv = materialize(mock_spec("stomp the goomba patrolling the path to the goal",
-                                   s, Substrate.PLATFORMER))
-        assert lv.enemies, "an enemy command must emit a Goomba"
-        if certify(lv, ec, orc, cfg).shipped:
-            shipped = lv
-            break
-    assert shipped is not None, "a Goomba level should certify"
-    # hold-RIGHT walks into the Goomba and dies -> the level is non-trivial
-    assert naive_solvable(ec, shipped) is None
-
-
-# --------------------------------------------------------------------------- #
-# platformer keys + locked doors — a solid gate opens once you grab its key
-# --------------------------------------------------------------------------- #
-def test_platformer_door_blocks_until_key():
-    from certgym.engine.platformer.level import (
-        PlatformerLevel, Rect, PlatformerKey, PlatformerDoor)
-    ec = engine_for(Substrate.PLATFORMER)
-    gy = 268.0
-    door = PlatformerDoor(Rect(250.0, gy - 150, 32.0, 150.0), key_id=0)
-    key = PlatformerKey(pos=(150.0, gy - 10.0), key_id=0)
-    lv = PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, gy - 16.0),
-                         goal=Rect(360.0, 228.0, 30.0, 40.0),
-                         platforms=(Rect(0.0, gy, 400.0, 32.0),),
-                         doors=(door,), keys=(key,), horizon=400)
-    e = ec.instantiate(lv); e.reset()
-    # closed gate blocks: walking right without the key never gets past it
-    e.body.position = (200.0, gy - 16.0); e.body.velocity = (0.0, 0.0)
-    for _ in range(40):
-        e.step(Action.RIGHT)
-    assert not e.keys_held
-    assert e.body.position[0] < 250.0 + 32.0 and not e.won
-    # grab the key -> gate opens (body removed) -> reach the goal beyond it
-    e.reset()
-    e.body.position = (150.0, gy - 16.0)
-    e.step(Action.WAIT)
-    assert 0 in e.keys_held and 0 in e.doors_open
-    for _ in range(80):
-        if e.step(Action.RIGHT).terminated:
-            break
-    assert e.won
-    # reset re-closes the gate — the oracle's prefix-replay starts from all-closed
-    e.reset()
-    assert not e.doors_open and 0 in e._door_bodies
-
-
-def test_platformer_keydoor_level_certifies_nontrivial():
-    from certgym.generation.mock import mock_spec
-    from certgym.checks.degeneracy import naive_solvable
-    cfg = dataclasses.replace(CFG, budget=dataclasses.replace(CFG.budget, max_expansions=8000))
-    ec = engine_for(Substrate.PLATFORMER); orc = oracle_for(Substrate.PLATFORMER)
-    shipped = None
-    for s in range(4):
-        lv = materialize(mock_spec("grab the key to unlock the door to the exit",
-                                   s, Substrate.PLATFORMER))
-        assert lv.keys and lv.doors, "a key/door command must emit a key and a gate"
-        if certify(lv, ec, orc, cfg).shipped:
-            shipped = lv
-            break
-    assert shipped is not None, "a key/door level should certify"
-    # the tall gate blocks a hold-RIGHT run (the key is off the direct path)
-    assert naive_solvable(ec, shipped) is None
-
-
-# --------------------------------------------------------------------------- #
-# platformer agent — a real reactive controller (not the WAIT-only grid greedy)
-# --------------------------------------------------------------------------- #
-def test_platformer_agent_plays_and_can_win():
-    from certgym.agent.policy import PlatformerPolicy
-    from certgym.agent.loop import run_episode
-    from certgym.engine.platformer.level import PlatformerLevel, Rect
-    ec = engine_for(Substrate.PLATFORMER)
-    gy = 268.0
-    lv = PlatformerLevel(world_w=400.0, world_h=300.0, agent_start=(30.0, gy - 16.0),
-                         goal=Rect(360.0, gy - 40.0, 30.0, 40.0),
-                         platforms=(Rect(0.0, gy, 400.0, 32.0),), horizon=300)
-    ep = run_episode(ec, lv, PlatformerPolicy(), CFG)
-    assert ep.success and ep.reason == "win"
-    # it issues real moves — unlike GreedyPolicy, which returns WAIT on platformer obs
-    assert any(a != Action.WAIT for a in ep.actions)
+    # the witness ends with a box resting on the plate (which started off the plate,
+    # so it was genuinely pushed there — the winning step's event is WIN).
+    eng = GridEngine(lv); eng.reset(); ok = False
+    for a in res.witness:
+        sr = eng.step(a)
+        if sr.terminated:
+            ok = sr.success; break
+    assert ok and lv.target in eng.boxes
+    # ablate the box (make it an immovable wall) => the plate can never be covered
+    nobox = replace(lv, walls=tuple(sorted(set(lv.walls) | set(lv.boxes))), boxes=())
+    assert GridBFSOracle().solve(GridEngine(nobox), CFG.budget).status == OracleStatus.UNSOLVABLE

@@ -1,0 +1,21 @@
+{
+  "command": "a maze where the teleporter is the only way through the walls to the goal",
+  "ok": true,
+  "reason": "",
+  "verdicts": [
+    {
+      "requirement": "teleporter_used",
+      "verdict": "satisfied",
+      "method": "ablation",
+      "detail": "the shortcut was the only route",
+      "load_bearing_required": true
+    },
+    {
+      "requirement": "reach_goal",
+      "verdict": "satisfied",
+      "method": "presence",
+      "detail": "objective-enforced",
+      "load_bearing_required": true
+    }
+  ]
+}

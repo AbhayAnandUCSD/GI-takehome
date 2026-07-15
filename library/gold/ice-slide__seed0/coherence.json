@@ -6,8 +6,8 @@
     {
       "requirement": "ice_present",
       "verdict": "satisfied",
-      "method": "ablation",
-      "detail": "removing the affordance makes it unsolvable",
+      "method": "ablation-ticks",
+      "detail": "terrain changes ticks-to-win (38->40 as floor)",
       "load_bearing_required": true
     },
     {

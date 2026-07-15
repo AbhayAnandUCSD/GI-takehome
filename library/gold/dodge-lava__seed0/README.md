@@ -3,11 +3,11 @@
 - **substrate**: grid  ·  **seed**: 0  ·  **category**: hazard-avoid
 - **theme skin**: 👾 enemy  🌋 lava  🪙 coin  🏁 exit  🤖 agent
 
-> **Hypothesis (what this tests & why):** the optimal path must detour around the lava — NOW load-bearing (hazard blocks every shortest path)
+> **Hypothesis (what this tests & why):** hazards block every shortest path -> a strictly-longer detour is forced
 
 - **shipped**: True (attempts: 0)
 - **mechanics present**: walls, hazards
-- **oracle solution length**: 13
+- **oracle solution length**: 15
 - **agent**: True (win)
 - **coherent**: ✅ yes
 
@@ -15,7 +15,7 @@
 
 | requirement | verdict | method | detail |
 |---|---|---|---|
-| `hazard_present` | ✅ load-bearing | ablation | forces a detour (13->11 when removed) |
+| `hazard_present` | ✅ load-bearing | ablation | forces a detour (15->13 when removed) |
 | `reach_goal` | ✅ load-bearing | presence | objective-enforced |
 
 ## Files
@@ -26,13 +26,15 @@
 ## Layout
 ```
 ............
-...^.......^
-..........G.
-.^....#.^...
-.@^...#.....
-.#.......^..
+.......^....
+............
+.....^#.....
+......#^....
+^#.......@..
 ...#...#....
 ............
 ......#.....
+.^..........
+.G^.....#...
 ............
 ```

@@ -8,11 +8,11 @@
   "generator": {
     "template": "maze",
     "width": 14,
-    "height": 10,
-    "wall_density": 0.12,
+    "height": 12,
+    "wall_density": 0.0,
     "n_rooms": 1,
-    "n_hazards": 2,
-    "n_keys": 1,
+    "n_hazards": 0,
+    "n_keys": 2,
     "n_buttons": 0,
     "n_pickups": 0,
     "n_boxes": 0,
@@ -28,23 +28,8 @@
     "step_penalty": -0.01,
     "progress_weight": 0.1
   },
-  "horizon": 140,
+  "horizon": 228,
   "seed": 0,
   "command": "a maze where I grab the key, unlock the door, and reach the exit",
-  "stages": [
-    [
-      {
-        "type": "collect_key",
-        "count": null,
-        "ref": 0
-      }
-    ],
-    [
-      {
-        "type": "reach_goal",
-        "count": null,
-        "ref": null
-      }
-    ]
-  ]
+  "stages": []
 }
