@@ -186,7 +186,7 @@
                   <div style="{{ bannerStyle }}">
                     <div style="{{ bannerTitleStyle }}">{{ bannerTitle }}</div>
                     <div style="{{ bannerBodyStyle }}">{{ bannerBody }}</div>
-                    <button type="button" onClick="{{ onRestart }}" style="{{ bannerBtnStyle }}"><i class="ph ph-arrow-counter-clockwise" style="font-size:14px;"></i>Restart — R</button>
+                    <button type="button" onClick="{{ onRestart }}" style="{{ bannerBtnStyle }}"><i class="ph ph-arrow-counter-clockwise" style="font-size:14px;"></i>Restart</button>
                   </div>
                 </div>
               </div>
@@ -1228,9 +1228,9 @@ class Component extends DCLogic {
       mud: { label: "Mud", icon: "ph-drop-half", hue: "mud",
         body: "A step into mud costs two ticks instead of one. The oracle measures cost in real ticks, not moves, so slow ground genuinely reroutes the best path." },
       patrol: { label: "Patrolling guards", icon: "ph-shield-warning", hue: "crimson",
-        body: "Guards walk a fixed loop in lockstep with the clock — the same tick always puts them in the same cell, so the dodge is a timing puzzle, not a reflex. Sharing a guard's cell when the tick ends is death." },
+        body: "Guards walk a fixed loop in lockstep with the clock — the same tick always puts them in the same cell, so the dodge is a timing puzzle, not a reflex. Burning a tick is how you solve it: walking into a wall still moves the clock, so you can lean on a wall and let a guard pass. Sharing a guard's cell when the tick ends is death." },
       chase: { label: "Chasers", icon: "ph-eye", hue: "magenta",
-        body: "A hunter steps one cell toward you every tick once it has line of sight. No memory, no randomness — where it goes is a pure function of where you both stand, which is what keeps the proof reproducible. Trade places with it and you die." },
+        body: "A hunter steps one cell toward you every tick once it has line of sight. No memory, no randomness — where it goes is a pure function of where you both stand, which is what keeps the proof reproducible. Here a wasted tick is a gift to it: bump a wall and it closes a cell for free. Trade places with it and you die." },
       shoot: { label: "Aim & shoot", icon: "ph-crosshair-simple", hue: "steel",
         body: "Aim with the mouse and fire a ray. Walls stop it; lava doesn't — so you can hit a switch across a lava lane you could never walk. Aim is certified analytically and kept out of the search entirely, which is what stops it exploding." },
       staged: { label: "Staged quests", icon: "ph-squares-four", hue: "slate",
