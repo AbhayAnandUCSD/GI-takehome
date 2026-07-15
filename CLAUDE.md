@@ -42,6 +42,18 @@ Generation lives in `generation/`: `freeform.py` (THE generator) + `llm_client.p
 
 `certgym/web/server.py` is the **freeform backend**: `python -m certgym.web` serves the static `web/` bundle AND exposes `/api/generate` (freeform LLM), `/api/health`, `/api/play/*`. `web/certgym.js` (the client-side JS port) is **maintained separately** and is out of scope for the Python harness — don't edit it here.
 
+**`web/` IS the published site root** — `.github/workflows/pages.yml` uploads `path: web`, so anything the page references must live under `web/` or it 404s on Pages while working fine on localhost. This is why the baked worlds are at `web/assets/`, not the repo root.
+
+**The archive and the intro book are BAKED, not live.** Freeform is the only generator and it needs an LLM, so it cannot run client-side; a freeform archive must ship as pre-rendered GIFs. `scripts/build_showcase.py` bakes all three surfaces from the accumulated pool (`outputs/freeform_batch/shipped.pkl` — gitignored, **the committed GIFs are the durable artifact**):
+
+- `web/assets/showcase/` — 50 archive cards + `index.json` (`file · prompt · act · family · mechanics · solutionLen`)
+- `web/assets/book/` — 24 intro-book pages + `index.json`
+- `web/assets/hero_{left,right}.gif` — the README hero pair
+
+`index.json` is the single source for the archive grid **and** the composer's "what can I ask for?" panel, so the two cannot drift. Anything the corpus lacks is drawn with the same function + model that built the pool (`generate_and_certify_freeform`, `gpt-5.6-terra`) and accumulated back into it, so a re-bake never re-pays the model and provenance stays uniform. A prompt that won't certify is substituted from the pool's spares and logged — the archive always lands on exactly 50.
+
+The composer stays **live and in-browser** (`certgym.js`'s own demo generator) so Pages works with no key; the panel footer says so plainly. The LLM badge + engine toggle are dev-only and **self-hide** whenever `/api/health` reports no key — which is always on Pages.
+
 ## Coherence audit: is each requested mechanic *load-bearing*?
 
 `certify` proves an env is **solvable** and **non-trivial**, but historically never asked whether a *requested* mechanic is **necessary**. A level for "find the key to unlock the door" could be solvable **without ever touching the key** — the key/door cosmetic. This layer closes that gap (the `coherence` stage is a default-on certify gate, `RunConfig.gate_coherence`):

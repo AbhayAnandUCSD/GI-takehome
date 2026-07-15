@@ -39,11 +39,13 @@
   a:hover { color: var(--color-accent-300); }
   .ph { line-height:1; }
   @keyframes cgPulse { 0%,100% { opacity:.55; } 50% { opacity:1; } }
+  @keyframes cgSpin { to { transform:rotate(360deg); } }
   .cg-tip { position:absolute; bottom:calc(100% + 9px); left:50%; transform:translateX(-50%) translateY(4px); opacity:0; pointer-events:none; white-space:nowrap; transition:opacity .14s ease, transform .14s ease; z-index:30; }
   .cg-badge:hover .cg-tip { opacity:1; transform:translateX(-50%) translateY(0); }
   .cg-card:hover .cg-card-play { opacity:1; }
   @media (prefers-reduced-motion: reduce) {
     .cg-pages > div { animation-duration:0.01s !important; }
+    .cg-ring { animation:none !important; }
   }
 </style>
 </helmet>
@@ -88,6 +90,14 @@
                     <div style="font-family:'Cormorant Garamond', serif; font-size:19px; font-style:italic; color:#7a5a2a;">Describe a world below to conjure it</div>
                   </div>
                   <canvas ref="{{ screenRef }}" style="{{ canvasStyle }}"></canvas>
+                  <!-- conjuring: the parchment's own loading state -->
+                  <div style="{{ busyStyle }}">
+                    <div style="position:relative; width:54px; height:54px;">
+                      <div class="cg-ring" style="position:absolute; inset:0; border-radius:50%; border:1.5px solid rgba(150,110,45,.22); border-top-color:#a9762a; animation:cgSpin 1.05s linear infinite;"></div>
+                      <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#a9762a; animation:cgPulse 1.6s ease-in-out infinite;"><i class="ph ph-compass" style="font-size:22px;"></i></div>
+                    </div>
+                    <div style="font-family:'Cormorant Garamond', serif; font-size:18px; font-style:italic; color:#7a5a2a;">{{ busyLabel }}</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -129,10 +139,30 @@
         <i class="ph ph-magic-wand" style="font-size:19px; color:var(--color-accent-400);"></i>
         <input ref="{{ inputRef }}" onKeyDown="{{ onKey }}" placeholder="Describe a world to conjure…" style="flex:1; height:100%; min-width:0; border:none; background:transparent; color:var(--color-text); font-size:16px; font-family:var(--font-body); caret-color:var(--color-accent); outline:none;">
         <button type="button" onClick="{{ onToggleEngine }}" title="{{ engineToggleTitle }}" style="{{ engineToggleStyle }}"><i class="ph {{ engineToggleIcon }}" style="font-size:15px;"></i>{{ engineToggleLabel }}</button>
-        <button type="button" onClick="{{ onSubmit }}" style="flex:none; height:44px; padding:0 22px; display:inline-flex; align-items:center; gap:8px; border-radius:12px; background:var(--color-accent); border:none; color:#231907; font-family:var(--font-heading); font-weight:600; font-size:14.5px; cursor:pointer;" style-hover="background:var(--color-accent-400);"><i class="ph ph-sparkle" style="font-size:16px;"></i>Generate</button>
+        <button type="button" onClick="{{ onSubmit }}" style="{{ submitStyle }}" style-hover="background:var(--color-accent-400);"><i class="ph {{ submitIcon }}" style="font-size:16px;"></i>{{ submitLabel }}</button>
       </div>
-      <div style="text-align:center; margin-top:16px; font-size:11.5px; letter-spacing:.06em; color:color-mix(in srgb, var(--color-text) 34%, transparent); display:flex; align-items:center; justify-content:center; gap:7px;">
-        <span>{{ hint }}</span><i class="ph ph-arrow-down" style="font-size:13px;"></i>
+      <div style="text-align:center; margin-top:16px; display:flex; align-items:center; justify-content:center; gap:18px;">
+        <button type="button" onClick="{{ onToggleAsk }}" style="{{ askToggleStyle }}" style-hover="color:var(--color-accent-300);">
+          <i class="ph ph-book-open-text" style="font-size:13px;"></i>{{ askLabel }}<i class="ph {{ askCaret }}" style="font-size:11px;"></i>
+        </button>
+        <span style="font-size:11.5px; letter-spacing:.06em; color:color-mix(in srgb, var(--color-text) 34%, transparent); display:inline-flex; align-items:center; gap:7px;">{{ hint }}<i class="ph ph-arrow-down" style="font-size:13px;"></i></span>
+      </div>
+
+      <!-- the bestiary: every mechanic family the gate certifies, drawn from the SAME
+           manifest as the archive so the two can never drift -->
+      <div style="{{ askPanelStyle }}">
+        <div style="font-size:12px; line-height:1.55; color:color-mix(in srgb, var(--color-text) 50%, transparent); margin-bottom:14px;">Describe a world in plain English. These are the mechanics the gate knows how to certify — click any line to conjure it.</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:14px 20px;">
+          <sc-for list="{{ askGroups }}" as="grp" hint-placeholder-count="8">
+            <div>
+              <div style="font-family:var(--font-heading); font-size:10.5px; letter-spacing:.13em; text-transform:uppercase; color:var(--color-accent-400); margin-bottom:5px;">{{ grp.label }}</div>
+              <sc-for list="{{ grp.items }}" as="it" hint-placeholder-count="2">
+                <div onClick="{{ it.onClick }}" style="font-size:12px; line-height:1.5; color:color-mix(in srgb, var(--color-text) 62%, transparent); cursor:pointer; padding:2px 0;" style-hover="color:var(--color-accent-200);">{{ it.label }}</div>
+              </sc-for>
+            </div>
+          </sc-for>
+        </div>
+        <div style="margin-top:15px; padding-top:11px; border-top:1px solid var(--color-accent-900); font-size:11px; line-height:1.5; color:color-mix(in srgb, var(--color-text) 36%, transparent);">The composer above runs a <em>demo</em> generator in your browser, so it works with no key. The archive below is what the real model drew.</div>
       </div>
     </div>
 
@@ -140,17 +170,16 @@
 
   <!-- ============ GALLERY ============ -->
   <section data-screen-label="Gallery" style="padding:64px 24px 88px; max-width:1180px; margin:0 auto; width:100%;">
-    <div style="margin-bottom:30px;">
+    <div style="margin-bottom:34px;">
       <div style="font-family:var(--font-heading); font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--color-accent-300); margin-bottom:8px;">the archive</div>
-      <div style="font-family:var(--font-heading); font-size:26px; color:var(--color-accent-100); margin-bottom:6px;">Fifty realms, each certified solvable</div>
-      <div style="max-width:640px; font-size:15px; color:color-mix(in srgb, var(--color-text) 68%, transparent);">Every card below is a live world — generated from its prompt, <em>proven</em> solvable by a complete search oracle, then played back. Hover to watch the certified solution.</div>
+      <div style="font-family:var(--font-heading); font-size:26px; color:var(--color-accent-100); margin-bottom:6px;">{{ galleryCount }} realms created</div>
     </div>
     <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(216px, 1fr)); gap:20px;">
       <sc-for list="{{ gallery }}" as="g" hint-placeholder-count="12">
         <div class="cg-card">
           <div style="position:relative; aspect-ratio:1/1; border-radius:12px; overflow:hidden; background:linear-gradient(125deg,#f4e8ce,#e2cc99); border:1px solid var(--color-accent-800); display:flex; align-items:center; justify-content:center;">
-            <canvas ref="{{ g.ref }}" style="image-rendering:pixelated; max-width:100%; max-height:100%;"></canvas>
-            <div class="cg-card-play" style="position:absolute; top:8px; right:8px; opacity:0; transition:opacity .2s; display:flex; align-items:center; gap:5px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-700); color:var(--color-accent-200); font-size:10px; letter-spacing:.06em; padding:3px 8px; border-radius:999px;"><i class="ph ph-check-circle" style="font-size:12px;"></i>certified</div>
+            <img src="{{ g.src }}" loading="lazy" alt="{{ g.prompt }}" style="image-rendering:pixelated; max-width:100%; max-height:100%;"/>
+            <div class="cg-card-play" style="position:absolute; top:8px; right:8px; opacity:0; transition:opacity .2s; display:flex; align-items:center; gap:5px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-700); color:var(--color-accent-200); font-size:10px; letter-spacing:.06em; padding:3px 8px; border-radius:999px;"><i class="ph ph-check-circle" style="font-size:12px;"></i>{{ g.meta }}</div>
             <div style="position:absolute; left:8px; bottom:8px; display:flex; align-items:center; gap:5px;">
               <sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="3">
                 <span style="width:22px; height:22px; border-radius:6px; background:rgba(20,12,6,.72); border:1px solid var(--color-accent-800); color:var(--color-accent-300); display:inline-flex; align-items:center; justify-content:center;"><i class="ph {{ c.icon }}" style="font-size:12px;"></i></span>
@@ -184,13 +213,19 @@ class Component extends DCLogic {
       hasWorld: false,
       engine: "browser",   // "browser" (client-side, works on Pages) | "llm" (local server)
       llmReady: false,     // set true when /api/health reports a key
+      gallery: [],         // the baked archive manifest (assets/showcase/index.json)
+      askOpen: false,      // the "what can I ask for?" disclosure
+      busy: false,         // conjuring — the parchment shows its loading state
+      busyLabel: "",
     };
     this._leaves = {};
-    this._cards = new Map();
   }
 
   componentDidMount() {
-    // The intro book riffles through a themed subset; the archive holds the full corpus.
+    // The book + the archive are BAKED: every page and card is a world the LLM drew from
+    // its prompt and the gate certified (scripts/build_showcase.py). Freeform can't run
+    // client-side — the model draws the level — so these ship as GIFs of the oracle's
+    // proof solution. The composer below stays live and in-browser.
     this.bookPrompts = [
       "shoot the switch across the lava",
       "a brutal lava maze, two keys",
@@ -200,75 +235,37 @@ class Component extends DCLogic {
       "collect every gem",
       "teleporter gauntlet",
     ];
-    // The 50+ realm archive — every grid mechanic in isolation AND in combination.
-    // The headline (aim-and-shoot / mouse-delta channel) leads.
-    this.galleryPrompts = [
-      "shoot the switch across the lava, then reach the exit",
-      "gun down the guard blocking the corridor, then escape",
-      "snipe the switch to drop the gate, then reach the goal",
-      "shoot the patrolling guard, then reach the exit",
-      "a maze where you grab the key, unlock the door, and reach the exit",
-      "a locked-door puzzle: two keys and two doors, then the exit",
-      "step on the button to open the gate, then reach the goal",
-      "push the crate out of the way to reach the exit",
-      "sokoban: shove the block onto the plate, then leave",
-      "dodge the deadly lava between you and the exit",
-      "a room full of hazards you must skirt to reach the goal",
-      "collect all the gems scattered across the rooms",
-      "gather every coin, dodging the patrol, then exit",
-      "carry the package to the drop point across the room",
-      "haul the canister past the lava to the target",
-      "navigate the corridors avoiding the patrolling guard",
-      "a robber hunts you through the maze to the exit",
-      "use the teleporter to reach the sealed exit",
-      "a twisty maze of dead ends — find the way out",
-      "cross the icy, slippery, frozen maze to the exit",
-      "slog through the muddy swamp to reach the exit",
-      "a brutal lava maze with two keys and a patrol",
-      "shoot the switch, grab the key, then reach the exit",
-      "collect every gem then reach the far exit",
-      "three rooms guarded by patrols, one way out",
-      "a chaser hunts you across an open field",
-      "press the switch to drop the gate, then run",
-      "a big sprawling maze with no enemies",
-      "fetch the key, open the gate, escape the dungeon",
-      "an ice-slide shortcut past the lava to the goal",
-      "a hazard gauntlet with a chaser on your tail",
-      "two gates, two keys, then the exit",
-      "push two crates to block the guard, then leave",
-      "warp across the map to the walled-off exit",
-      "collect all pickups while dodging two patrols",
-      "a compact maze with a single patrolling enemy",
-      "a cozy little room with one coin to grab",
-      "carry the orb through the twisty maze to the plate",
-      "a corridor lined with fire — reach the flag",
-      "shoot the guard, then collect every gem, then exit",
-      "an easy stroll through three connected rooms",
-      "brutal: lava, twin keys, and a homing hunter",
-      "gather the gems, cross the mud, reach the goal",
-      "one room, one guard, one exit",
-      "a teleporter maze strewn with scattered keys",
-      "cross the crate bridge to the goal",
-      "a nightmare maze of fire and locked doors",
-      "shoot the switch behind the wall to open the way",
-      "a wide arena dotted with coins and a chaser",
-      "unlock two doors, dodge the lava, reach the exit",
-      "slippery ice and deep mud between you and the flag",
-      "the vault: shoot the switch, grab the loot, escape",
-    ];
     this.defaultPrompt = this.props.defaultPrompt || "shoot the switch across the lava, then reach the exit";
 
     // Detect a local certgym backend (the LLM path). On GitHub Pages this 404s / fails
     // and we stay in-browser; served by `python -m certgym.web` it lights up.
     this.probeBackend();
+    this.loadManifests();
+  }
 
-    if (this.state.phase !== "ready") {
-      this.buildFlip();
-      this._t = setTimeout(() => this.goReady(), 17000);
-    } else if (this._auto) {
-      // refs attach on this render tick — conjure on the next.
-      this._t = setTimeout(() => this.generate(this._q || this.defaultPrompt), 60);
-    }
+  // The two baked manifests. The book waits for its own (the pages ARE the manifest);
+  // the archive renders empty until its arrives. If either fetch fails we fall back to
+  // generating the book in-browser, so the intro never comes up blank.
+  loadManifests() {
+    const get = (url) => (typeof fetch === "function"
+      ? fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      : Promise.resolve(null));
+
+    get("assets/showcase/index.json").then((j) => {
+      if (j && j.length) this.setState({ gallery: j });
+    });
+
+    get("assets/book/index.json").then((j) => {
+      this.bookPages = (j && j.length) ? j : null;
+      if (!this.bookPages) console.warn("certgym: book manifest missing — generating pages in-browser");
+      if (this.state.phase !== "ready") {
+        this.buildFlip();
+        this._t = setTimeout(() => this.goReady(), 17000);
+      } else if (this._auto) {
+        // refs attach on this render tick — conjure on the next.
+        this._t = setTimeout(() => this.generate(this._q || this.defaultPrompt), 60);
+      }
+    });
   }
 
   urlParam(k) {
@@ -279,7 +276,6 @@ class Component extends DCLogic {
     clearTimeout(this._t); clearTimeout(this._t2); clearTimeout(this._t3); clearTimeout(this._t4);
     if (this._go) { window.removeEventListener("wheel", this._go); window.removeEventListener("keydown", this._go); window.removeEventListener("touchmove", this._go); }
     this.stopLoop();
-    for (const c of this._cards.values()) { try { c.obs && c.obs.disconnect(); clearInterval(c.loop); clearTimeout(c.loop); } catch (e) {} }
   }
 
   stopLoop() { clearInterval(this._loop); clearTimeout(this._loop); }
@@ -309,14 +305,20 @@ class Component extends DCLogic {
 
   goReady() { if (this.state.phase !== "ready") this.setState({ phase: "ready" }); }
 
-  worldSrc(seed) {
+  // A book page: the baked GIF of a certified freeform world, looping its oracle proof.
+  // Falls back to an in-browser still if the manifest never arrived.
+  bookPage(seed) {
+    if (this.bookPages && this.bookPages.length) {
+      const p = this.bookPages[seed % this.bookPages.length];
+      return { src: "assets/book/" + p.file, title: p.prompt };
+    }
     const p = this.bookPrompts[seed % this.bookPrompts.length];
     const spec = window.CG.mockSpec(p, seed);
     const level = window.CG.materialize(spec);
     const eng = new window.CG.GridEngine(level); eng.reset();
     const canvas = document.createElement("canvas");
     this.sizeAndRender(canvas, eng, 360);
-    return canvas.toDataURL();
+    return { src: canvas.toDataURL(), title: p };
   }
 
   coverHTML() {
@@ -328,8 +330,7 @@ class Component extends DCLogic {
       + '<div style="width:58px; height:58px; border-radius:50%; border:1.5px solid #c69a3f; display:flex; align-items:center; justify-content:center; color:#e6c778;"><i class="ph ph-compass" style="font-size:29px;"></i></div>'
       + '<div style="font-family:Cinzel Decorative, serif; font-weight:700; font-size:35px; line-height:1.2; letter-spacing:.08em; font-kerning:none; color:#efd79a;">The Book<br>of Worlds</div>'
       + '<div style="width:64px; height:1px; background:linear-gradient(90deg, transparent, #c69a3f, transparent);"></div>'
-      + '<div style="font-family:Cinzel, serif; font-size:10px; letter-spacing:.26em; text-transform:uppercase; color:#c9a256;">Fifty certified realms</div>'
-      + '<div style="position:absolute; bottom:22px; right:26px; font-family:Cinzel, serif; font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:#b0863f;">Abhay Anand</div>'
+      + '<div style="font-family:Cinzel, serif; font-size:10px; letter-spacing:.26em; text-transform:uppercase; color:#c9a256;">Abhay Anand</div>'
       + '</div></div>';
   }
 
@@ -418,12 +419,12 @@ class Component extends DCLogic {
   }
 
   pageInner(seed, withTitle) {
-    const src = this.worldSrc(seed);
-    const t = this.bookPrompts[seed % this.bookPrompts.length];
+    const page = this.bookPage(seed);
+    const t = page.title;
     const title = t.charAt(0).toUpperCase() + t.slice(1);
     return '<div style="width:100%; height:100%; box-sizing:border-box; display:flex; flex-direction:column; padding:20px 20px 24px;">'
       + (withTitle ? '<div style="font-family:Cinzel, serif; font-weight:600; font-size:14px; letter-spacing:.09em; text-transform:uppercase; line-height:1.25; color:#5f3f18; text-align:center; margin-bottom:12px; flex:none;">' + title + '</div>' : '')
-      + '<div style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center;"><img src="' + src + '" style="max-width:100%; max-height:100%; border:1px solid #b89b5f; border-radius:3px; box-shadow:0 4px 12px rgba(80,55,20,.4);"/></div></div>';
+      + '<div style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center;"><img src="' + page.src + '" style="max-width:100%; max-height:100%; image-rendering:pixelated; border:1px solid #b89b5f; border-radius:3px; box-shadow:0 4px 12px rgba(80,55,20,.4);"/></div></div>';
   }
 
   blankInner() { return '<div style="width:100%; height:100%;"></div>'; }
@@ -458,11 +459,26 @@ class Component extends DCLogic {
   // ── generate (the hero) ──────────────────────────────────────────────
   generate(prompt) {
     prompt = (prompt || "").trim();
-    if (!prompt || !window.CG) return;
+    if (!prompt || !window.CG || this.state.busy) return;
     this.stopLoop();
     if (this.state.engine === "llm" && this.state.llmReady) return this.generateLLM(prompt);
-    const res = window.CG.generateAndCertify(prompt, 90210, 3);
-    this.renderResult(prompt, res.spec, res.level, (res.cert && res.cert.witness) ? res.cert.witness : null, res.cert);
+
+    // The in-browser path (generate -> materialize -> certify -> BFS oracle -> repair) is
+    // SYNCHRONOUS and blocks the main thread, so a plain setState would never paint the
+    // spinner before the freeze. Show it, then hand the browser TWO frames to actually
+    // paint it before we seize the thread.
+    this.setState({ busy: true, busyLabel: "conjuring the realm…", prompt, chips: [], meta: "drawing + certifying…" }, () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        let res = null;
+        try {
+          res = window.CG.generateAndCertify(prompt, 90210, 3);
+        } catch (e) {
+          this.setState({ busy: false, meta: "generation failed: " + e });
+          return;
+        }
+        this.renderResult(prompt, res.spec, res.level, (res.cert && res.cert.witness) ? res.cert.witness : null, res.cert);
+      }));
+    });
   }
 
   // LLM path — the local `python -m certgym.web` server designs the spec with the real
@@ -470,18 +486,18 @@ class Component extends DCLogic {
   // solution as pre-rendered PNG frames (same renderer, just server-side). We animate
   // those on the parchment — no coupling to the browser engine's internal shape.
   generateLLM(prompt) {
-    this.setState({ meta: "asking the model…", hasWorld: true, chips: [] });
+    this.setState({ busy: true, busyLabel: "the model is drawing…", meta: "asking the model…", prompt, hasWorld: true, chips: [] });
     fetch("api/generate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, offline: false, seed: 0 }),
     }).then((r) => r.json()).then((j) => {
-      if (!j || !j.ok) { this.setState({ meta: (j && j.error) || "generation failed" }); return; }
-      if (!j.shipped) { this.setState({ meta: "rejected at " + (j.rejectStage || "?") + ": " + (j.rejectReason || "") }); return; }
+      if (!j || !j.ok) { this.setState({ busy: false, meta: (j && j.error) || "generation failed" }); return; }
+      if (!j.shipped) { this.setState({ busy: false, meta: "rejected at " + (j.rejectStage || "?") + ": " + (j.rejectReason || "") }); return; }
       const chips = this.mechanicChips(j);
       const meta = j.width + "×" + j.height + " · " + (j.mechanics && j.mechanics.length ? j.mechanics.length + " mechanics" : "grid")
         + (j.solveSuccess ? " · ✓ certified · solved in " + j.solutionLen : " · unsolved");
-      this.setState({ prompt, chips, meta, hasWorld: true }, () => this.animateFrames(j.solveFrames || []));
-    }).catch((e) => this.setState({ meta: "server error: " + e }));
+      this.setState({ busy: false, prompt, chips, meta, hasWorld: true }, () => this.animateFrames(j.solveFrames || []));
+    }).catch((e) => this.setState({ busy: false, meta: "server error: " + e }));
   }
 
   mechanicChips(j) {
@@ -526,7 +542,7 @@ class Component extends DCLogic {
     const chips = this.deriveChips(spec);
     const meta = level.width + "×" + level.height + " · " + (spec.difficulty || "medium")
       + (witness && witness.length ? " · ✓ certified · solved in " + witness.length : " · unsolved");
-    this.setState({ prompt, chips, meta, hasWorld: true }, () => {
+    this.setState({ busy: false, prompt, chips, meta, hasWorld: true }, () => {
       const c = this.screenCanvas;
       if (!c) return;
       const eng = new window.CG.GridEngine(level); eng.reset();
@@ -557,45 +573,6 @@ class Component extends DCLogic {
     this._loop = setInterval(tick, speed);
   }
 
-  // ── gallery card: lazy live render + hover-to-play ───────────────────
-  mountCard(el, prompt, idx) {
-    if (!el || !window.CG || this._cards.has(el)) return;
-    const rec = { el, prompt, idx, built: false, obs: null, loop: null };
-    this._cards.set(el, rec);
-    const build = () => {
-      if (rec.built) return; rec.built = true;
-      try {
-        const res = window.CG.generateAndCertify(prompt, 1000 + idx, 3);
-        rec.level = res.level;
-        rec.witness = (res.cert && res.cert.witness) ? res.cert.witness : null;
-        const eng = new window.CG.GridEngine(rec.level); eng.reset();
-        rec.eng = eng;
-        const r = this.sizeAndRender(el, eng, 300);
-        rec.S = r.S;
-        if (rec.witness && rec.witness.length) this.loopCard(rec);
-      } catch (e) { /* leave the parchment blank on the rare failure */ }
-    };
-    if (typeof IntersectionObserver === "function") {
-      rec.obs = new IntersectionObserver((ents) => {
-        for (const en of ents) if (en.isIntersecting) { build(); rec.obs.disconnect(); }
-      }, { rootMargin: "200px" });
-      rec.obs.observe(el);
-    } else { build(); }
-  }
-
-  loopCard(rec) {
-    const ctx = rec.el.getContext("2d");
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    let i = 0;
-    const tick = () => {
-      if (!rec.witness) return;
-      if (i < rec.witness.length) { rec.eng.step(rec.witness[i]); i++; window.CG.renderFrame(ctx, rec.eng, rec.S); }
-      else { clearInterval(rec.loop); rec.loop = setTimeout(() => { rec.eng.reset(); i = 0; window.CG.renderFrame(ctx, rec.eng, rec.S); this.loopCard(rec); }, 1400); }
-    };
-    rec.loop = setInterval(tick, 150);
-  }
-
   // ── input + engine toggle ────────────────────────────────────────────
   onSubmit() { this.generate(this.inputEl ? this.inputEl.value : ""); }
   onKey(e) { if (e.key === "Enter") { e.preventDefault(); this.onSubmit(); } }
@@ -624,28 +601,43 @@ class Component extends DCLogic {
     const infoStyle = hasWorld
       ? "opacity:1; transform:translateY(0); transition:opacity .5s ease, transform .5s ease; max-width:560px; width:100%;"
       : "opacity:0; transform:translateY(8px); pointer-events:none; height:0; overflow:hidden;";
-    const emptyStyle = hasWorld
+    const busy = this.state.busy;
+    const emptyStyle = (hasWorld || busy)
       ? "display:none;"
       : "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; text-align:center;";
-    const dotStyle = hasWorld
+    const dotStyle = busy
+      ? "width:8px; height:8px; border-radius:50%; background:#a9762a; animation:cgPulse 1s ease-in-out infinite;"
+      : hasWorld
       ? "width:8px; height:8px; border-radius:50%; background:#4a8a3f; box-shadow:0 0 7px rgba(74,138,63,.8);"
       : "width:8px; height:8px; border-radius:50%; background:#b09256;";
+    // The canvas keeps its box while busy (the old world stays, dimmed, under the spinner)
+    // so the parchment doesn't collapse and jump the layout mid-conjure.
     const canvasStyle = hasWorld
-      ? "image-rendering:pixelated; border-radius:4px; max-width:100%; max-height:100%; border:1px solid #b89b5f; box-shadow:0 8px 24px rgba(80,55,20,.45);"
+      ? "image-rendering:pixelated; border-radius:4px; max-width:100%; max-height:100%; border:1px solid #b89b5f; box-shadow:0 8px 24px rgba(80,55,20,.45); transition:opacity .25s ease; opacity:"
+        + (busy ? ".18" : "1") + ";"
       : "display:none;";
+    const busyStyle = busy
+      ? "position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center;"
+      : "display:none;";
+    const submitStyle = "flex:none; height:44px; padding:0 22px; display:inline-flex; align-items:center; gap:8px; border-radius:12px; background:var(--color-accent); border:none; color:#231907; font-family:var(--font-heading); font-weight:600; font-size:14.5px; transition:opacity .2s ease; cursor:"
+      + (busy ? "wait" : "pointer") + "; opacity:" + (busy ? ".55" : "1") + "; pointer-events:" + (busy ? "none" : "auto") + ";";
+    const submitIcon = busy ? "ph-circle-notch" : "ph-sparkle";
+    const submitLabel = busy ? "Conjuring" : "Generate";
 
-    // engine badge (top-right) + composer toggle
+    // Engine badge (top-right) + composer toggle. BOTH are dev-only affordances: they
+    // exist solely to flip between the two generators, and there is only something to
+    // flip TO when a keyed backend answered /api/health. On Pages that never happens,
+    // so they self-hide in prod — no manual pre-deploy step to forget.
     const engineBadge = engineLLM ? "LLM · local server" : "offline · in-browser";
-    const engineBadgeStyle = "font-size:11px; letter-spacing:.03em; padding:5px 11px; border-radius:999px; border:1px solid "
+    const engineBadgeStyle = !this.state.llmReady ? "display:none;"
+      : "font-size:11px; letter-spacing:.03em; padding:5px 11px; border-radius:999px; border:1px solid "
       + (engineLLM ? "var(--color-accent)" : "var(--color-accent-800)") + "; color:"
       + (engineLLM ? "var(--color-accent-200)" : "color-mix(in srgb, var(--color-text) 55%, transparent)") + ";";
     const engineToggleLabel = engineLLM ? "LLM" : "in-browser";
     const engineToggleIcon = engineLLM ? "ph-cloud" : "ph-cpu";
-    const engineToggleTitle = this.state.llmReady
-      ? "Toggle generator: in-browser (client-side) ↔ LLM (local server)"
-      : "Run `python -m certgym.web` with an OPENAI_API_KEY to enable the LLM path";
-    const engineToggleStyle = "flex:none; height:40px; padding:0 13px; display:inline-flex; align-items:center; gap:6px; border-radius:11px; background:transparent; border:1px solid var(--color-accent-800); color:color-mix(in srgb, var(--color-text) 62%, transparent); font-family:var(--font-body); font-size:12px; cursor:"
-      + (this.state.llmReady ? "pointer" : "not-allowed") + "; opacity:" + (this.state.llmReady || !engineLLM ? "1" : ".5") + ";";
+    const engineToggleTitle = "Toggle generator: in-browser (client-side) ↔ LLM (local server)";
+    const engineToggleStyle = !this.state.llmReady ? "display:none;"
+      : "flex:none; height:40px; padding:0 13px; display:inline-flex; align-items:center; gap:6px; border-radius:11px; background:transparent; border:1px solid var(--color-accent-800); color:color-mix(in srgb, var(--color-text) 62%, transparent); font-family:var(--font-body); font-size:12px; cursor:pointer;";
 
     const exSrc = [
       ["shoot the switch", "shoot the switch across the lava, then reach the exit"],
@@ -655,11 +647,48 @@ class Component extends DCLogic {
     ];
     const examples = exSrc.map((e) => ({ label: e[0], onClick: () => this.useExample(e[1]) }));
 
-    const gallery = (this.galleryPrompts || []).map((prompt, i) => {
-      let chips = [];
-      try { chips = this.deriveChips(window.CG.mockSpec(prompt, 1000 + i), { compact: true }).filter((c) => c.icon !== "ph-square" && c.icon !== "ph-flag").slice(0, 3); } catch (e) {}
-      return { id: "world-" + i, prompt, chips, ref: (el) => this.mountCard(el, prompt, i) };
-    });
+    // The archive: baked GIFs of certified freeform worlds — a flat grid, each card just
+    // the world and the prompt that produced it.
+    const MECH_ICON = { walls: "ph-bounding-box", hazards: "ph-fire", doors_keys: "ph-key",
+      buttons: "ph-radio-button", pickups: "ph-coin", carry: "ph-package", boxes: "ph-cube",
+      enemies: "ph-shield-warning", teleporters: "ph-atom", ice: "ph-snowflake",
+      mud: "ph-drop-half", ranged: "ph-crosshair-simple", multi_room: "ph-squares-four", nav: "ph-path" };
+    const gallery = (this.state.gallery || []).map((w) => ({
+      id: w.file,
+      prompt: w.prompt,
+      src: "assets/showcase/" + w.file,
+      meta: w.solutionLen + " ticks",
+      chips: (w.mechanics || []).filter((m) => m !== "walls")
+        .slice(0, 3).map((m) => ({ icon: MECH_ICON[m] || "ph-dot", label: m.replace("_", " ") })),
+    }));
+
+    // "What can I ask for?" — four chips imply four capabilities; there are fourteen
+    // mechanic families. Sourced from the SAME manifest as the archive, so the two can
+    // never drift, and every prompt listed is one the gate has actually certified.
+    const askOpen = this.state.askOpen;
+    const FAM_LABEL = { reach_goal: "Navigation", key: "Keys & doors", button: "Buttons & gates",
+      box: "Crates (sokoban)", hazard: "Lava & hazards", collect: "Collect-them-all",
+      carry: "Carry & deliver", teleporter: "Teleporters", ice: "Ice (slide)", mud: "Mud (slow)",
+      patrol: "Patrolling guards", chase: "Chasers", shoot: "Aim & shoot", staged: "Staged quests" };
+    const famOrder = [];
+    const famMap = {};
+    for (const w of (this.state.gallery || [])) {
+      if (!famMap[w.family]) { famMap[w.family] = []; famOrder.push(w.family); }
+      famMap[w.family].push(w.prompt);
+    }
+    const askGroups = famOrder.map((f) => ({
+      id: "fam-" + f,
+      label: FAM_LABEL[f] || f,
+      items: famMap[f].slice(0, 3).map((p, i) => ({
+        id: f + "-" + i, label: p, onClick: () => this.useExample(p),
+      })),
+    }));
+    const askToggleStyle = "display:inline-flex; align-items:center; gap:6px; background:none; border:none; padding:0; cursor:pointer; font-family:var(--font-body); font-size:11.5px; letter-spacing:.06em; color:color-mix(in srgb, var(--color-text) "
+      + (askOpen ? "62%" : "34%") + ", transparent);";
+    const askCaret = askOpen ? "ph-caret-up" : "ph-caret-down";
+    const askPanelStyle = askOpen
+      ? "max-height:340px; opacity:1; overflow-y:auto; transition:max-height .45s cubic-bezier(.2,.7,.2,1), opacity .35s ease .05s; margin:14px auto 0; max-width:760px; text-align:left; border:1px solid var(--color-accent-800); border-radius:14px; background:linear-gradient(#1d1509, #16100a); padding:16px 18px; box-shadow:0 14px 38px rgba(0,0,0,.4);"
+      : "max-height:0; opacity:0; overflow:hidden; transition:max-height .35s cubic-bezier(.4,.02,.28,1), opacity .2s ease; margin:0 auto; max-width:760px;";
 
     return {
       phase: this.state.phase,
@@ -667,10 +696,15 @@ class Component extends DCLogic {
       chips: this.state.chips,
       meta: this.state.meta,
       examples, gallery,
+      galleryCount: gallery.length,
       hint: ready ? "scroll the archive" : "the tome is opening",
       engineBadge, engineBadgeStyle,
       engineToggleLabel, engineToggleIcon, engineToggleTitle, engineToggleStyle,
       bookStageStyle, screenStageStyle, composerStyle, infoStyle, emptyStyle, dotStyle, canvasStyle,
+      busyStyle, busyLabel: this.state.busyLabel, submitStyle, submitIcon, submitLabel,
+      askGroups, askToggleStyle, askCaret, askPanelStyle,
+      askLabel: askOpen ? "hide the bestiary" : "what can I ask for?",
+      onToggleAsk: () => this.setState({ askOpen: !this.state.askOpen }),
       screenRef: (el) => { this.screenCanvas = el; },
       flipRef: (el) => { this.flipEl = el; },
       inputRef: (el) => { this.inputEl = el; if (el && !el.value) el.value = this.defaultPrompt || ""; },
