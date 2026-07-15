@@ -145,3 +145,58 @@ def test_generated_key_env_key_is_load_bearing():
     # after the fix the key must be load-bearing across seeds (was 0/6 before)
     assert n_satisfied >= 5, f"only {n_satisfied}/6 seeds have a load-bearing key: " \
         f"{[(v.verdict.value, v.detail) for v in verdicts]}"
+
+
+# --- new semantic mechanics: door-is-win / box-plate / turret-free chase / patrol --- #
+def test_generated_open_door_key_is_load_bearing():
+    # door-is-win (no goal tile): the key must gate the door (remove it => unsolvable).
+    cmd = "grab the key and unlock the door"
+    vs = [_verdict(cmd, s, RK.KEY_GATES_DOOR) for s in range(4)]
+    assert all(v is not None and v.verdict == Verdict.SATISFIED for v in vs), \
+        [(v.verdict.value, v.detail) if v else None for v in vs]
+
+
+def test_generated_box_plate_is_load_bearing():
+    cmd = "shove the crate onto the plate"
+    vs = [_verdict(cmd, s, RK.BOX_PUSH) for s in range(4)]
+    assert all(v is not None and v.verdict == Verdict.SATISFIED for v in vs), \
+        [(v.verdict.value, v.detail) if v else None for v in vs]
+
+
+def test_generated_chase_ships_load_bearing_in_open_layout():
+    # self-verified chaser: at least one of seeds 0-3 ships with a load-bearing chaser
+    # (shipping through the coherence gate PROVES CHASE_ENEMY is SATISFIED).
+    import dataclasses
+
+    from certgym.generation.repair import generate_and_certify
+    cfg = dataclasses.replace(RunConfig(), offline=True)
+    cmd = "a robber hunts you across the open field to the exit"
+    shipped = []
+    for s in range(4):
+        r = generate_and_certify(cmd, cfg, seed=s)
+        if r.shipped:
+            v = r.cert.coherence.verdict_for(RK.CHASE_ENEMY)
+            shipped.append((s, v.verdict.value if v else None))
+    assert any(v == Verdict.SATISFIED.value for _, v in shipped), \
+        f"no seed shipped a load-bearing chaser: {shipped}"
+
+
+def test_generated_patrol_paces_in_front_of_a_pickup():
+    # a load-bearing patrol should guard real content (a coin), not the bare midpoint.
+    import dataclasses
+
+    from certgym.generation.repair import generate_and_certify
+    cfg = dataclasses.replace(RunConfig(), offline=True)
+    cmd = "a guard paces in front of the coin, then reach the exit"
+    ok = False
+    for s in range(6):
+        r = generate_and_certify(cmd, cfg, seed=s)
+        if not r.shipped:
+            continue
+        pk = set(r.level.pickups)
+        for e in r.level.enemies:
+            if e.is_chase or not pk:
+                continue
+            if any(min(abs(c[0] - p[0]) + abs(c[1] - p[1]) for p in pk) <= 1 for c in e.path):
+                ok = True
+    assert ok, "no shipped patrol paced adjacent a pickup"

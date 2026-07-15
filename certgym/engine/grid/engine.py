@@ -111,6 +111,14 @@ class GridEngine(Engine):
         self._has_ranged = level.is_ranged()
         self._switch_at: Dict[Pos, int] = {s.pos: i for i, s in enumerate(level.switches)}
         self._aim_max = max(1, level.aim_max)
+        # Turret firing station. None => fire-anywhere (legacy, byte-identical). Set =>
+        # FIRE only neutralises while agent == turret (the agent must navigate to it).
+        self.turret: Optional[Pos] = level.turret
+        # a plate (BOX_ON_TARGET drop target) reads differently from a carry drop-target
+        self._target_is_plate = any(
+            leaf.type == ObjectiveType.BOX_ON_TARGET
+            for stage in level.resolved_stages() for leaf in stage
+        )
         self.reset()
 
     # ------------------------------------------------------------------ #
@@ -252,6 +260,13 @@ class GridEngine(Engine):
         if obj == ObjectiveType.PRESS_BUTTON:
             controlled = [i for i, d in enumerate(self.level.doors) if d.button_controlled]
             return bool(controlled) and all(i in self.doors_open for i in controlled)
+        if obj == ObjectiveType.OPEN_DOOR:
+            # the door IS the goal: win when every keyed (non-button) door is open.
+            keyed = [i for i, d in enumerate(self.level.doors) if not d.button_controlled]
+            return bool(keyed) and all(i in self.doors_open for i in keyed)
+        if obj == ObjectiveType.BOX_ON_TARGET:
+            # sokoban-to-plate: win when a box has been pushed onto the target plate.
+            return self.level.target is not None and self.level.target in self.boxes
         if obj == ObjectiveType.SHOOT_TARGET:
             # a specific switch (leaf.ref) if given, else EVERY shootable target
             # (switch or guard) neutralised
@@ -473,6 +488,12 @@ class GridEngine(Engine):
         self.aim = (max(-k, min(k, dx)), max(-k, min(k, dy)))
 
     def _fire(self) -> Event:
+        # Turret gate: FIRE only neutralises while the agent stands ON the firing
+        # station — a spent (inert) shot otherwise, so the agent must navigate to the
+        # turret. Every ranged level carries a turret; removing it (coherence ablation)
+        # makes FIRE impossible ⇒ the turret is provably load-bearing.
+        if self.turret is None or self.agent != self.turret:
+            return Event.WAIT
         hit = _raycast(self.agent, self.aim, self._walls, self._target_cells(),
                        self.level.width, self.level.height)
         if hit is None:
@@ -548,6 +569,11 @@ class GridEngine(Engine):
         # does (it raycasts against every live target). Using only {cell} could pick a
         # ray that another target blocks, so the search would miss the clean alternate
         # ray and wrongly report UNSOLVABLE (the multi-target interference bug).
+        # Turret gate: shot macros are only reachable while the agent stands on the
+        # firing station, so the search must navigate to the turret before firing
+        # (keeps aim out of dedup; BFS stays complete).
+        if self.turret is None or self.agent != self.turret:
+            return []
         fire_live = self._fire_target_cells()
         macros = []
         for i, s in enumerate(self.level.switches):
@@ -755,10 +781,12 @@ class GridEngine(Engine):
         for i, p in enumerate(lv.pickups):
             if i not in self.pickups_collected:
                 put(p, "*")
+        if lv.turret is not None:
+            put(lv.turret, "T")                # firing station (aim-shoot)
         for bx in self.boxes:
             put(bx, "$")
         if lv.target is not None:
-            put(lv.target, "x")
+            put(lv.target, "=" if self._target_is_plate else "x")   # plate vs carry drop-target
         if self.item_pos is not None and not self.holding_item and not self.item_placed:
             put(self.item_pos, "i")
         for i, s in enumerate(lv.switches):
@@ -794,6 +822,14 @@ class GridEngine(Engine):
             if not self.level.buttons:
                 return None
             return min(self.level.buttons, key=lambda p: abs(p[0] - self.agent[0]) + abs(p[1] - self.agent[1]))
+        if obj == ObjectiveType.OPEN_DOOR:
+            closed = [d.pos for i, d in enumerate(self.level.doors)
+                      if not d.button_controlled and i not in self.doors_open]
+            if not closed:
+                return None
+            return min(closed, key=lambda p: abs(p[0] - self.agent[0]) + abs(p[1] - self.agent[1]))
+        if obj == ObjectiveType.BOX_ON_TARGET:
+            return self.level.target
         return None
 
     def _stage_goals_obs(self):

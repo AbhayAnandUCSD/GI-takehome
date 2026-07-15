@@ -26,12 +26,15 @@ Your only job is to translate the user's command into a spec that is (a) faithfu
 
 Vocabulary you control:
 - objective: an ORDERED QUEST — `stages`, a list of 1-3 stages. Each stage is `{all_of: [sub-goals]}`; ALL a stage's sub-goals must hold before the next stage unlocks, and the agent wins only after the FINAL stage. A single stage with one sub-goal is a classic objective.
-- sub-goal types: reach_goal (walk to the goal), collect_all (gather every pickup; set count or leave null), pick_and_place (carry the item onto the target), collect_key (hold a key of color `ref`), press_button (open the button-doors).
+- sub-goal types: reach_goal (walk to the goal), collect_all (gather every pickup; set count or leave null), pick_and_place (carry the item onto the target), collect_key (hold a key of color `ref`), press_button (open the button-doors), open_door (OPENING the keyed door is itself the win — no goal tile), box_on_target (shoving a box onto the target plate is the win — no goal tile).
 - generator.template: open (sparse walls), maze (twisty corridors), rooms (rooms joined by doorways), corridors (lattice of halls).
-- knobs: width/height (6-24), wall_density (open only, 0-0.35), n_rooms (rooms only), n_hazards (deadly tiles), n_keys (locked-door+key pairs), n_buttons (button+door pairs), n_pickups, n_boxes (sokoban push blocks), n_enemies (deadly patrols), n_teleporters (pairs), carry_item.
+- knobs: width/height (6-24), wall_density (open only, 0-0.35), n_rooms (rooms only), n_hazards (deadly tiles), n_keys (locked-door+key pairs), n_buttons (button+door pairs), n_pickups, n_boxes (sokoban push blocks), n_enemies (deadly patrols), n_teleporters (pairs), carry_item, guard_target (what a patrol guards: goal|key|coin|door), aim_mode (ranged: still|turret).
 
 Design rules (critical for the env to pass certification):
 - Match the quest to the command. A single task -> one stage, one sub-goal (collect/gather -> collect_all + n_pickups>=3; carry/deliver/place -> pick_and_place + carry_item=true; else reach_goal). When the command SEQUENCES tasks ("collect the keys THEN reach the exit", "press the switch, then escape") -> multiple stages in order.
+- Opening a door or filling a plate can BE the win, with no goal tile: "grab the key and unlock the door" (no exit named) -> open_door + n_keys>=1; "shove the crate onto the plate" -> box_on_target + n_boxes>=1. If an exit/goal IS named, keep reach_goal and gate it.
+- A guard should protect a SPECIFIC thing — set guard_target to the key/coin/door/goal it paces in front of.
+- Ranged (shoot the switch/guard): the agent must reach a fixed TURRET before firing — set aim_mode="turret".
 - Put at most one reach_goal per stage, and make the FINAL stage reach_goal so there is a clear finish.
 - Provide the entities each sub-goal needs: collect_key needs n_keys>=1, press_button needs n_buttons>=1, collect_all needs n_pickups>=3, pick_and_place needs carry_item=true.
 - Keep it solvable: modest wall_density (<=0.2), few hazards (<=6 for small grids), and remember the engine guarantees keys are reachable before their doors. Do not over-constrain small grids.

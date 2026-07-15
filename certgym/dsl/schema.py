@@ -43,6 +43,8 @@ class ObjectiveType(str, Enum):
     PICK_AND_PLACE = "pick_and_place"  # the item has been carried onto the target
     COLLECT_KEY = "collect_key"      # a key of color `ref` has been collected
     PRESS_BUTTON = "press_button"    # the button-controlled door(s) are open
+    OPEN_DOOR = "open_door"          # win when every keyed (non-button) door is open — the door IS the goal
+    BOX_ON_TARGET = "box_on_target"  # win when a box has been pushed onto the target plate (sokoban-to-plate)
     SHOOT_TARGET = "shoot_target"    # a fired ray neutralised the ranged target (grid aim-shoot)
 
 
@@ -122,6 +124,10 @@ class GeneratorSpec:
     n_switches: int = 0         # shootable remote switches (each opens a keyless door)
     shoot_enemies: bool = False # a guard the agent must SHOOT (objective/gate)
     guard_motion: str = "still" # still | patrol | chase — a MOVING guard needs a timed lead shot
+    # semantic-intent knobs (LLM/mock). Both default => dropped from to_dict so
+    # pre-existing grid specs hash byte-identically.
+    guard_target: str = "goal"  # goal | key | coin | door — what a patrol guard protects
+    aim_mode: str = "still"     # still | turret — turret = FIRE only from a fixed firing station
 
 
 @dataclass(frozen=True)
@@ -152,6 +158,10 @@ class EnvSpec:
             d["generator"].pop("shoot_enemies", None)
         if self.generator.guard_motion == "still":
             d["generator"].pop("guard_motion", None)
+        if self.generator.guard_target == "goal":
+            d["generator"].pop("guard_target", None)
+        if self.generator.aim_mode == "still":
+            d["generator"].pop("aim_mode", None)
         return d
 
     @staticmethod
@@ -224,7 +234,7 @@ class Enemy:
     offset: int = 0
     kind: EnemyKind = EnemyKind.PATROL   # PATROL (time-deterministic) | CHASE (agent-reactive)
     start: Optional[Pos] = None     # chase: initial cell
-    aggro: int = 6                  # chase: line-of-sight range (Manhattan)
+    aggro: int = 5                  # chase: line-of-sight range (Manhattan)
 
     def position_at(self, t: int) -> Pos:
         return self.path[(t + self.offset) % len(self.path)]
@@ -288,6 +298,11 @@ class Level:
     switches: Tuple[Switch, ...] = ()
     shoot_enemies: bool = False
     aim_max: int = 5
+    # Turret firing station. When set, FIRE only neutralises while the agent stands
+    # ON this cell (the agent must navigate to it); when None, FIRE works from any
+    # cell (legacy fire-anywhere, byte-identical for pre-turret levels). Appended at
+    # the end so positional Level construction is unaffected.
+    turret: Optional[Pos] = None
 
     # -- convenience -------------------------------------------------------- #
     def is_ranged(self) -> bool:

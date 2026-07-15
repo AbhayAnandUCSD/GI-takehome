@@ -153,7 +153,16 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
     # v1 ranged levels carry no keys — so a shooting prompt never demands a key-gated
     # door. (Also dodges the "b-lock-ing" substring false-match.)
     has_key = (_has(text, *_KEY) or _has(text, *_DOOR)) and not is_shoot
-    has_button = (_has(text, "button", "lever", "pressure plate", "plate")
+
+    # "block(ing)" often means a guard OBSTRUCTING (not a sokoban box) in shot prompts;
+    # only an explicit box/crate word triggers BOX_PUSH when shooting. Computed BEFORE
+    # the button check so a "plate" that is a box's DESTINATION isn't misread as a button.
+    box_hit = _has(text, "push", "sokoban", "crate", "crates", "box", "boxes", "shove") \
+        or (_has(text, "block") and not _has(text, "blocks", "blocking", "blocked") and not is_shoot)
+    plate_is_target = box_hit and _has(text, "plate")          # box-onto-plate, not a button
+
+    has_button = (_has(text, "button", "lever", "pressure plate")
+                  or (_has(text, "plate") and not plate_is_target)
                   or ("switch" in text and not is_shoot))
     # "gate" alone is button-ish only when a button verb is present
     if not has_button and "gate" in text and _has(text, "press", "step on", "stand on"):
@@ -168,10 +177,6 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
                                 count=_count_for(text, "key", "keys", "door", "doors"),
                                 note="key must be required to pass a gating door"))
 
-    # "block(ing)" often means a guard OBSTRUCTING (not a sokoban box) in shot prompts;
-    # only an explicit box/crate word triggers BOX_PUSH when shooting.
-    box_hit = _has(text, "push", "sokoban", "crate", "crates", "box", "boxes", "shove") \
-        or (_has(text, "block", "blocks") and not is_shoot)
     if box_hit:
         reqs.append(Requirement(RequirementKind.BOX_PUSH,
                                 note="a box must block the path and require pushing"))
@@ -221,11 +226,14 @@ def _extract_grid(command: str, text: str) -> RequirementDAG:
                                 note="multiple rooms present (structural, not necessarily gating)"))
 
     # REACH_GOAL: present when the prompt names an exit/goal, OR as a fallback when
-    # no primary terminal objective (collect/carry) governs the win. Only the
-    # EXPLICIT case is load-bearing-gated — the fallback must not hard-reject a
-    # collect_all / pick_and_place env whose win isn't a goal tile.
+    # no primary terminal objective governs the win. The primary terminals now include
+    # door-is-win (open the door, no exit word) and box-onto-plate — for those the win
+    # is the door/plate itself, so the fallback goal tile must NOT be demanded (a
+    # door-is-win level has no goal, and a phantom REACH_GOAL would read as MISSING).
     wants_goal = _has(text, *_GOAL)
-    if wants_goal or not (is_collect or is_carry):
+    door_is_win = has_key and not wants_goal and not box_hit and not is_collect and not is_carry
+    box_is_win = plate_is_target and not wants_goal
+    if wants_goal or not (is_collect or is_carry or door_is_win or box_is_win):
         reqs.append(Requirement(RequirementKind.REACH_GOAL, load_bearing=wants_goal,
                                 note="agent must stand on the goal tile"))
 

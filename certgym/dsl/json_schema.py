@@ -30,6 +30,7 @@ from .schema import (
 _GRID_OBJECTIVES = [
     ObjectiveType.REACH_GOAL, ObjectiveType.COLLECT_ALL, ObjectiveType.PICK_AND_PLACE,
     ObjectiveType.COLLECT_KEY, ObjectiveType.PRESS_BUTTON,
+    ObjectiveType.OPEN_DOOR, ObjectiveType.BOX_ON_TARGET,
 ]
 
 
@@ -73,7 +74,10 @@ def build_env_schema(substrate: Substrate = Substrate.GRID) -> dict:
                 "enum": [t.value for t in _GRID_OBJECTIVES],
                 "description": "A sub-goal. reach_goal: stand on the goal. collect_all: "
                 "gather pickups. pick_and_place: carry the item onto the target. "
-                "collect_key: hold a key of color `ref`. press_button: open the button-doors.",
+                "collect_key: hold a key of color `ref`. press_button: open the button-doors. "
+                "open_door: OPENING every keyed door is itself the win (no goal tile — use "
+                "for 'grab the key and unlock the door' with no exit named). box_on_target: "
+                "the win is shoving a box onto the target plate (no goal tile).",
             },
             "count": {
                 "type": ["integer", "null"],
@@ -130,11 +134,24 @@ def build_env_schema(substrate: Substrate = Substrate.GRID) -> dict:
                             "themes. Forces a single chaser and a grid <=12x12."},
             "n_ice": _int("Ice (slide) tiles — the agent slides across them (0-6).", maximum=6),
             "n_mud": _int("Mud (slow) tiles — a step into mud costs 2 ticks (0-6).", maximum=6),
+            "guard_target": {
+                "type": "string",
+                "enum": ["goal", "key", "coin", "door"],
+                "description": "What a patrol guard should protect (paces in front of it): the "
+                "goal, a key, a coin/pickup, or a door. Use 'goal' when no guard or unspecified.",
+            },
+            "aim_mode": {
+                "type": "string",
+                "enum": ["still", "turret"],
+                "description": "Ranged levels only: 'turret' means the agent must reach a fixed "
+                "firing station before it can FIRE. Use 'still' for non-ranged levels.",
+            },
         },
         "required": [
             "template", "width", "height", "wall_density", "n_rooms", "n_hazards",
             "n_keys", "n_buttons", "n_pickups", "n_boxes", "n_enemies",
             "n_teleporters", "carry_item", "enemy_chase", "n_ice", "n_mud",
+            "guard_target", "aim_mode",
         ],
     }
 
@@ -192,6 +209,7 @@ def spec_from_llm(payload: dict, *, substrate: Substrate, seed: int, command: st
             n_teleporters=g["n_teleporters"], carry_item=g["carry_item"],
             enemy_chase=g.get("enemy_chase", False),
             n_ice=g.get("n_ice", 0), n_mud=g.get("n_mud", 0),
+            guard_target=g.get("guard_target", "goal"), aim_mode=g.get("aim_mode", "still"),
         ),
         reward=RewardSpec(
             sparse_goal_value=r["sparse_goal_value"], log_dense=r["log_dense"],

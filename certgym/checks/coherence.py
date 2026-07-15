@@ -164,8 +164,10 @@ def _ablate(kind: RK, level: Level) -> Level:
         return replace(level, ice=())
     if kind == RK.MUD_PRESENT:      # mud -> normal FLOOR (kill the slow, keep it walkable)
         return replace(level, mud=())
-    if kind == RK.SHOOT_TARGET:     # remove ALL shooting: the switch/guard gate stays shut
-        return replace(level, switches=(), shoot_enemies=False)
+    if kind == RK.SHOOT_TARGET:     # remove the ability to shoot: the switch/guard gate
+        # stays shut. Dropping the turret ALSO makes FIRE impossible (fire is gated on
+        # the firing station) — so this proves both the shot AND the turret load-bearing.
+        return replace(level, switches=(), shoot_enemies=False, turret=None)
     return level
 
 

@@ -18,7 +18,6 @@ from typing import List
 from .config import RunConfig
 from .dsl.schema import Substrate, derive_mechanics
 from .engine.registry import engine_for
-from .generation.repair import generate_and_certify
 
 
 def _cfg(args) -> RunConfig:
@@ -43,49 +42,58 @@ def _slug(text: str) -> str:
     return "-".join(w for w in keep.split("-") if w)[:40] or "env"
 
 
+def _quest_line(level) -> str:
+    """Human-readable win description from a materialized Level (staged quests included)."""
+    def _leaf(l):
+        s = l.type.value
+        if l.count is not None:
+            s += f"x{l.count}"
+        if l.ref is not None:
+            s += f"(color {l.ref})"
+        return s
+    stages = level.resolved_stages()
+    leaves = [leaf for st in stages for leaf in st]
+    if len(leaves) == 1:
+        return f"obj={leaves[0].type.value}"
+    return "quest: " + " -> ".join(" & ".join(_leaf(l) for l in st) for st in stages)
+
+
 def run_single(command: str, cfg: RunConfig, use_llm_agent: bool = False,
                use_vision_agent: bool = False):
     from .agent.loop import run_episode
     from .agent.policy import GreedyPolicy, LLMPolicy, VisionPolicy
+    from .generation.freeform import generate_and_certify_freeform
     from .generation.llm_client import LLMClient
     from .recording.gif import side_by_side
     from .recording.recorder import record_actions
 
     print(f"\n=== command: {command!r} ===")
-    print(f"generator: {'offline mock' if cfg.offline else cfg.model}")
-    r = generate_and_certify(command, cfg, seed=cfg.seed)
-    if r.spec.stages:
-        def _leaf(l):
-            s = l.type.value
-            if l.count is not None:
-                s += f"x{l.count}"
-            if l.ref is not None:
-                s += f"(color {l.ref})"
-            return s
-        quest = " -> ".join(" & ".join(_leaf(l) for l in stage) for stage in r.spec.stages)
-        obj_line = f"quest: {quest}"
-    else:
-        obj_line = f"obj={r.spec.objective.type.value}"
-    print(f"\nspec: {obj_line}  |  template={r.spec.generator.template.value} "
-          f"{r.spec.generator.width}x{r.spec.generator.height} horizon={r.spec.horizon}")
-    print("certify funnel:")
-    for s in r.cert.stages:
-        mark = "PASS" if s.passed else "FAIL"
-        extra = "" if s.passed else f"  <- {s.detail.get('reason','')}"
-        print(f"  [{mark}] {s.stage:16s} ({s.cost_ms:6.1f} ms){extra}")
+    client = LLMClient(cfg)
+    if not client.available:
+        print("freeform needs an API key — set OPENAI_API_KEY in .env (there is no offline path). "
+              "See docs for the in-browser demo at web/.")
+        return
+    print(f"generator: freeform (the model draws the level) · {cfg.model}")
+    r = generate_and_certify_freeform(command, cfg, seed=cfg.seed, client=client)
+    if r.cert is not None:
+        print("certify funnel:")
+        for s in r.cert.stages:
+            mark = "PASS" if s.passed else "FAIL"
+            extra = "" if s.passed else f"  <- {s.detail.get('reason','')}"
+            print(f"  [{mark}] {s.stage:16s} ({s.cost_ms:6.1f} ms){extra}")
     if not r.shipped:
-        print(f"\nREJECTED after {r.attempts} repair(s) at '{r.cert.reject_stage}'. "
+        print(f"\nREJECTED after {r.attempts} draft(s) at '{r.reject_stage}': {r.reject_reason}\n"
               f"(A rejected env is a correct outcome — we never ship broken envs.)")
         return
+    engine_cls = engine_for(Substrate.GRID)
+    print(f"\nspec: {_quest_line(r.level)}  |  {r.level.width}x{r.level.height} horizon={r.level.horizon}")
     mech = ", ".join(m.value for m in derive_mechanics(r.level)) or "nav"
-    print(f"\nSHIPPED (repairs used: {r.attempts}). mechanics: {mech}. "
+    print(f"\nSHIPPED (drafts used: {r.attempts}). mechanics: {mech}. "
           f"oracle proof: {r.cert.solution_len} steps.")
 
-    engine_cls = engine_for(r.spec.substrate)
     eng = engine_cls.instantiate(r.level); eng.reset()
     print("\nlayout:\n" + eng.ascii())
 
-    client = LLMClient(cfg)
     if use_vision_agent and client.available:
         policy, who = VisionPolicy(client), f"{cfg.model} VISION policy (plays from pixels)"
     elif use_llm_agent and client.available:

@@ -38,13 +38,15 @@ def _ranged_spec(seed, guard=False):
 
 def _hand_switch_level():
     """A tiny explicit switch level: FIRE right hits the switch (opens the door),
-    then walk to the goal. 7x3, agent (1,1), door (3,1), goal (4,1), switch (5,1)."""
+    then walk to the goal. 7x3, agent (1,1), door (3,1), goal (4,1), switch (5,1).
+    The turret sits at the agent's start, so FIRE is live from spawn (fire is gated
+    on the turret cell)."""
     W, H = 7, 3
     walls = tuple((x, y) for x in range(W) for y in range(H)
                   if x in (0, W - 1) or y in (0, H - 1))
     return Level(width=W, height=H, agent_start=(1, 1), walls=walls, goal=(4, 1),
                  doors=(Door(pos=(3, 1), color=0, switch_controlled=True),),
-                 switches=(Switch(pos=(5, 1), ref=0),),
+                 switches=(Switch(pos=(5, 1), ref=0),), turret=(1, 1),
                  objective=ObjectiveSpec(ObjectiveType.REACH_GOAL), horizon=50, aim_max=5)
 
 
@@ -146,7 +148,7 @@ def test_unhittable_switch_is_unsolvable():
     walls |= {(4, 1)}                                  # wall between agent and switch
     lvl = Level(width=W, height=H, agent_start=(1, 1), walls=tuple(sorted(walls)),
                 goal=None,
-                switches=(Switch(pos=(6, 1), ref=0),),
+                switches=(Switch(pos=(6, 1), ref=0),), turret=(1, 1),
                 objective=ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=0),
                 stages=((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=0),),),
                 horizon=50, aim_max=5)
@@ -210,7 +212,7 @@ def test_moving_guard_shot_matches_reference(kind):
         e = Enemy(start=(7, 1), aggro=8, kind=EnemyKind.CHASE)
         goal = (7, 3)
     lvl = Level(width=W, height=H, agent_start=(1, 2), walls=walls, goal=goal,
-                enemies=(e,), shoot_enemies=True,
+                enemies=(e,), shoot_enemies=True, turret=(1, 2),
                 objective=ObjectiveSpec(ObjectiveType.REACH_GOAL),
                 stages=((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=None),),
                         (ObjectiveSpec(ObjectiveType.REACH_GOAL),)),
@@ -278,3 +280,64 @@ def test_foot_only_agent_cannot_win():
         lvl = materialize(_ranged_spec(s, False))
         r = GridBFSOracle().solve(Foot(lvl), BUDGET)
         assert r.status == OracleStatus.UNSOLVABLE
+
+
+# --------------------------------------------------------------------------- #
+# turret: FIRE only works from the firing station; the turret is load-bearing
+# --------------------------------------------------------------------------- #
+def test_fire_is_inert_off_the_turret():
+    """A ranged level with a turret: FIRE from anywhere but the turret cell is a spent
+    no-op (the switch is untouched); stepping onto the turret makes FIRE live."""
+    W, H = 7, 3
+    walls = tuple((x, y) for x in range(W) for y in range(H)
+                  if x in (0, W - 1) or y in (0, H - 1))
+    lvl = Level(width=W, height=H, agent_start=(1, 1), walls=walls, goal=(4, 1),
+                doors=(Door(pos=(3, 1), color=0, switch_controlled=True),),
+                switches=(Switch(pos=(5, 1), ref=0),), turret=(2, 1),
+                objective=ObjectiveSpec(ObjectiveType.REACH_GOAL), horizon=50, aim_max=5)
+    eng = GridEngine(lvl); eng.reset()
+    eng.step(Action.FIRE)                               # agent at (1,1), NOT the turret
+    assert ("s", 0) not in eng.neutralized              # inert: switch untouched
+    eng.step(Action.RIGHT)                              # step onto the turret (2,1)
+    assert eng.agent == (2, 1)
+    eng.step(Action.FIRE)                               # now on the turret -> fires
+    assert ("s", 0) in eng.neutralized and 0 in eng.doors_open
+
+
+@pytest.mark.parametrize("guard", [False, True])
+def test_turret_is_load_bearing(guard):
+    """Removing the turret (coherence ablation) makes FIRE impossible ⇒ the gate never
+    opens ⇒ provably UNSOLVABLE (the turret is load-bearing)."""
+    for s in range(4):
+        lvl = materialize(_ranged_spec(s, guard))
+        assert lvl.turret is not None, f"seed {s} guard={guard}: no turret placed"
+        noturret = replace(lvl, turret=None)
+        r = GridBFSOracle().solve(GridEngine(noturret), BUDGET)
+        assert r.status == OracleStatus.UNSOLVABLE, \
+            f"seed {s} guard={guard}: solvable without the turret (turret cosmetic)"
+
+
+def test_generated_witness_navigates_to_turret_before_firing():
+    """The oracle plan must MOVE to the turret cell before any FIRE (the shot macros are
+    only reachable on the turret)."""
+    lvl = materialize(_ranged_spec(0, guard=False))
+    res = GridBFSOracle().solve(GridEngine(lvl), BUDGET)
+    assert res.status == OracleStatus.SOLVABLE
+    eng = GridEngine(lvl); eng.reset(); fired_on_turret = True
+    for a in res.witness:
+        on_turret = eng.agent == lvl.turret
+        eng.step(a)
+        if a == Action.FIRE:
+            fired_on_turret = fired_on_turret and on_turret
+    assert Action.FIRE in res.witness and fired_on_turret
+
+
+def test_default_semantic_knobs_dropped_from_spec_hash():
+    """guard_target/aim_mode at their defaults are dropped from to_dict, so a classic
+    reach_goal spec hashes byte-identically to before these knobs existed."""
+    g = GeneratorSpec(template=Template.OPEN, width=10, height=10, n_hazards=3)
+    sp = EnvSpec(Substrate.GRID, ObjectiveSpec(ObjectiveType.REACH_GOAL), g,
+                 RewardSpec(), horizon=100, seed=1)
+    d = sp.to_dict()
+    assert "guard_target" not in d["generator"] and "aim_mode" not in d["generator"]
+    assert EnvSpec.from_dict(sp.to_dict()).spec_hash() == sp.spec_hash()   # round-trips

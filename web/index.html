@@ -60,7 +60,6 @@
       <div style="width:38px; height:38px; border-radius:11px; border:1px solid #c69a3f; background:radial-gradient(circle at 40% 30%, #5a170e, #3a0d07); display:flex; align-items:center; justify-content:center; color:#e6c778; box-shadow:0 0 16px rgba(198,154,63,.3);"><i class="ph ph-compass" style="font-size:19px;"></i></div>
       <div style="display:flex; flex-direction:column; line-height:1.05;">
         <span style="font-family:var(--font-heading); font-weight:600; font-size:15px; letter-spacing:.14em; text-transform:uppercase; color:#e6c778;">certgym</span>
-        <span style="font-size:11px; letter-spacing:.04em; color:color-mix(in srgb, var(--color-text) 46%, transparent);">text → a <em>certified</em> 2D world</span>
       </div>
       <div style="margin-left:auto; display:flex; align-items:center; gap:8px;">
         <span style="{{ engineBadgeStyle }}">{{ engineBadge }}</span>
@@ -288,7 +287,10 @@ class Component extends DCLogic {
   probeBackend() {
     if (typeof fetch !== "function") return;
     fetch("api/health", { method: "GET" }).then((r) => r.ok ? r.json() : null).then((j) => {
-      if (j && j.ok) this.setState({ llmReady: !!j.llm });
+      // A key is configured server-side → default to the FREEFORM LLM path (the model draws
+      // the level, certify + coherence gate it). The composer toggle still flips to the
+      // in-browser mock if wanted. No key → stay in-browser.
+      if (j && j.ok) this.setState({ llmReady: !!j.llm, engine: j.llm ? "llm" : "browser" });
     }).catch(() => {});
   }
 
@@ -486,7 +488,10 @@ class Component extends DCLogic {
     const icon = { walls: "ph-bounding-box", hazards: "ph-fire", doors_keys: "ph-key", buttons: "ph-radio-button",
       pickups: "ph-coin", carry: "ph-package", boxes: "ph-cube", enemies: "ph-shield-warning", chaser: "ph-eye",
       teleporters: "ph-atom", ice: "ph-snowflake", mud: "ph-drop-half", ranged: "ph-crosshair-simple", nav: "ph-path" };
-    const objLabel = { reach_goal: "reach the exit", collect_all: "collect all", pick_and_place: "carry & deliver" }[j.objective] || "reach the exit";
+    const objLabel = { reach_goal: "reach the exit", collect_all: "collect all", pick_and_place: "carry & deliver",
+      open_door: "open the door", box_on_target: "box onto the plate", collect_key: "find the key",
+      press_button: "hit the button", shoot_target: "shoot the switch" }[j.objective]
+      || (String(j.objective || "").includes("->") ? "staged quest" : "reach the exit");
     const chips = [{ icon: "ph-flag", label: objLabel }];
     for (const m of (j.mechanics || [])) chips.push({ icon: icon[m] || "ph-dot", label: m.replace("_", " ") });
     return chips;

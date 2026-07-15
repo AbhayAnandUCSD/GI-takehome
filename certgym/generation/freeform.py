@@ -29,6 +29,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from ..checks.pipeline import CertResult, certify
 from ..config import RunConfig
+from ..dsl.entities import EnemyKind
 from ..dsl.schema import (
     Door,
     Enemy,
@@ -39,9 +40,12 @@ from ..dsl.schema import (
     Pos,
     RewardSpec,
     Substrate,
+    Switch,
     Teleporter,
 )
-from ..engine.grid.generators import _bfs_dist, _bfs_path, _ensure_connected, _patrol_from
+from ..engine.grid.generators import (
+    _bfs_dist, _bfs_path, _ensure_connected, _find_firing, _manh, _patrol_from,
+    _raycast, _reach, _reduced)
 from ..engine.registry import engine_for
 from ..oracle.registry import oracle_for
 from .feedback import describe_failure
@@ -52,31 +56,104 @@ from .llm_client import LLMClient, LLMError
 # Legend + prompt                                                             #
 # --------------------------------------------------------------------------- #
 _LEGEND = """\
-# wall (impassable)          . floor (walkable)          @ agent start (EXACTLY one)
-G goal tile (reach_goal)     L lava / deadly hazard
-k / j / m  keys of color 0 / 1 / 2
-D / R / F  locked doors of color 0 / 1 / 2  (opened by the matching key: k->D, j->R, m->F)
-b button   B button-door  (stepping on ANY button opens ALL button-doors)
-* pickup (collect_all)      i item   t target  (pick_and_place: carry i onto t)
-x sokoban box (pushable)    E enemy start (patrols automatically; touching it = death)
-p / P  first teleporter pair   q / Q  second teleporter pair  (step on one -> emerge at its twin)"""
+#  wall (impassable)     .  floor (walkable)     @  agent start (EXACTLY one)     G  goal tile
+L  lava (deadly — you die stepping on it; but a SHOT flies OVER it)
+~  ice (you SLIDE in your travel direction until a wall/obstacle stops you)
+%  mud (slow — costs extra time to cross)
+k j m   keys of color 0 1 2      D R F   locked doors of color 0 1 2   (k opens D, j opens R, m opens F)
+b  button      B  button-door   (stepping on ANY button opens ALL button-doors)
+*  pickup (collect_all)      i  item  +  t  target   (pick_and_place: carry i onto t)
+x  box (push one cell)       =  plate   (box_on_target: push a box onto the plate)
+E  patrol enemy (paces a corridor automatically; touch = death)
+C  chaser (HUNTS you when you are within ~5 tiles; give it OPEN space so it can be evaded)
+S  switch (SHOOT it to open its door)      |  switch-door (NO key — only a shot opens it)
+p P   first teleporter pair      q Q   second teleporter pair   (step on one -> emerge at its twin)
+(A firing TURRET is placed for you automatically wherever it can see the switch — you do NOT draw it.)"""
 
-FREEFORM_SYSTEM = f"""You DESIGN 2D grid environments for a navigation agent by DRAWING them directly as ASCII art. A solver then CERTIFIES your level is reliably solvable before it is used, so a broken or unsolvable level is wasted — draw carefully.
+FREEFORM_SYSTEM = (
+"""You DESIGN 2D grid puzzle levels by DRAWING them as ASCII art. A COMPLETE solver then CERTIFIES two things before your level is ever used, and REJECTS it if either fails:
+  (1) SOLVABLE  — a valid sequence of moves wins.
+  (2) LOAD-BEARING — every mechanic you place actually MATTERS. If the level can be won while IGNORING a mechanic (a guard you just walk around, lava you never had to avoid, a key you never needed), that mechanic is COSMETIC and the level is REJECTED. Place each mechanic ON the critical path.
+A broken OR cosmetic level is wasted, so draw deliberately.
 
-Legend (use ONLY these glyphs):
-{_LEGEND}
+Legend — use ONLY these glyphs:
+""" + _LEGEND + """
 
-Output format — EXACTLY this, nothing else:
-1. One rectangular grid inside a triple-backtick fence. Every row the SAME length. Border it with walls.
-2. On the next line: a JSON object, e.g.  {{"objective": "reach_goal", "horizon": 140}}
-   objective is one of: reach_goal, collect_all, pick_and_place.
+Objective — a JSON object on the line AFTER the grid:
+  {"objective": "<type>", "horizon": <int>}
+  types: reach_goal | collect_all | pick_and_place | open_door | box_on_target | press_button
+    - open_door    : WIN when the keyed door(s) are open — the DOOR is the goal, do NOT draw a G.
+    - box_on_target: WIN when a box sits on the plate = — do NOT draw a G.
+    - press_button : WIN when the button-door(s) are open.
+  Ordered quest (do a sub-goal, THEN reach the exit):
+    {"stages": [["shoot_target"], ["reach_goal"]], "horizon": 200}
+    each inner list is a stage done in order. Typical: shoot the switch THEN reach G; collect all THEN reach G.
 
-Design rules (critical — the level is REJECTED if it fails any):
-- SOLVABLE: there must be a walkable path from @ to the objective. If you put a locked door on the ONLY path, place its matching key on the agent's side of that door. Every locked door needs its matching key somewhere reachable; every button-door needs a button. Do NOT wall off the goal or bury it behind hazards with no way around.
-- FAITHFUL: match the objective to the command (gather/collect -> collect_all with 3+ pickups; carry/deliver/bring -> pick_and_place with one i and one t; otherwise reach_goal walking to G).
-- NON-TRIVIAL: at least ~10 wide and ~7 tall, and the objective several moves from @ (not adjacent).
-- Prefer 1-3 mechanics that FIT the theme rather than piling on everything.
-"""
+The LOAD-BEARING rule — this is what gets levels REJECTED, so read it:
+  KEY / DOOR : the door sits on the ONLY route to the win; the key is on the agent's side of it.
+  LAVA       : it walls off every SHORT route so the agent is forced to detour around it.
+  GUARD (E/C): it stands on / patrols the ONLY corridor, or forces a real detour or wait.
+  BOX        : it blocks the only path (shove it aside), or it is the thing pushed onto the plate.
+  SWITCH     : the switch-door | gates the goal, AND the switch S is UNREACHABLE on foot (seal it behind
+               lava L / walls) so the agent MUST shoot it. (The turret is auto-placed with a clear line.)
+  ICE / MUD  : it lies on the path the agent must travel.
+  Self-check before you finish: "if I ERASED this mechanic, could I still win the SAME way?" If yes, it is
+  cosmetic — move it onto the critical path or remove it.
+
+Make it REAL, not trivial — spread things out so the solution is a journey, not one step:
+  - NEVER put a key right next to its door (or a button next to its door): the key must be a genuine
+    DETOUR the agent fetches, then doubles back to the door with it. Same for a box and its plate.
+  - Don't cluster all the mechanics next to '@'. Put the objective several moves away.
+  - A switch S must be SEALED so a shot is the only way to trigger it — never leave it walkable-to.
+
+Worked examples (study the placement — each mechanic is on the only route):
+
+  open_door — the key gates the one door, which IS the win (no G):
+      #########
+      #@..#..k#
+      #.#.#.#.#
+      #...D...#      the D is the single gap between @ and the far side; k is reachable first
+      #.#.#.#.#
+      #.......#
+      #########
+  {"objective": "open_door", "horizon": 120}
+
+  reach_goal — lava walls the direct row, forcing a detour:
+      ###########
+      #@.......G#
+      #.LLLLLLL.#
+      #.........#
+      ###########
+  {"objective": "reach_goal", "horizon": 120}
+
+  staged shoot — S sealed behind lava, | gates G (a turret is auto-placed to see S):
+      #############
+      #S#.........#
+      #L#.........#      S can't be walked to (lava below, walls beside)
+      #.#.........#
+      #@.....|...G#      | is the switch-door on the way to G; only a shot opens it
+      #############
+  {"stages": [["shoot_target"], ["reach_goal"]], "horizon": 200}
+
+  chaser in the open — it hunts within ~5, you skirt around it:
+      ############
+      #@.........#
+      #..........#
+      #....C.....#
+      #.........G#
+      ############
+  {"objective": "reach_goal", "horizon": 160}
+
+Layout: vary the STRUCTURE to fit the theme — a big maze, an open arena, corridors, or MULTIPLE ROOMS
+joined by 1-tile doorways are all good. A "three rooms" / "dungeon" command should draw several
+wall-separated rooms connected by narrow gaps (put a locked door or a guard on a doorway to make it
+load-bearing). Do not just draw one empty box.
+
+Output — EXACTLY this, nothing else:
+  1. ONE rectangular grid inside a triple-backtick fence. Every row the SAME length. Full wall border.
+  2. The next line: the JSON object.
+Size ~11-16 wide, ~9-13 tall. Prefer 1-3 mechanics that FIT the command and are each LOAD-BEARING, over piling on everything. Match the objective to the command's intent.
+""")
 
 
 def build_freeform_prompt(command: str, feedback: Optional[str] = None) -> str:
@@ -96,7 +173,7 @@ class FreeformParseError(ValueError):
 
 _KEY_COLORS = {"k": 0, "j": 1, "m": 2}
 _DOOR_COLORS = {"D": 0, "R": 1, "F": 2}
-_GLYPHS = set("#.@GLkjmDRFbB*itxEpPqQ ")
+_GLYPHS = set("#.@GLkjmDRFbB*itxEpPqQ~%CS|= ")
 
 
 def _looks_like_grid_row(line: str) -> bool:
@@ -143,12 +220,57 @@ def _extract_json(text: str) -> Dict:
     return fallback
 
 
-def _infer_objective(goal, pickups, item, target) -> ObjectiveType:
+def _infer_objective(goal, pickups, item, target, doors=(), boxes=(), switches=()) -> ObjectiveType:
     if item is not None and target is not None:
         return ObjectiveType.PICK_AND_PLACE
+    if boxes and target is not None:
+        return ObjectiveType.BOX_ON_TARGET          # a box + a plate => push it on
     if pickups:
         return ObjectiveType.COLLECT_ALL
+    keyed = [d for d in doors
+             if not getattr(d, "button_controlled", False) and not getattr(d, "switch_controlled", False)]
+    if keyed and goal is None:
+        return ObjectiveType.OPEN_DOOR              # keyed door, no goal tile => the door IS the win
     return ObjectiveType.REACH_GOAL
+
+
+def _parse_stages(raw) -> Tuple[Tuple[ObjectiveSpec, ...], ...]:
+    """Map a freeform JSON 'stages' list (e.g. [["shoot_target"],["reach_goal"]]) to Level.stages."""
+    if not isinstance(raw, list) or not raw:
+        return ()
+    out: List[Tuple[ObjectiveSpec, ...]] = []
+    for stage in raw:
+        leaves = stage if isinstance(stage, list) else [stage]
+        specs: List[ObjectiveSpec] = []
+        for leaf in leaves:
+            name = str(leaf).strip().lower()
+            try:
+                ot = ObjectiveType(name)
+            except Exception:  # noqa: BLE001
+                continue
+            specs.append(ObjectiveSpec(type=ot, ref=(0 if ot == ObjectiveType.COLLECT_KEY else None)))
+        if specs:
+            out.append(tuple(specs))
+    return tuple(out)
+
+
+def _place_turret(agent, S, walls, lava, W, H, block):
+    """The ASSISTED turret: find a firing station for switch ``S`` — a reachable cell (!= agent)
+    with a clear line to ``S`` (blocked only by walls; a shot flies over lava). Prefer the
+    deterministic OBLIQUE placement (exercises the mouse deltaX/deltaY channel); else fall back to
+    ANY clear line so a well-drawn switch reliably gets a turret. Returns the cell or None (no line —
+    e.g. the switch wasn't sealed / can't be seen; certify then rejects and the loop re-draws)."""
+    F, _aim = _find_firing(agent, S, walls, lava, W, H, 5, strict=True, block=block)
+    if F is not None:
+        return F
+    reach = _reach(agent, W, H, walls | set(lava) | set(block))
+    for c in sorted(reach, key=lambda c: (-_manh(c, agent), c)):   # farthest first: you navigate to it
+        if c == agent or c == S:
+            continue
+        aim = _reduced(S[0] - c[0], S[1] - c[1])
+        if _raycast(c, aim, walls, {S}, W, H) == S:
+            return c
+    return None
 
 
 def parse_freeform(text: str, seed: int = 0) -> Level:
@@ -176,6 +298,10 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
     keys: List[Key] = []
     doors: List[Door] = []
     enemy_cells: List[Pos] = []
+    chase_cells: List[Pos] = []
+    ice: List[Pos] = []
+    mud: List[Pos] = []
+    switches: List[Switch] = []
     tele: Dict[str, Pos] = {}
     agent: Optional[Pos] = None
     goal: Optional[Pos] = None
@@ -216,6 +342,18 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
                 boxes.append(p)
             elif c == "E":
                 enemy_cells.append(p)
+            elif c == "C":
+                chase_cells.append(p)
+            elif c == "~":
+                ice.append(p)
+            elif c == "%":
+                mud.append(p)
+            elif c == "S":
+                switches.append(Switch(pos=p, ref=0))
+            elif c == "|":
+                doors.append(Door(pos=p, color=0, switch_controlled=True))
+            elif c == "=":
+                target = target or p          # plate = a box's drop target (box_on_target)
             elif c in "pPqQ":
                 tele.setdefault(c, p)
             # anything else: silently treated as floor
@@ -229,13 +367,13 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
     if "q" in tele and "Q" in tele:
         teleporters.append(Teleporter(a=tele["q"], b=tele["Q"]))
 
-    # enemies: expand each marked cell into a ping-pong patrol (disclosed scaffolding)
+    # enemies: expand each PATROL-marked cell into a ping-pong patrol (disclosed scaffolding)
     rng = random.Random(seed * 131 + 7)
     occupied: Set[Pos] = set(walls)
-    for coll in (keys, doors):
+    for coll in (keys, doors, switches):
         for e in coll:
             occupied.add(e.pos)
-    for grp in (buttons, pickups, boxes, hazards, enemy_cells):
+    for grp in (buttons, pickups, boxes, hazards, enemy_cells, chase_cells):
         occupied.update(grp)
     for pt in (agent, goal, item, target):
         if pt is not None:
@@ -249,13 +387,22 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
         if len(path) >= 2 and agent not in path:
             enemies.append(Enemy(path=tuple(path), offset=0))
             occupied.update(path)
+    # chasers: a homing enemy from its start cell (aggro 5, per the prompt)
+    for cell in chase_cells:
+        if cell != agent:
+            enemies.append(Enemy(kind=EnemyKind.CHASE, start=cell, aggro=5))
+
+    # ASSISTED TURRET: the model draws the switch S (sealed) + the switch-door |; we place the
+    # firing turret — the geometric line-of-sight it can't reliably draw — reusing the SAME helper
+    # the deterministic ranged generator uses (oblique LOS, switch unreachable-on-foot, turret
+    # reachable while the door is still shut). No valid turret (e.g. the switch wasn't sealed) =>
+    # turret stays None and certify rejects, and the repair loop feeds that back to the model.
+    turret: Optional[Pos] = None
+    if switches:
+        blocked_gates = frozenset(d.pos for d in doors if d.switch_controlled)
+        turret = _place_turret(agent, switches[0].pos, walls, set(hazards), W, H, blocked_gates)
 
     meta = _extract_json(text)
-    obj_raw = str(meta.get("objective", "")).strip().lower()
-    try:
-        objective_type = ObjectiveType(obj_raw)
-    except Exception:  # noqa: BLE001
-        objective_type = _infer_objective(goal, pickups, item, target)
     count = meta.get("count")
     try:
         horizon = int(meta.get("horizon"))
@@ -264,13 +411,32 @@ def parse_freeform(text: str, seed: int = 0) -> Level:
     if horizon <= 0:
         horizon = W * H + 60
 
+    # objective + staged quest ------------------------------------------------- #
+    stages = _parse_stages(meta.get("stages"))
+    if stages:
+        objective_type = stages[-1][0].type          # headline = the last stage's leaf
+    else:
+        obj_raw = str(meta.get("objective", "")).strip().lower()
+        try:
+            objective_type = ObjectiveType(obj_raw)
+        except Exception:  # noqa: BLE001
+            objective_type = _infer_objective(goal, pickups, item, target, doors, boxes, switches)
+        # a switch with no explicit stages => the implied "shoot the switch THEN reach the exit" quest
+        if switches and goal is not None:
+            stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=None),),
+                      (ObjectiveSpec(ObjectiveType.REACH_GOAL),))
+            objective_type = ObjectiveType.REACH_GOAL
+
     return Level(
         width=W, height=H, agent_start=agent,
         walls=tuple(sorted(walls)), hazards=tuple(hazards), goal=goal,
         keys=tuple(keys), doors=tuple(doors), buttons=tuple(buttons),
         pickups=tuple(pickups), item=item, target=target,
         boxes=tuple(boxes), enemies=tuple(enemies), teleporters=tuple(teleporters),
+        ice=tuple(sorted(ice)), mud=tuple(sorted(mud)),
+        switches=tuple(switches), turret=turret, aim_max=5,
         objective=ObjectiveSpec(type=objective_type, count=count),
+        stages=stages,
         reward=RewardSpec(), horizon=horizon, seed=seed,
     )
 
@@ -298,6 +464,8 @@ def _spine_segments(level: Level) -> List[Tuple[Pos, Pos]]:
         segs.append((a, level.goal))
     segs += [(a, k.pos) for k in level.keys]      # keys must be fetchable hazard-free
     segs += [(a, b) for b in level.buttons]       # buttons are prerequisites for their doors
+    if getattr(level, "turret", None) is not None:
+        segs.append((a, level.turret))            # the turret is a prerequisite for a switch-shot
     return segs
 
 
@@ -355,6 +523,9 @@ def _fix_doors_keys(level: Level, walls: Set[Pos], notes: List[str]) -> Level:
     door_cells = {d.pos for d in doors}
     changed = False
     for d in doors:
+        if getattr(d, "switch_controlled", False):
+            kept.append(d)                 # a switch-door is opened by a SHOT, never needs a key
+            continue
         if d.button_controlled:
             if buttons:
                 kept.append(d)
@@ -490,24 +661,100 @@ def _parse_feedback(reason: str) -> str:
     )
 
 
+# How to make each mechanic LOAD-BEARING — fed back by name when it comes out cosmetic/missing.
+_KIND_FIX = {
+    "key_gates_door": "put the locked door on the ONLY route to the goal, with its key on the agent's side",
+    "button_gates_door": "put the button-door on the only route, the button reachable before it",
+    "box_push": "make the box block the only path (shove it aside), or push it onto the plate =",
+    "hazard_present": "make the lava wall off EVERY short route so the agent is forced to detour around it",
+    "patrol_enemy": "put the guard on the ONLY corridor so the agent must wait for or detour around it",
+    "chase_enemy": "give the chaser OPEN space on the route so it forces a real detour",
+    "teleporter_used": "make the teleporter the ONLY way through — wall the goal off otherwise",
+    "ice_present": "put the ice on the path the agent must travel",
+    "mud_present": "put the mud on the path the agent must cross",
+    "shoot_target": "seal the switch S behind lava so it can't be walked to, and put its switch-door | on the only route to the goal",
+    "collect_n": "spread the pickups so collecting them all is a real tour of the map",
+    "carry_item": "put the drop target far from the item so carrying it is real work",
+}
+
+
+def _verify_ranged(level: Level) -> Optional[str]:
+    """The deterministic AIM/line-of-sight tool, exposed as ground-truth feedback for the loop.
+
+    A shooting puzzle is only real if (a) the switch opens a gate and (b) a shot can actually REACH
+    the switch from somewhere the agent can stand (clear of walls — a shot flies over lava but not
+    through walls). ``parse_freeform`` already ran the exact firing-geometry solver (``_place_turret``)
+    and stored its result in ``level.turret``; here we translate a failure into a SPECIFIC fix the
+    model can act on, instead of the generic "UNSOLVABLE". Returns None if the aim geometry is sound.
+    """
+    if not level.switches:
+        return None
+    sdoors = [d for d in level.doors if getattr(d, "switch_controlled", False)]
+    if not sdoors:
+        return ("You drew a switch S but NO switch-door '|' for it to open — so shooting it does nothing. "
+                "Add a '|' on the ONLY route to the goal (it opens only when S is shot), and keep S sealed.")
+    if level.turret is None:
+        S = level.switches[0].pos
+        return (f"AIM CHECK FAILED: the switch S at row {S[1]+1}, col {S[0]+1} CANNOT BE SHOT from anywhere "
+                "the agent can stand — a WALL blocks every straight line to it (a shot flies over lava, but "
+                "NOT through walls). Fix: open ONE clear straight sight-lane — a full row OR column between S "
+                "and a floor cell the agent can reach, with NO walls on it (lava on that lane is fine). Keep S "
+                "itself unwalkable (lava/wall on the tiles right next to it) so it can only be hit by a shot.")
+    return None
+
+
+def _critique(cert, command: str, level: Optional[Level] = None) -> str:
+    """A SPECIFIC, actionable critique for the verify loop: name the cosmetic/missing mechanic and
+    say HOW to make it load-bearing, so the model revises its own draft instead of guessing."""
+    stage = cert.reject_stage
+    # ranged levels: prefer the deterministic aim-tool's diagnosis — it pinpoints WHY the shot fails
+    # (no gate / wall-blocked sight line), which the generic oracle/coherence message can't.
+    if level is not None and stage in ("oracle", "coherence"):
+        aim = _verify_ranged(level)
+        if aim is not None:
+            return "It is SOLVABLE only if the shot works, and it does not. " + aim if stage == "oracle" else aim
+    if stage == "coherence" and cert.coherence is not None:
+        bad = [v for v in cert.coherence.verdicts
+               if v.load_bearing_required and v.verdict.value in ("cosmetic", "missing")]
+        if bad:
+            lines = [f"  - '{v.kind.value}' is {v.verdict.value.upper()} — {v.detail}. "
+                     f"Fix: {_KIND_FIX.get(v.kind.value, 'place it on the critical path so removing it breaks the solution')}."
+                     for v in bad]
+            return ("Good — it is SOLVABLE. But a requested mechanic is DECORATIVE (the solver wins while "
+                    "IGNORING it), so it is rejected. Revise YOUR level so each of these becomes LOAD-BEARING; "
+                    "keep everything that already works:\n" + "\n".join(lines))
+    if stage == "oracle":
+        return ("Your level is UNSOLVABLE — the solver found no way to win. You likely sealed the goal / a "
+                "key / the switch behind walls or lava with no route, or a locked door has no reachable "
+                "matching key. Revise so a walkable path to the objective exists and every gate can open.")
+    if stage and stage.startswith("degeneracy"):
+        return ("Too TRIVIAL — a do-nothing / naive policy already wins, or the objective sits right next to "
+                "the agent. Move the objective several moves away and make the mechanic necessary to reach it.")
+    if stage == "static":
+        return f"Malformed level: {cert.reject_reason}. Fix that and redraw."
+    return f"Rejected at {stage}: {cert.reject_reason}. Revise to fix it."
+
+
 def generate_and_certify_freeform(command: str, cfg: RunConfig, seed: int,
                                   client: Optional[LLMClient] = None,
-                                  hybrid: bool = False) -> FreeformResult:
-    """Freeform analogue of ``repair.py::generate_and_certify``.
+                                  hybrid: bool = True) -> FreeformResult:
+    """Freeform generation with a CONVERSATIONAL verify loop.
 
-    Cycle: ``complete -> parse_freeform -> [structural_repair] -> certify(level)`` directly (no
-    ``materialize`` — the model already produced a concrete Level). On any failure (generation,
-    parse, or a certify stage), the specific reason is fed back and we retry up to
-    ``cfg.max_repairs`` times.
-
-    ``hybrid=True`` runs the structural-repair pass on each parsed level before certifying — the
-    "LLM drafts, procedural code guarantees structure" pipeline.
+    The model DRAWS a level; the certify gate checks it (SOLVABLE + LOAD-BEARING coherence — the
+    command is passed so the coherence audit runs). On failure a SPECIFIC critique (``_critique``:
+    which mechanic is cosmetic + how to make it necessary) is fed back AS THE NEXT CONVERSATION
+    TURN, so the model revises its OWN previous draft (kept in the message history) rather than
+    redrawing blind. Up to ``cfg.max_repairs`` rounds. ``hybrid`` runs ``structural_repair`` on each
+    draft first (fixes connectivity, so the model only has to fix LOAD-BEARING).
     """
     client = client or LLMClient(cfg)
     engine_cls = engine_for(Substrate.GRID)
     oracle = oracle_for(Substrate.GRID)
 
-    feedback: Optional[str] = None
+    messages: List[dict] = [
+        {"role": "system", "content": FREEFORM_SYSTEM},
+        {"role": "user", "content": build_freeform_prompt(command)},
+    ]
     raw = ""
     level: Optional[Level] = None
     cert: Optional[CertResult] = None
@@ -517,28 +764,28 @@ def generate_and_certify_freeform(command: str, cfg: RunConfig, seed: int,
 
     for attempt in range(cfg.max_repairs + 1):
         try:
-            raw = client.complete(system=FREEFORM_SYSTEM,
-                                  user=build_freeform_prompt(command, feedback))
+            raw = client.chat(messages=messages)
         except LLMError as e:
             reject_stage, reject_reason, cert = "generate", str(e), None
-            feedback = "The previous attempt produced no usable output. Draw the grid fence and JSON line."
+            messages.append({"role": "user", "content": "No usable output. Draw the grid fence + the JSON line."})
             continue
+        messages.append({"role": "assistant", "content": raw})
 
         try:
             level = parse_freeform(raw, seed=seed)
         except FreeformParseError as e:
             reject_stage, reject_reason, cert = "parse", str(e), None
-            feedback = _parse_feedback(str(e))
+            messages.append({"role": "user", "content": _parse_feedback(str(e))})
             continue
 
         if hybrid:
             level, notes = structural_repair(level)
 
-        cert = certify(level, engine_cls, oracle, cfg)
+        cert = certify(level, engine_cls, oracle, cfg, command=command)   # coherence ON
         if cert.shipped:
             return FreeformResult(command, level, cert, None, "", attempt, True, raw, notes)
         reject_stage, reject_reason = cert.reject_stage, cert.reject_reason
-        feedback = describe_failure(cert)
+        messages.append({"role": "user", "content": _critique(cert, command, level)})
 
     return FreeformResult(command, level, cert, reject_stage, reject_reason,
                           cfg.max_repairs, False, raw, notes)

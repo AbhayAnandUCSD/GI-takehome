@@ -572,3 +572,60 @@ def test_mock_chase_command_builds_certifiable_env(command):
     res = certify(lv, GridEngine, GridBFSOracle(), CFG)
     assert res.shipped, f"{command!r}: {res.reject_reason}"
 
+
+
+# --------------------------------------------------------------------------- #
+# semantic objectives: door-is-win (OPEN_DOOR) and box-onto-plate (BOX_ON_TARGET)
+# --------------------------------------------------------------------------- #
+from dataclasses import replace  # noqa: E402
+
+
+@pytest.mark.parametrize("command", [
+    "grab the key and unlock the door",
+    "find the key, then open the locked door",
+    "two keys and two doors to unlock",
+])
+def test_open_door_is_win_with_no_goal_tile(command):
+    from certgym.generation.mock import mock_spec
+    sp = mock_spec(command, seed=0)
+    assert sp.objective.type == ObjectiveType.OPEN_DOOR
+    lv = materialize(sp)
+    assert lv.goal is None, "door-is-win must NOT place a separate goal tile"
+    assert lv.keys and any(not d.button_controlled for d in lv.doors)
+    res = certify(lv, GridEngine, GridBFSOracle(), CFG, command=command)
+    assert res.shipped, f"{command!r}: {res.reject_reason}"
+    # the witness genuinely wins by OPENING every keyed door (the win IS door-open,
+    # so the final step's event is WIN; assert the resulting door state instead).
+    eng = GridEngine(lv); eng.reset(); ok = False
+    for a in res.witness:
+        sr = eng.step(a)
+        if sr.terminated:
+            ok = sr.success; break
+    assert ok
+    assert all(i in eng.doors_open for i, d in enumerate(lv.doors) if not d.button_controlled)
+    # ablate the key => the door can never open => provably UNSOLVABLE
+    nokey = replace(lv, keys=())
+    assert GridBFSOracle().solve(GridEngine(nokey), CFG.budget).status == OracleStatus.UNSOLVABLE
+
+
+def test_box_on_target_is_win_with_no_goal_tile():
+    from certgym.generation.mock import mock_spec
+    command = "shove the crate onto the plate"
+    sp = mock_spec(command, seed=0)
+    assert sp.objective.type == ObjectiveType.BOX_ON_TARGET
+    lv = materialize(sp)
+    assert lv.goal is None and lv.boxes and lv.target is not None
+    assert lv.target not in lv.boxes                     # not already satisfied
+    res = certify(lv, GridEngine, GridBFSOracle(), CFG, command=command)
+    assert res.shipped, res.reject_reason
+    # the witness ends with a box resting on the plate (which started off the plate,
+    # so it was genuinely pushed there — the winning step's event is WIN).
+    eng = GridEngine(lv); eng.reset(); ok = False
+    for a in res.witness:
+        sr = eng.step(a)
+        if sr.terminated:
+            ok = sr.success; break
+    assert ok and lv.target in eng.boxes
+    # ablate the box (make it an immovable wall) => the plate can never be covered
+    nobox = replace(lv, walls=tuple(sorted(set(lv.walls) | set(lv.boxes))), boxes=())
+    assert GridBFSOracle().solve(GridEngine(nobox), CFG.budget).status == OracleStatus.UNSOLVABLE

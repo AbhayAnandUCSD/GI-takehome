@@ -101,33 +101,89 @@ def _get_session(sid: str) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # endpoint logic (kept import-light so the module is cheap to import for tests)
 # --------------------------------------------------------------------------- #
-def generate(body: Dict[str, Any]) -> Dict[str, Any]:
+def _objective_label(level) -> str:
+    """Human-readable win description for a freeform Level (staged quests included)."""
+    stages = level.resolved_stages()
+    leaves = [leaf for st in stages for leaf in st]
+    if len(leaves) == 1:
+        return leaves[0].type.value
+    return " -> ".join(" & ".join(l.type.value for l in st) for st in stages)
+
+
+def _generate_offline(prompt: str, seed: int) -> Dict[str, Any]:
+    """The deterministic knob path (mock keyword spec -> materialize -> certify), no API key needed.
+    Kept for the endpoint tests and as the no-key server fallback; the browser's own in-browser JS
+    handles the no-key UI. (Slated for /archive once the requirement extractor goes LLM-based.)"""
     from ..config import RunConfig
     from ..dsl.schema import derive_mechanics
     from ..engine.registry import engine_for
     from ..generation.repair import generate_and_certify
     from ..recording.recorder import record_actions
 
+    cfg = dataclasses.replace(RunConfig(), offline=True, seed=seed)
+    r = generate_and_certify(prompt, cfg, seed=seed)
+    funnel = [{"stage": s.stage, "passed": bool(s.passed), "costMs": round(s.cost_ms, 1),
+               "reason": s.detail.get("reason", "")} for s in r.cert.stages]
+    out: Dict[str, Any] = {
+        "ok": True, "shipped": bool(r.shipped), "prompt": prompt, "seed": seed, "offline": True,
+        "attempts": r.attempts, "funnel": funnel,
+        "objective": r.spec.objective.type.value, "template": r.spec.generator.template.value,
+    }
+    if not r.shipped:
+        out.update({"rejectStage": r.cert.reject_stage, "rejectReason": r.cert.reject_reason})
+        return out
+    engine_cls = engine_for(r.spec.substrate)
+    eng = engine_cls.instantiate(r.level); eng.reset()
+    traj = record_actions(engine_cls, r.level, r.cert.witness)
+    sid = uuid.uuid4().hex
+    _put_session(sid, {"level": r.level, "engine_cls": engine_cls, "human": None, "steps": 0})
+    out.update({
+        "session": sid, "width": r.level.width, "height": r.level.height, "horizon": r.spec.horizon,
+        "mechanics": [m.value for m in derive_mechanics(r.level)] or ["nav"],
+        "solutionLen": r.cert.solution_len, "ascii": eng.ascii(),
+        "solveFrames": [_png_b64(f) for f in traj.frames], "solveSuccess": bool(traj.success),
+    })
+    return out
+
+
+# The web UI's LLM path is FREEFORM: the model DRAWS the level (ASCII), a conversational verify loop
+# repairs it against the certify gate, and only a SOLVABLE + LOAD-BEARING world ships. The frontend
+# sends offline:false when a key is configured (auto-detected via /api/health) and offline:true
+# otherwise — so this dispatches to freeform online, the deterministic knob path offline.
+def generate(body: Dict[str, Any]) -> Dict[str, Any]:
+    import os
+
+    from ..config import RunConfig
+    from ..dsl.schema import Substrate, derive_mechanics
+    from ..engine.registry import engine_for
+    from ..generation.freeform import generate_and_certify_freeform
+    from ..generation.llm_client import LLMClient
+    from ..recording.recorder import record_actions
+
     prompt = str(body.get("prompt", "")).strip()
     if not prompt:
         return {"ok": False, "error": "empty prompt"}
-    offline = bool(body.get("offline", True))
     try:
         seed = int(body.get("seed", 0))
     except (TypeError, ValueError):
         seed = 0
+    if bool(body.get("offline", False)):
+        return _generate_offline(prompt, seed)
 
-    cfg = dataclasses.replace(RunConfig(), offline=offline, seed=seed)
-    r = generate_and_certify(prompt, cfg, seed=seed)
+    model = os.environ.get("OPENAI_MODEL") or "gpt-5.6-terra"
+    cfg = dataclasses.replace(RunConfig(), offline=False, seed=seed, model=model, max_repairs=6)
+    client = LLMClient(cfg)
+    if not client.available:
+        return {"ok": False,
+                "error": "freeform needs OPENAI_API_KEY set server-side (offline uses the in-browser demo)"}
 
+    r = generate_and_certify_freeform(prompt, cfg, seed, client, hybrid=True)
+
+    # r.cert is None only if it never reached certify (LLM/parse failure) — degrade gracefully.
     funnel = [
-        {
-            "stage": s.stage,
-            "passed": bool(s.passed),
-            "costMs": round(s.cost_ms, 1),
-            "reason": s.detail.get("reason", ""),
-        }
-        for s in r.cert.stages
+        {"stage": s.stage, "passed": bool(s.passed),
+         "costMs": round(s.cost_ms, 1), "reason": s.detail.get("reason", "")}
+        for s in (r.cert.stages if r.cert is not None else [])
     ]
 
     out: Dict[str, Any] = {
@@ -135,23 +191,19 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
         "shipped": bool(r.shipped),
         "prompt": prompt,
         "seed": seed,
-        "offline": offline,
+        "offline": False,
         "attempts": r.attempts,
         "funnel": funnel,
-        "objective": r.spec.objective.type.value,
-        "template": r.spec.generator.template.value,
+        "objective": _objective_label(r.level) if r.level is not None else "?",
+        "template": "freeform",
+        "model": model,
     }
 
     if not r.shipped:
-        out.update(
-            {
-                "rejectStage": r.cert.reject_stage,
-                "rejectReason": r.cert.reject_reason,
-            }
-        )
+        out.update({"rejectStage": r.reject_stage, "rejectReason": r.reject_reason})
         return out
 
-    engine_cls = engine_for(r.spec.substrate)
+    engine_cls = engine_for(Substrate.GRID)
     eng = engine_cls.instantiate(r.level)
     eng.reset()
     traj = record_actions(engine_cls, r.level, r.cert.witness)
@@ -165,7 +217,7 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
             "session": sid,
             "width": r.level.width,
             "height": r.level.height,
-            "horizon": r.spec.horizon,
+            "horizon": r.level.horizon,
             "mechanics": mechanics,
             "solutionLen": r.cert.solution_len,
             "ascii": eng.ascii(),

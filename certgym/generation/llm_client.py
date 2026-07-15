@@ -132,6 +132,27 @@ class LLMClient:
                 last = e
         raise LLMError(f"completion failed after {max_retries + 1} tries: {last}")
 
+    def chat(self, *, messages: List[dict], max_retries: int = 2) -> str:
+        """Multi-turn completion: pass the FULL conversation (system + prior user/assistant turns)
+        so the model revises its OWN previous output. Used by the freeform verify loop, where each
+        round shows the model its last drawing + a specific critique from the certify gate."""
+        if not self.available:
+            raise LLMError("LLM unavailable (offline or no API key)")
+        client = self._lazy()
+        last = None
+        for attempt in range(max_retries + 1):
+            try:
+                resp = client.chat.completions.create(
+                    model=self.cfg.model, messages=messages, **self._temp(0.7))
+                usage.record(self.cfg.model, getattr(resp, "usage", None))
+                content = resp.choices[0].message.content
+                if not content:
+                    raise LLMError("empty completion")
+                return content
+            except Exception as e:  # noqa: BLE001
+                last = e
+        raise LLMError(f"chat failed after {max_retries + 1} tries: {last}")
+
     def choose_vision(self, *, system: str, user: str, frame, options: List[str],
                       schema_name: str = "vision_choice", max_retries: int = 2) -> str:
         """Pick one of ``options`` from a RENDERED FRAME (+ text) — the vision-policy path.

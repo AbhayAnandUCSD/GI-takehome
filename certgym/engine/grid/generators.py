@@ -435,6 +435,14 @@ def materialize(spec: EnvSpec) -> Level:
     # generator untouched for every other env.
     if g.n_switches > 0 or g.shoot_enemies:
         return _materialize_ranged(spec)
+    # door-is-win / box-onto-plate: the destination is the door/plate itself (no goal
+    # tile). Only when the headline is that objective AND no reach_goal leaf exists
+    # (a staged quest that ends in reach_goal keeps the classic goal-tile behaviour).
+    _leaf_kinds = {l.type for stage in (spec.stages or ()) for l in stage}
+    if spec.objective.type == ObjectiveType.OPEN_DOOR and ObjectiveType.REACH_GOAL not in _leaf_kinds:
+        return _materialize_open_door(spec)
+    if spec.objective.type == ObjectiveType.BOX_ON_TARGET and ObjectiveType.REACH_GOAL not in _leaf_kinds:
+        return _materialize_box_plate(spec)
     rng = random.Random(spec.seed)
     # A chase enemy makes reachable-state ~ agent_cells x chaser_cells, so the
     # grid is hard-capped at 12x12 to keep the complete BFS tractable.
@@ -799,30 +807,68 @@ def materialize(spec: EnvSpec) -> Level:
         occupied.add(c)
         boxes.append(c)
 
+    # --- final Level assembly (parameterised on walls + enemy set so the chase scan
+    #     and the guarded-patrol carve can oracle-verify before committing) ---- #
+    def _mk2(walls_t, enemy_tuple):
+        return Level(
+            width=W, height=H, agent_start=agent,
+            walls=tuple(sorted(walls_t)), hazards=tuple(hazards), goal=goal,
+            keys=tuple(keys), doors=tuple(doors), buttons=tuple(buttons),
+            pickups=tuple(pickups), item=item, target=target,
+            boxes=tuple(boxes), enemies=enemy_tuple, teleporters=tuple(teleporters),
+            ice=tuple(sorted(ice)), mud=tuple(sorted(mud)),
+            objective=spec.objective, stages=spec.stages, reward=spec.reward,
+            horizon=spec.horizon, seed=spec.seed,
+        )
+
+    def _mk(enemy_tuple):
+        return _mk2(walls, enemy_tuple)
+
     # --- enemies ----------------------------------------------------------- #
     enemies: List[Enemy] = []
     if g.enemy_chase and g.n_enemies > 0:
-        # a SINGLE homing enemy (capped at 1 so BFS stays tractable), started as far
-        # from the agent as possible so the pursuit is a real threat, not a spawn-kill.
-        # (A mid-path spawn seals the corridor -> unsolvable; making the chaser
-        #  genuinely load-bearing AND solvable needs oracle-verify — deferred; the
-        #  coherence gate flags a cosmetic chaser and repair re-rolls.)
-        for c in reachable:  # reachable is farthest-first
-            if c not in occupied and c != agent:
-                enemies.append(Enemy(kind=EnemyKind.CHASE, start=c, aggro=min(6, max(W, H))))
-                occupied.add(c)
-                break
+        # a SINGLE homing enemy (capped at 1 so BFS stays tractable), placed by a
+        # SELF-VERIFYING scan: compute the no-chaser shortest solution, then try spread
+        # candidate spawns and keep the FIRST that stays SOLVABLE *and* whose witness is
+        # strictly LONGER (so the chaser genuinely forces a detour ⇒ load-bearing). This
+        # works in OPEN layouts (which is why the mock forces template=open for chase);
+        # a maze has no detour room, so nothing qualifies and we fall back to the
+        # farthest spawn (which the coherence gate then rejects, so it never ships).
+        chosen = _pick_loadbearing_chaser(_mk, reachable, occupied, agent, goal, rng)
+        if chosen is not None:
+            enemies.append(chosen)
+            if chosen.start is not None:
+                occupied.add(chosen.start)
     else:
-        # ONE load-bearing patrol: a guard pacing a corridor through a mid-solution
-        # chokepoint, timed to occupy it when the agent arrives (forces a wait), then
-        # decorative patrols to fill the count.
+        # ONE load-bearing patrol guarding a MEANINGFUL cell. Preferred path: seal a
+        # pickup/key (per guard_target) into a 1-gap pocket and pace a WITNESS-TIMED
+        # patrol at the gap — self-verified to force a detour (the pocket makes the gap
+        # a genuine cut, so the guard is provably load-bearing AND paces in front of the
+        # coin/key). Fallback: a timed patrol on the agent→goal midpoint chokepoint.
         if g.n_enemies > 0 and gate_target is not None:
-            sp = _bfs_path(agent, gate_target, W, H, walls | hazard_set)
-            if sp and len(sp) >= 3:
-                e = _timed_patrol(agent, sp[len(sp) // 2], walls, hazard_set, occupied, W, H)
-                if e is not None:
-                    enemies.append(e)
-                    occupied.update(e.path)
+            placed = _place_guarded_patrol(_mk2, agent, goal, g.guard_target, keys,
+                                           list(pickups), walls, occupied, hazard_set, W, H, rng)
+            if placed is not None:
+                new_walls, e = placed
+                newly = new_walls - walls
+                walls = new_walls
+                free[:] = [c for c in free if c not in newly]
+                reachable[:] = [c for c in reachable if c not in newly]
+                enemies.append(e)
+                occupied.update(e.path)
+            else:
+                sp = _bfs_path(agent, gate_target, W, H, walls | hazard_set)
+                if sp and len(sp) >= 3:
+                    anchor = _patrol_anchor_cell(g.guard_target, keys, list(pickups), (),
+                                                 agent, walls, hazard_set, W, H)
+                    e = None
+                    if anchor is not None:
+                        e = _timed_patrol(agent, anchor, walls, hazard_set, occupied, W, H)
+                    if e is None:                              # fallback: midpoint chokepoint
+                        e = _timed_patrol(agent, sp[len(sp) // 2], walls, hazard_set, occupied, W, H)
+                    if e is not None:
+                        enemies.append(e)
+                        occupied.update(e.path)
         # decorative back-and-forth patrols (never on the agent's start cell at t=0)
         enemy_pool = [c for c in free if c not in occupied and c != agent]
         rng.shuffle(enemy_pool)
@@ -834,16 +880,93 @@ def materialize(spec: EnvSpec) -> Level:
                 enemies.append(Enemy(path=tuple(path), offset=rng.randint(0, len(path) - 1)))
                 occupied.update(path)
 
-    return Level(
-        width=W, height=H, agent_start=agent,
-        walls=tuple(sorted(walls)), hazards=tuple(hazards), goal=goal,
-        keys=tuple(keys), doors=tuple(doors), buttons=tuple(buttons),
-        pickups=tuple(pickups), item=item, target=target,
-        boxes=tuple(boxes), enemies=tuple(enemies), teleporters=tuple(teleporters),
-        ice=tuple(sorted(ice)), mud=tuple(sorted(mud)),
-        objective=spec.objective, stages=spec.stages, reward=spec.reward,
-        horizon=spec.horizon, seed=spec.seed,
-    )
+    return _mk(tuple(enemies))
+
+
+# --------------------------------------------------------------------------- #
+# door-is-win (OPEN_DOOR): the keyed door IS the destination, no goal tile      #
+# --------------------------------------------------------------------------- #
+def _materialize_open_door(spec: EnvSpec) -> Level:
+    """OPEN_DOOR — opening every keyed door IS the win (no goal tile). A row of nested
+    chambers split by walled door-columns: each door is framed in walls (reads as a
+    doorway) and its matching key sits in the chamber on the agent's side, so the agent
+    must fetch key i to open door i to reach chamber i+1. Load-bearing by construction
+    (remove a key ⇒ that door never opens ⇒ OPEN_DOOR unsatisfiable ⇒ UNSOLVABLE); the
+    complete oracle is the backstop. Self-verified SOLVABLE here. Deterministic in seed."""
+    from ...config import SearchBudget
+    from ...oracle.grid_bfs import GridBFSOracle
+    from ...oracle.result import OracleStatus
+    from .engine import GridEngine
+
+    g = spec.generator
+    rng = random.Random(spec.seed)
+    n_doors = _clamp(max(1, g.n_keys), 1, 3)
+    H = 5
+    door_x = [3 + 3 * i for i in range(n_doors)]
+    W = door_x[-1] + 3
+    agent = (1, 2)
+    obj = ObjectiveSpec(ObjectiveType.OPEN_DOOR)
+
+    # try a few seed-driven key-row arrangements; keep the first oracle-SOLVABLE one.
+    budget = SearchBudget(max_expansions=100_000, max_depth=200)
+    attempts = [tuple(rng.choice((1, 3)) for _ in range(n_doors)) for _ in range(4)]
+    attempts.append(tuple(1 for _ in range(n_doors)))          # deterministic fallback
+    last = None
+    for key_rows in attempts:
+        walls = set(_border_walls(W, H))
+        for dx in door_x:                                      # walled door-columns
+            for y in range(1, H - 1):
+                walls.add((dx, y))
+            walls.discard((dx, 2))                             # the doorway gap
+        doors = tuple(Door(pos=(dx, 2), color=i) for i, dx in enumerate(door_x))
+        keys = tuple(Key(pos=(door_x[i] - 1, key_rows[i]), color=i) for i in range(n_doors))
+        lv = Level(width=W, height=H, agent_start=agent, walls=tuple(sorted(walls)),
+                   keys=keys, doors=doors, objective=obj,
+                   reward=spec.reward, horizon=max(spec.horizon, 60 + W * H), seed=spec.seed)
+        last = lv
+        if GridBFSOracle().solve(GridEngine(lv), budget).status == OracleStatus.SOLVABLE:
+            return lv
+    return last                                                # certify backstops if none verified
+
+
+# --------------------------------------------------------------------------- #
+# box-onto-plate (BOX_ON_TARGET): win when a box is shoved onto the plate       #
+# --------------------------------------------------------------------------- #
+def _materialize_box_plate(spec: EnvSpec) -> Level:
+    """BOX_ON_TARGET — the win is a box resting on the target PLATE (not a carry, not a
+    shove-aside). The plate sits AHEAD of the box's shove line: the agent walks up
+    behind the box and pushes it forward onto the plate. Load-bearing by construction
+    (make the box immovable ⇒ the plate can never be covered ⇒ UNSOLVABLE); the complete
+    oracle backstops. Self-verified SOLVABLE + non-trivial here. Deterministic in seed."""
+    from ...config import SearchBudget
+    from ...oracle.grid_bfs import GridBFSOracle
+    from ...oracle.result import OracleStatus
+    from .engine import GridEngine
+
+    rng = random.Random(spec.seed)
+    obj = ObjectiveSpec(ObjectiveType.BOX_ON_TARGET)
+    budget = SearchBudget(max_expansions=100_000, max_depth=200)
+
+    # a horizontal push corridor (agent left of the box; plate one cell past the box),
+    # with a couple of seed-driven distances so layouts vary. H=5, push along row 2.
+    dists = [4, 5, 3]
+    rng.shuffle(dists)
+    last = None
+    for bx in dists:
+        W = bx + 3                                             # box at bx, plate at bx+1, border at bx+2
+        H = 5
+        agent = (1, 2)
+        box = (bx, 2)
+        plate = (bx + 1, 2)
+        walls = _border_walls(W, H)
+        lv = Level(width=W, height=H, agent_start=agent, walls=tuple(sorted(walls)),
+                   boxes=(box,), target=plate, objective=obj,
+                   reward=spec.reward, horizon=max(spec.horizon, 60 + W * H), seed=spec.seed)
+        last = lv
+        res = GridBFSOracle().solve(GridEngine(lv), budget)
+        if res.status == OracleStatus.SOLVABLE and res.witness and len(res.witness) >= 3:
+            return lv
+    return last                                                # certify backstops if none verified
 
 
 # --------------------------------------------------------------------------- #
@@ -878,17 +1001,20 @@ def _border_walls(W, H) -> Set[Pos]:
             if x in (0, W - 1) or y in (0, H - 1)}
 
 
-def _find_firing(agent, target, walls, lava, W, H, K, strict=True):
+def _find_firing(agent, target, walls, lava, W, H, K, strict=True, block=frozenset()):
     """A firing cell F (reachable, dry) with an OBLIQUE line to ``target`` (so the
     shot genuinely uses the deltaX/deltaY channel, not a cardinal default). With
     ``strict`` (switch mode) the target must NOT be hittable from the agent's start
-    and F != agent, so the agent must reposition; without it (guard mode, where the
-    guard blocks the agent's row) any reachable oblique firing cell — including the
-    start — is fine. Returns (F, aim) or (None, None)."""
+    and F != agent, so the agent must reposition; without it (guard mode) any oblique
+    firing cell != agent is fine. ``block`` marks cells still SHUT before the shot (the
+    closed door / the live guard on the gap) so F is reachable WHILE THE GATE HOLDS —
+    otherwise the turret can land on the far, still-unreachable side. F is always the
+    TURRET (fire is gated on it), so F != agent is required. Returns (F, aim) or (None, None)."""
     if strict and _hitting_aim(agent, target, walls, W, H, K, oblique=False) is not None:
         return None, None                           # trivially hittable from start
-    for c in sorted(_reach(agent, W, H, walls | lava), key=lambda c: (-_manh(c, agent), c)):
-        if c in lava or c == target or (strict and c == agent):
+    reach = _reach(agent, W, H, walls | lava | set(block))
+    for c in sorted(reach, key=lambda c: (-_manh(c, agent), c)):
+        if c in lava or c == target or c == agent:  # the turret must be distinct (navigate to it)
             continue
         a = _hitting_aim(c, target, walls, W, H, K, oblique=True)
         if a is not None:
@@ -931,7 +1057,9 @@ def _materialize_ranged(spec: EnvSpec) -> Level:
             # the GUARD itself is the target: it stands on the only corridor and its
             # contact-lethality blocks the exit until it is shot from across the room.
             walls, lava = set(base), set()
-            F, aim = _find_firing(agent, gap, walls, lava, W, H, K, strict=False)
+            # the TURRET must be reachable WHILE the guard still blocks the gap (else it
+            # lands on the far, sealed-off side), so treat the gap as blocked here.
+            F, aim = _find_firing(agent, gap, walls, lava, W, H, K, strict=False, block={gap})
             if F is None:
                 continue
             # forbid a naive (cardinal/45deg) aim from the agent's START hitting the
@@ -957,7 +1085,8 @@ def _materialize_ranged(spec: EnvSpec) -> Level:
                 lava = {(sx, 2)}
                 if S in _reach(agent, W, H, walls | lava):
                     continue                        # must be walk-unreachable
-                F, aim = _find_firing(agent, S, walls, lava, W, H, K)
+                # the TURRET must be reachable WHILE the door is still shut (block gap)
+                F, aim = _find_firing(agent, S, walls, lava, W, H, K, block={gap})
                 if F is None:
                     continue
                 if goal in _reach(agent, W, H, walls | lava | {gap}):
@@ -974,8 +1103,8 @@ def _materialize_ranged(spec: EnvSpec) -> Level:
             enemies = ()
             stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=0),), (reach_goal,))
 
-        if F not in _reach(agent, W, H, walls | lava):
-            continue
+        if F == agent or F not in _reach(agent, W, H, walls | lava | {gap}):
+            continue                     # distinct TURRET, reachable while the gate holds
         lava = set(lava) | _decor_lava(agent, F, gap, goal, walls, lava, W, H, rng)
         return Level(
             width=W, height=H, agent_start=agent,
@@ -983,7 +1112,7 @@ def _materialize_ranged(spec: EnvSpec) -> Level:
             doors=doors, switches=switches, enemies=enemies,
             objective=reach_goal, stages=stages,
             reward=spec.reward, horizon=max(spec.horizon, 120),
-            seed=spec.seed, aim_max=K, shoot_enemies=guard_mode,
+            seed=spec.seed, aim_max=K, shoot_enemies=guard_mode, turret=F,
         )
     return _fallback_ranged(spec, W, H, K, guard_mode)
 
@@ -1045,10 +1174,13 @@ def _moving_guard_gallery(spec: EnvSpec, motion: str) -> Level:
 
     last = None
     for e in cands:
+        # The agent's START is the turret: it stands there and LEADS a timed shot as the
+        # moving guard sweeps into a clear line (fire is gated on the turret, so removing
+        # it makes the shot impossible ⇒ the turret is load-bearing).
         lv = Level(width=W, height=H, agent_start=agent, walls=walls, goal=goal,
                    enemies=(e,), shoot_enemies=True,
                    objective=reach, stages=stages, reward=spec.reward,
-                   horizon=max(spec.horizon, 160), seed=spec.seed, aim_max=5)
+                   horizon=max(spec.horizon, 160), seed=spec.seed, aim_max=5, turret=agent)
         last = lv
         if GridBFSOracle().solve(GridEngine(lv), budget).status == OracleStatus.SOLVABLE:
             return lv
@@ -1057,8 +1189,9 @@ def _moving_guard_gallery(spec: EnvSpec, motion: str) -> Level:
 
 def _fallback_ranged(spec, W, H, K, guard_mode) -> Level:
     """A hard-coded, guaranteed-valid switch gallery (used only if the seeded search
-    finds no placement — keeps generation total). The switch at (2,1) is hit from
-    (5,2) via the oblique aim (-3,-1); the closed door at (5,4) gates the exit."""
+    finds no placement — keeps generation total). The switch at (2,1) is hit from the
+    TURRET at (4,3) via the oblique aim (-1,-1); the closed door at (5,4) gates the
+    exit. Firing is gated on the turret, so the agent must first navigate to it."""
     W, H = 11, 9
     mid = 5
     agent = (1, 4)
@@ -1076,11 +1209,16 @@ def _fallback_ranged(spec, W, H, K, guard_mode) -> Level:
     doors = (Door(pos=gap, color=0, switch_controlled=True),)
     switches = (Switch(pos=S, ref=0),)
     stages = ((ObjectiveSpec(ObjectiveType.SHOOT_TARGET, ref=0),), (reach_goal,))
+    # turret with an oblique LOS to the switch (verified with the shared _raycast)
+    turret = next((c for c in ((4, 3), (3, 3), (4, 2))
+                   if _raycast(c, _reduced(S[0] - c[0], S[1] - c[1]), walls, {S}, W, H) == S
+                   and c in _reach(agent, W, H, walls | lava)), (4, 3))
     return Level(
         width=W, height=H, agent_start=agent, walls=tuple(sorted(walls)),
         hazards=tuple(sorted(lava)), goal=goal, doors=doors, switches=switches,
         objective=reach_goal, stages=stages, reward=spec.reward,
         horizon=max(spec.horizon, 120), seed=spec.seed, aim_max=K, shoot_enemies=False,
+        turret=turret,
     )
 
 
@@ -1105,6 +1243,128 @@ def _corridor_patrol(X, blockers, W, H):
     if best is None:
         return None
     return best + best[-2:0:-1]                    # forward then back (ping-pong)
+
+
+def _carve_pocket(agent, M, walls, occupied, hazard_set, W, H):
+    """Seal the meaningful cell ``M`` into a pocket whose ONLY entrance is a single free
+    neighbour ``gap`` — walling M's other free neighbours (never an occupied/hazard cell)
+    and verifying agent/M/gap and every occupied cell stay reachable. Returns
+    ``(gap, new_walls)`` or None. The gap becomes a genuine 1-wide cut in front of M, so
+    a patrol pacing it is provably load-bearing (and paces adjacent M)."""
+    walls = set(walls)
+    xb = set(hazard_set)
+    nbrs = [n for n in _neighbors(M, W, H) if n not in walls and n not in xb]
+    if len(nbrs) < 2:
+        return None                                    # no room to seal (M in a corridor already)
+    protect = set(occupied) | {agent, M}
+    for gap in nbrs:
+        wall_off = [n for n in nbrs if n != gap and n not in protect]
+        if not wall_off:
+            continue
+        new_walls = walls | set(wall_off)
+        reach = _reach(agent, W, H, new_walls | xb)
+        if M in reach and gap in reach and (protect | {gap}) <= reach:
+            return gap, new_walls
+    return None
+
+
+def _place_guarded_patrol(mk2, agent, goal, pref, keys, pickups, walls, occupied,
+                          hazard_set, W, H, rng):
+    """Self-verifying guarded patrol. Seals a pickup/key (in ``pref`` order) into a
+    pocket, then paces a WITNESS-TIMED corridor patrol at the gap and oracle-checks that
+    it lengthens the optimal solution (load-bearing). ``mk2(walls, enemies)`` builds the
+    candidate Level. Returns ``(new_walls, Enemy)`` or None (⇒ caller uses the midpoint
+    fallback). Deterministic given the seed."""
+    from ...config import SearchBudget
+    from ...oracle.grid_bfs import GridBFSOracle
+    from ...oracle.result import OracleStatus
+
+    kp = [k.pos for k in keys]
+    targets = {"key": kp + pickups, "coin": pickups + kp}.get(pref, pickups + kp)
+    targets = sorted(dict.fromkeys(targets), key=lambda m: _manh(m, agent))[:3]
+    if not targets:
+        return None
+    budget = SearchBudget(max_expansions=100_000, max_depth=250)
+    for M in targets:
+        pocket = _carve_pocket(agent, M, walls, occupied - {M}, hazard_set, W, H)
+        if pocket is None:
+            continue
+        gap, new_walls = pocket
+        base = GridBFSOracle().solve(_engine(mk2(new_walls, ())), budget)
+        if base.status != OracleStatus.SOLVABLE or not base.witness:
+            continue
+        # first tick the base-optimal witness steps onto the gap (its natural arrival)
+        eng = _engine(mk2(new_walls, ()))
+        arr = {eng.agent: eng.t}
+        for a in base.witness:
+            eng.step(a)
+            arr.setdefault(eng.agent, eng.t)
+        if gap not in arr:
+            continue
+        path = _corridor_patrol(gap, set(new_walls) | set(hazard_set), W, H)
+        if path is None or agent in path:
+            continue
+        idx = path.index(gap)
+        for doff in (0, 1, -1, 2):                     # nudge the phase so it blocks arrival
+            e = Enemy(path=tuple(path), offset=(idx - arr[gap] - doff) % len(path),
+                      kind=EnemyKind.PATROL)
+            res = GridBFSOracle().solve(_engine(mk2(new_walls, (e,))), budget)
+            if res.status == OracleStatus.SOLVABLE and res.witness and len(res.witness) > len(base.witness):
+                return new_walls, e
+    return None
+
+
+def _engine(level):
+    from .engine import GridEngine
+    return GridEngine(level)
+
+
+def _pick_loadbearing_chaser(mk, reachable, occupied, agent, goal, rng):
+    """Self-verifying chaser placement (see the call site). ``mk(enemies)`` builds the
+    candidate Level. Returns a load-bearing ``Enemy`` (SOLVABLE with the chaser, and its
+    optimal solution strictly longer than the no-chaser optimum) or, if none qualifies,
+    the farthest-spawn chaser (which the coherence gate then rejects if cosmetic)."""
+    from ...config import SearchBudget
+    from ...oracle.grid_bfs import GridBFSOracle
+    from ...oracle.result import OracleStatus
+    from .engine import GridEngine
+
+    budget = SearchBudget(max_expansions=60_000, max_depth=200)
+    base = GridBFSOracle().solve(GridEngine(mk(())), budget)
+    base_len = len(base.witness) if base.status == OracleStatus.SOLVABLE and base.witness else None
+
+    cands = [c for c in reachable
+             if c not in occupied and c != agent and c != goal and _manh(c, agent) >= 3]
+    for c in _spread_order(cands, rng)[:12]:                   # bounded, spread sample
+        trial = Enemy(kind=EnemyKind.CHASE, start=c, aggro=5)
+        res = GridBFSOracle().solve(GridEngine(mk((trial,))), budget)
+        if (res.status == OracleStatus.SOLVABLE and res.witness
+                and base_len is not None and len(res.witness) > base_len):
+            return trial                                       # load-bearing: forces a detour
+    for c in reachable:                                        # fallback: farthest spawn
+        if c not in occupied and c != agent and c != goal:
+            return Enemy(kind=EnemyKind.CHASE, start=c, aggro=5)
+    return None
+
+
+def _patrol_anchor_cell(pref, keys, pickups, doors, agent, walls, hazard_set, W, H):
+    """Pick a MEANINGFUL cell (a key / pickup / door, in a preference order set by the
+    ``guard_target`` intent) that the agent has a real route to, and return the path
+    cell just before it — the chokepoint to pace so the guard stands in front of real
+    content. None => no meaningful cell on a route, use the geometric midpoint."""
+    kp = [k.pos for k in keys]
+    dp = [d.pos for d in doors if not d.button_controlled]
+    groups = {
+        "coin": [pickups, kp, dp],
+        "key": [kp, pickups, dp],
+        "door": [dp, kp, pickups],
+    }.get(pref, [pickups, kp, dp])                             # auto: pickups, then keys, then doors
+    for group in groups:
+        for M in sorted(group, key=lambda m: _manh(m, agent)):  # nearest first (visited earliest)
+            path = _bfs_path(agent, M, W, H, walls | set(hazard_set))
+            if path and len(path) >= 3:
+                return path[-2]                                # adjacent M, on the approach
+    return None
 
 
 def _timed_patrol(agent, X, walls, hazards, occupied, W, H):
