@@ -4,7 +4,7 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-379%20passing-2ea44f">
+  <img alt="tests" src="https://img.shields.io/badge/tests-388%20passing-2ea44f">
   <img alt="generation" src="https://img.shields.io/badge/generation-LLM%20freeform-c9a24a">
   <img alt="oracle" src="https://img.shields.io/badge/grid%20oracle-complete%20BFS-8a5cf6">
 </p>
@@ -33,6 +33,7 @@ Generation is an LLM **drawing** each level, so you need an API key. The test su
 ```bash
 git clone <this-repo> && cd GI-takehome
 python -m venv .venv && source .venv/bin/activate
+pip install --upgrade pip                    # 21.3+ — older pip can't do a pyproject-only editable install
 pip install -e .
 echo "OPENAI_API_KEY=sk-..." > .env          # OpenAI by default; Grok via OPENAI_BASE_URL
 ```
@@ -68,7 +69,7 @@ certgym --batch commands.txt --seeds 5
 
 ```bash
 python -m certgym.web                        # browser UI + the play API (no key needed to PLAY)
-pytest -q                                    # 379 tests — deterministic, no API key needed
+pytest -q                                    # 388 tests — deterministic, no API key needed
 ```
 ---
 
@@ -154,9 +155,11 @@ python examples/play_over_http.py          # a policy loop in ~70 stdlib-only li
 ```
 
 ```bash
-curl -sXPOST localhost:8000/api/play/catalog -d '{}'                      # 50 certified worlds
-curl -sXPOST localhost:8000/api/play/new     -d '{"id":"11_a-lava-moat-…"}'  # -> session + solutionLen
-curl -sXPOST localhost:8000/api/play/step    -d '{"session":"…","actions":["up","aim_up","fire"]}'
+curl -sXPOST localhost:8000/api/play/catalog -d '{}'          # -> 50 certified worlds
+curl -sXPOST localhost:8000/api/play/new -d '{"id":"48_the-switch-sits-across-a-lava-moat-shoot-it"}'
+                                                             # -> session + solutionLen
+curl -sXPOST localhost:8000/api/play/reset -d '{"session":"…"}'          # -> the first frame
+curl -sXPOST localhost:8000/api/play/step  -d '{"session":"…","actions":["up","aim_up","fire"]}'
 ```
 
 Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** Nothing here imports `certgym`, so your policy can be any language, any model, any machine. In-process, it's one method:

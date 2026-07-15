@@ -106,14 +106,17 @@ def run_batch(commands: List[str], cfg: RunConfig, *, n_seeds: int = 1,
     # ---- demonstration GIFs: the ORACLE's certified proof solution ------- #
     gif_dir = out / "gifs"
     gif_dir.mkdir(exist_ok=True)
-    for i, g in enumerate(_diverse_sample(shipped, save_samples)):
+    sample = _diverse_sample(shipped, save_samples)
+    for i, g in enumerate(sample):
         _save_proof(engine_cls, g, gif_dir, i, progress)
 
     # ---- RM-bridge sample (one env's per-step tuples + frames) ----------- #
     if shipped:
         _save_rm_bridge(engine_cls, shipped[0], out / "rm_bridge", progress)
 
-    progress(f"wrote {out/'metrics.md'} , {save_samples} proof GIFs, ledger + RM-bridge sample.")
+    # len(sample), not save_samples: the latter is the requested CAP, so a run that shipped
+    # fewer envs than the cap would report GIFs it never wrote.
+    progress(f"wrote {out/'metrics.md'} , {len(sample)} proof GIFs, ledger + RM-bridge sample.")
     return BatchReport(gens, md, out)
 
 

@@ -27,7 +27,7 @@ certgym-play --list                       # the 50 committed corpus worlds — N
 certgym-play --world 25_a-floor-of-fire   # a vision LLM plays it, one frame at a time
 certgym-play --world 25_a-floor-of-fire --gif out.gif   # ...beside the oracle's proof
 
-pytest -q                                 # full suite (379 tests, deterministic, NO key needed)
+pytest -q                                 # full suite (388 tests, deterministic, NO key needed)
 pytest tests/test_ranged.py -q            # the aim-and-shoot (mouse-delta) tests
 ```
 
@@ -95,7 +95,7 @@ The composer stays **live and in-browser** (`certgym.js`'s own demo generator) s
 
 ## Testing
 
-The suite is **379 tests, deterministic, and runs with NO API key** — tests build `Level`s directly (via `materialize` from a hand-authored `EnvSpec`, or `parse_freeform`/ASCII), load them from the committed corpus (`certgym/corpus/levels/*.txt`, re-read by the production `parse_freeform`), and never call the LLM. Two patterns make that work now that generation + requirement-extraction are LLM-only: (1) `certify(...)` is called **without a client**, so its coherence stage is recorded as *skipped*; (2) coherence *logic* is tested via `audit_coherence(..., dag=RequirementDAG(...))` with the requirements **injected directly**, and the certify→coherence *wiring* via a tiny fake extractor client (see `tests/test_coherence.py`).
+The suite is **388 tests, deterministic, and runs with NO API key** — tests build `Level`s directly (via `materialize` from a hand-authored `EnvSpec`, or `parse_freeform`/ASCII), load them from the committed corpus (`certgym/corpus/levels/*.txt`, re-read by the production `parse_freeform`), and never call the LLM. Two patterns make that work now that generation + requirement-extraction are LLM-only: (1) `certify(...)` is called **without a client**, so its coherence stage is recorded as *skipped*; (2) coherence *logic* is tested via `audit_coherence(..., dag=RequirementDAG(...))` with the requirements **injected directly**, and the certify→coherence *wiring* via a tiny fake extractor client (see `tests/test_coherence.py`).
 
 - `tests/test_core.py` — load-bearing invariants (determinism incl. the real-`t` round-trip, oracle soundness + witness replay, degeneracy rejection, per-mechanic correctness, staged quests, chase enemies, OPEN_DOOR/BOX_ON_TARGET win-semantics, the sparse-reward contract).
 - `tests/test_ranged.py` — grid aim-and-shoot (non-ranged byte-identity + 13-tuple snapshot, aim round-trip, oracle soundness + fresh-engine witness replay with real `AIM_*+FIRE`, unhittable⇒UNSOLVABLE, no-shoot⇒UNSOLVABLE + coherence SATISFIED via injected DAG, and the **DIFFERENTIAL ORACLE**).
