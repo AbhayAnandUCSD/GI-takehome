@@ -1,0 +1,48 @@
+# Render blueprint for the freeform backend behind abhayanand.com/generalintuition.
+#
+# Only /api/* matters here — the static frontend is served by GitHub Pages and proxied
+# by Vercel. This process exists to hold the OPENAI_API_KEY, which cannot live in the
+# browser, and to run the Python half of the harness (the model draws ASCII ->
+# parse_freeform -> the 8-stage gate -> a complete BFS proof -> the coherence ablation).
+# None of that can run in a static host or an edge function.
+#
+# Setup (once):
+#   1. Render -> New -> Blueprint -> connect this repo. It reads this file.
+#   2. Paste OPENAI_API_KEY into the dashboard (sync:false below = Render prompts,
+#      and the value is NEVER committed here).
+#   3. Copy the service URL into vercel.json's /generalintuition/api rewrite.
+#
+# The free plan sleeps after ~15 min idle (a 30-60s cold start — which reads as a broken
+# page to a first-time visitor), so .github/workflows/keepwarm.yml pings /api/health
+# every 10 minutes. Free tier = 750 instance-hours/month = 31.25 days, so ONE always-on
+# free service fits a month with ~6h to spare. A second free service on the same account
+# would blow the budget mid-month and take this one down with it.
+
+services:
+  - type: web
+    name: certgym-api
+    runtime: python
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: pip install -e .
+    # 0.0.0.0 (not the 127.0.0.1 default) or Render's router can't reach it; $PORT is
+    # assigned by Render, not chosen by us.
+    startCommand: python -m certgym.web --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false            # set in the dashboard — never in git
+      - key: OPENAI_MODEL
+        value: gpt-5.6-terra
+      - key: PYTHON_VERSION
+        value: "3.11"
+      # The wallet guard. ~$0.05/generation, so $5 ~= 100 worlds/day; past it the LLM
+      # path turns itself off (health reports llm:false) and the in-browser generator
+      # carries the site for free.
+      - key: CERTGYM_DAILY_USD
+        value: "5"
+      - key: CERTGYM_IP_COOLDOWN_S
+        value: "5"
+      - key: CERTGYM_CONCURRENCY
+        value: "2"
