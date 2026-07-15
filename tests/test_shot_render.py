@@ -57,6 +57,23 @@ def test_shot_clears_on_the_next_tick():
     assert eng.last_shot is None, "a beam marks exactly its own tick"
 
 
+def test_shot_clears_on_an_aim_tick():
+    """Aiming is FREE, so `step` returns early for aim verbs — ABOVE the point where the
+    clear lives. A shot followed by a re-aim would therefore leave the beam lit on a frame
+    where nothing fired, drawing it from the agent to a switch it is no longer shooting.
+
+    Reachable: dialling onto a second target after a first shot is `fire, aim_*, ...` — the
+    2-switch world does exactly that. The WAIT test above cannot catch it, because WAIT
+    takes the normal time-advancing path.
+    """
+    eng, _ = _run_to_shot(RANGED)
+    assert eng.last_shot is not None
+    t_before = eng.t
+    eng.step(Action.AIM_UP)
+    assert eng.t == t_before, "aiming must still be free"
+    assert eng.last_shot is None, "the beam must not survive onto a non-firing aim tick"
+
+
 def test_aiming_does_not_fire():
     """Aim verbs are free and must not advance time OR light a beam."""
     eng = GridEngine.instantiate(RANGED.level)

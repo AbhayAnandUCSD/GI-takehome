@@ -308,6 +308,12 @@ class GridEngine(Engine):
             # stepping a terminal state is a no-op (defensive)
             return self._result(Event.WAIT, 0.0)
 
+        # Cleared for EVERY action, before the aim branch returns: a beam marks exactly the
+        # tick it fires. Aiming is free and returns early below, so clearing further down
+        # would leave the beam lit across a re-aim (`fire, aim_*, ...` — how you dial onto a
+        # second target), drawing a shot on a frame where nothing fired.
+        self.last_shot = None
+
         # Aiming is FREE: adjust the aim vector (mouse deltaX/deltaY) WITHOUT advancing
         # time or moving enemies. A shot is instant relative to the mouse; enemies move
         # only on MOVE/WAIT/FIRE. This is what keeps the oracle COMPLETE for MOVING
@@ -319,7 +325,6 @@ class GridEngine(Engine):
 
         agent_old = self.agent
         self.t += 1
-        self.last_shot = None       # a beam marks exactly the tick it fires, then clears
         # FIRE resolves at the TOP (before any movement/teleport path). Only ranged
         # levels ever return it from action_space.
         if self._has_ranged and action == Action.FIRE:
