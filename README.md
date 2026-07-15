@@ -66,21 +66,59 @@ certgym-play --world 25_a-floor-of-fire --gif out.gif    # ...next to the oracle
 
 Nothing downstream can tell the two apart — a world you generated thirty seconds ago loads through the identical path as one from the box.
 
-**Measure the yield** — how many raw LLM drawings survive the gate:
-
-```bash
-certgym --batch commands.txt --seeds 5
-#  writes  outputs/metrics.md      the FUNNEL: 20 drawings in -> N certified out, and
-#                                  exactly which stage killed the rest (unsolvable?
-#                                  cosmetic mechanic?). This is the supply story.
-#          outputs/records.json    per-env ledger
-#          outputs/rm_bridge/      (frame, state, event, action, reward) tuples per step
-```
-
 ```bash
 python -m certgym.web                        # browser UI + the play API (no key needed to PLAY)
 pytest -q                                    # 388 tests — deterministic, no API key needed
 ```
+
+---
+
+## Bring your own policy
+
+The oracle is the reference agent: it plays every world it certifies, and the proof GIF is that playthrough. But it reads code state, and yours won't — so the same worlds are reachable as **frames in, actions out**, with no key and no spend.
+
+<p align="center"><img src="web/assets/agent_vs_oracle.gif" width="88%"/></p>
+
+<p align="center"><em>One certified world, played twice. <b>Left:</b> the oracle's proof — complete BFS, optimal by construction.<br>
+<b>Right:</b> a vision policy that sees only the rendered frame and answers one action at a time — it matched the proof, 16 for 16.</em></p>
+
+**A policy is any object with `act()`.** No base class, no registry, nothing to import from us:
+
+```python
+# mypolicy.py
+class MyPolicy:
+    def act(self, obs, frame):        # frame = (H,W,3) uint8 — drop it for the symbolic obs
+        return "up"                   # any of obs["legal_actions"]
+```
+
+```bash
+certgym-play --world 25_a-floor-of-fire --policy mypolicy:MyPolicy
+#  world  : a floor of fire pits between you and the goal
+#  oracle : 24 ticks (proven optimal)
+#  policy : mypolicy:MyPolicy reading rendered frames
+#  ran out of time in 120 steps        <- that stub always walks up. yours won't.
+```
+
+**No API key** — the harness never calls a model to run *yours*. Whether you get pixels is decided by your own signature, not by inheriting from anything. Works on `--world` (the 50 in the box) and on `--file` (one you generated); `--gif out.gif` saves your run beside the oracle's proof.
+
+Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**, and a freshly generated one in 16/16. It exists to show the socket works end to end with a real vision model; it isn't the product.
+
+**Not Python?** The same loop is plain JSON over HTTP — `python -m certgym.web`, then:
+
+```bash
+curl -sXPOST localhost:8000/api/play/catalog -d '{}'          # -> 50 certified worlds
+curl -sXPOST localhost:8000/api/play/new -d '{"id":"48_the-switch-sits-across-a-lava-moat-shoot-it"}'
+                                                             # -> session + solutionLen
+curl -sXPOST localhost:8000/api/play/reset -d '{"session":"…"}'          # -> the first frame
+curl -sXPOST localhost:8000/api/play/step  -d '{"session":"…","actions":["up","aim_up","fire"]}'
+```
+
+Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** `examples/play_over_http.py` is that loop in ~70 stdlib-only lines, importing nothing from `certgym` — so your policy can be any language, any model, any machine.
+
+**Your policy is not limited to the 50.** Play a world you generated with `--file`, or over HTTP call `/api/generate` — it mints a session too, so a prompt becomes a certified world your policy can play in the same breath (that one costs a model call; the rest never do).
+
+Every world reaching a policy is **certified either way** — the gate ran before it existed. `solutionLen` rides along: the oracle's **proven** optimum, so you can score against a real lower bound instead of a guess.
+
 ---
 
 ## How an environment is created
@@ -142,59 +180,22 @@ Describe a world in plain language; the model draws it and the gate certifies it
 
 ---
 
-## Metrics
+## Metrics — does it actually work at supply?
+
+One world proves a world. This is the yield curve: 20 raw LLM drawings in, how many certified environments out, and exactly which stage killed the rest.
+
+```bash
+certgym --batch commands.txt --seeds 5
+#  writes  outputs/metrics.md      the FUNNEL — 20 drawings in -> N certified out,
+#                                  and where the rest died (unsolvable? a cosmetic
+#                                  key you never needed?)
+#          outputs/records.json    per-env ledger
+#          outputs/rm_bridge/      (frame, state, event, action, reward) per step
+```
 
 `--batch commands.txt --seeds 5` pushes every prompt in the file through the gate and writes `outputs/metrics.md`: the certify **funnel** (how many drawings pass each stage), the **repair-lift** (extra envs saved by the conversational redraw), and **diversity** (mechanic coverage / distinct combos) — plus a GIF of each shipped env's oracle proof, a per-env ledger (`records.json`), and an `rm_bridge/` sample. This is the yield story: *given raw LLM drawings, how many become certified, trainable environments — and how varied are they.*
 
 Every shipped env carries the code-truth reward and the oracle's proof — and, because the reward is defined in code rather than judged from pixels, each run also drops an `rm_bridge/` sample: per-step `(frame, state, event, action, reward)` tuples pairing what a policy *sees* with what the code *knows*. That is the bridge to a reward model — train on the programmatic signal, apply it to pixels.
-
----
-
-## Bring your own policy
-
-The oracle is the reference agent: it plays every world it certifies, and the proof GIF is that playthrough. But it reads code state, and yours won't — so the same worlds are reachable as **frames in, actions out**, with no key and no spend.
-
-<p align="center"><img src="web/assets/agent_vs_oracle.gif" width="88%"/></p>
-
-<p align="center"><em>One certified world, played twice. <b>Left:</b> the oracle's proof — complete BFS, optimal by construction.<br>
-<b>Right:</b> a vision policy that sees only the rendered frame and answers one action at a time — it matched the proof, 16 for 16.</em></p>
-
-**A policy is any object with `act()`.** No base class, no registry, nothing to import from us:
-
-```python
-# mypolicy.py
-class MyPolicy:
-    def act(self, obs, frame):        # frame = (H,W,3) uint8 — drop it for the symbolic obs
-        return "up"                   # any of obs["legal_actions"]
-```
-
-```bash
-certgym-play --world 25_a-floor-of-fire --policy mypolicy:MyPolicy
-#  world  : a floor of fire pits between you and the goal
-#  oracle : 24 ticks (proven optimal)
-#  policy : mypolicy:MyPolicy reading rendered frames
-#  ran out of time in 120 steps        <- that stub always walks up. yours won't.
-```
-
-**No API key** — the harness never calls a model to run *yours*. Whether you get pixels is decided by your own signature, not by inheriting from anything. Works on `--world` (the 50 in the box) and on `--file` (one you generated); `--gif out.gif` saves your run beside the oracle's proof.
-
-Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**, and a freshly generated one in 16/16. It exists to show the socket works end to end with a real vision model; it isn't the product.
-
-**Not Python?** The same loop is plain JSON over HTTP — `python -m certgym.web`, then:
-
-```bash
-curl -sXPOST localhost:8000/api/play/catalog -d '{}'          # -> 50 certified worlds
-curl -sXPOST localhost:8000/api/play/new -d '{"id":"48_the-switch-sits-across-a-lava-moat-shoot-it"}'
-                                                             # -> session + solutionLen
-curl -sXPOST localhost:8000/api/play/reset -d '{"session":"…"}'          # -> the first frame
-curl -sXPOST localhost:8000/api/play/step  -d '{"session":"…","actions":["up","aim_up","fire"]}'
-```
-
-Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** `examples/play_over_http.py` is that loop in ~70 stdlib-only lines, importing nothing from `certgym` — so your policy can be any language, any model, any machine.
-
-**Your policy is not limited to the 50.** Play a world you generated with `--file`, or over HTTP call `/api/generate` — it mints a session too, so a prompt becomes a certified world your policy can play in the same breath (that one costs a model call; the rest never do).
-
-Every world reaching a policy is **certified either way** — the gate ran before it existed. `solutionLen` rides along: the oracle's **proven** optimum, so you can score against a real lower bound instead of a guess.
 
 ---
 
