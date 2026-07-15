@@ -1,0 +1,14 @@
+```
+###############
+#@#############
+#.#############
+#.#############
+#.....####.####
+#....x....x..G#
+#####......####
+###############
+###############
+###############
+###############
+```
+{"id": "13_push-the-boxes-out-of-the-way-to-reach-the-e", "command": "push the boxes out of the way to reach the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["down", "down", "down", "down", "right", "right", "right", "right", "down", "right", "right", "right", "right", "right", "up", "right", "right", "right"]}

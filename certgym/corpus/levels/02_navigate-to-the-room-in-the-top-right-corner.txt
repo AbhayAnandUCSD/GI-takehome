@@ -1,0 +1,14 @@
+```
+###############
+#.........#..G#
+#....#........#
+#....#....#...#
+#.######.######
+#.............#
+#....#....#...#
+#.........#...#
+#....#....#...#
+#@...#....#...#
+###############
+```
+{"id": "02_navigate-to-the-room-in-the-top-right-corner", "command": "navigate to the room in the top-right corner", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["up", "up", "up", "up", "right", "right", "right", "right", "right", "right", "right", "up", "up", "up", "right", "right", "right", "up", "right", "right"]}

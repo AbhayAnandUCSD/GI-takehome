@@ -57,6 +57,7 @@ def _quest_line(level) -> str:
 
 
 def run_single(command: str, cfg: RunConfig):
+    from .corpus.serialize import level_to_freeform_text
     from .generation.freeform import generate_and_certify_freeform
     from .generation.llm_client import LLMClient
     from .recording.gif import save_gif
@@ -95,6 +96,16 @@ def run_single(command: str, cfg: RunConfig):
     out = cfg.output_dir / f"single_{_slug(command)}.gif"
     save_gif(witness.frames, out)
     print(f"saved {out}  (the oracle's certified proof solution)")
+
+    # Keep the WORLD, not just a movie of it. Generation costs a model call, so throwing the
+    # Level away and leaving a GIF meant a world you paid for could never be replayed, and a
+    # policy could only ever run on the 50 that ship in the box — a poor answer for a harness
+    # whose point is unlimited supply. Same text format as certgym/corpus/, read back by the
+    # same parser: `certgym-play --file <path> --policy you:YourPolicy`.
+    txt = cfg.output_dir / f"single_{_slug(command)}.txt"
+    txt.write_text(level_to_freeform_text(r.level, command, r.cert.witness, _slug(command)))
+    print(f"saved {txt}  (the world itself — replay it with: "
+          f"certgym-play --file {txt})")
 
 
 def main(argv=None):

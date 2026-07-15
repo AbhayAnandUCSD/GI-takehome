@@ -1,0 +1,14 @@
+```
+###############
+#@~~~~~~~~~~~~#
+#############~#
+#~~~~~~~~~~~~~#
+#~#############
+#~~~~~~~~~~~~~#
+#############~#
+#~~~~~~~~~~~~~#
+#~#############
+#~~~~~~~~~~~~G#
+###############
+```
+{"id": "06_cross-the-icy-slippery-frozen-maze-to-the-ex", "command": "cross the icy, slippery, frozen maze to the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 120, "witness": ["right", "down", "left", "down", "right", "down", "left", "down", "right"]}

@@ -173,6 +173,16 @@ class GridEngine(Engine):
         # tags of downed switches/guards.
         self.aim: Pos = _AIM0
         self.neutralized: frozenset = frozenset()
+        # PRESENTATION-ONLY: the cell a shot connected with on THIS tick, else None.
+        # Deliberately NOT in snapshot/dedup_key — it is not state the search may branch
+        # on, and adding it would change the ranged snapshot and blow the visited-set up
+        # (every fired/not-fired tick would become a distinct state). It exists because a
+        # shot is otherwise invisible: `_aim_overlay` traces to the first LIVE target, so
+        # the instant a switch is hit it leaves `_target_cells()` and the ray overshoots
+        # through it. The renderer cannot recompute the endpoint either — `_best_hitting_aim`
+        # aims to hit first among LIVE targets, so a ray may pass through an already-dead
+        # switch, and re-raycasting against all-ever-targets would stop the beam at the corpse.
+        self.last_shot: Optional[Pos] = None
         self.stage: int = 0
         self._advance_stages()
         self.won: bool = self.stage >= len(self._stages)
@@ -297,6 +307,12 @@ class GridEngine(Engine):
         if self.is_terminal():
             # stepping a terminal state is a no-op (defensive)
             return self._result(Event.WAIT, 0.0)
+
+        # Cleared for EVERY action, before the aim branch returns: a beam marks exactly the
+        # tick it fires. Aiming is free and returns early below, so clearing further down
+        # would leave the beam lit across a re-aim (`fire, aim_*, ...` — how you dial onto a
+        # second target), drawing a shot on a frame where nothing fired.
+        self.last_shot = None
 
         # Aiming is FREE: adjust the aim vector (mouse deltaX/deltaY) WITHOUT advancing
         # time or moving enemies. A shot is instant relative to the mouse; enemies move
@@ -498,6 +514,7 @@ class GridEngine(Engine):
                        self.level.width, self.level.height)
         if hit is None:
             return Event.WAIT                       # spent shot (missed) — a dead end
+        self.last_shot = hit                        # presentation-only; see reset()
         if hit in self._switch_at:
             si = self._switch_at[hit]
             tag = ("s", si)
@@ -670,6 +687,9 @@ class GridEngine(Engine):
         return base
 
     def restore(self, snap: StateKey) -> None:
+        # A restored state has no just-fired shot: `last_shot` is presentation-only and
+        # rides outside the snapshot, so restoring must not resurrect a stale beam.
+        self.last_shot = None
         if self._has_ranged:
             base = snap[:13]
             self.neutralized, self.aim = snap[13], snap[14]
@@ -724,6 +744,12 @@ class GridEngine(Engine):
             ],
             "aim": list(self.aim),
             "aim_max": lv.aim_max if self._has_ranged else None,
+            # The firing station. FIRE only connects while agent == turret, so a policy that
+            # cannot see this rule will fire into the void forever — the frame draws the
+            # turret, but a picture cannot explain the rule. The web UI is already handed
+            # this for the same reason (server.py::_play_view); an in-process policy gets it
+            # too. None <=> non-ranged.
+            "turret": list(self.turret) if self.turret is not None else None,
             "pickups": [
                 {"pos": list(p), "collected": i in self.pickups_collected}
                 for i, p in enumerate(lv.pickups)

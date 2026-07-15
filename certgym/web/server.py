@@ -1,12 +1,19 @@
 """HTTP layer for the Book of Worlds web UI — stdlib only (no Flask/FastAPI).
 
-Three JSON endpoints wrap the harness; everything is same-origin so there is no
-CORS to worry about:
+JSON endpoints wrap the harness; everything is same-origin so there is no CORS to worry
+about. Only /api/generate needs a key or spends money — the play surface is free, which is
+what makes it usable as an agent socket:
 
   POST /api/generate     {prompt, offline, seed} -> spec + certify funnel + the
-                         certified oracle solution as base64-PNG frames.
+                         certified oracle solution as base64-PNG frames.  COSTS MONEY.
+  POST /api/play/catalog {}                      -> every pre-certified corpus world.
+  POST /api/play/new     {id}                    -> a session on one of them. FREE, no key.
   POST /api/play/reset   {session}               -> a fresh playable engine, initial frame.
-  POST /api/play/step    {session, action}       -> step the human's engine, new frame + status.
+  POST /api/play/step    {session, action(s)}    -> step the engine, new frame + status.
+
+The last four are the "bring your own policy" path: catalog -> new -> reset -> step is a
+frames-in, actions-out loop over plain JSON, so a policy in any language can play a
+certified world without importing certgym or holding an API key.
 
 Frames are the existing `render_frame` output (32px icon tiles) encoded as PNG
 data URLs. Per-prompt state (the concrete Level + a live engine for human play)
@@ -189,8 +196,13 @@ def _rate_release() -> None:
 
 # session_id -> {"level", "engine_cls", "human", "steps"}. Capped LRU so a long-
 # running server can't grow without bound.
+#
+# The cap must exceed the corpus (50), or the natural benchmark shape — mint a session per
+# world, then step them — silently evicts the earliest ones and they come back "unknown or
+# expired session" 18 levels in. A session is a Level reference plus one engine, so the
+# headroom is cheap; a wrong answer that arrives quietly is not.
 _SESSIONS: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
-_SESSIONS_CAP = 32
+_SESSIONS_CAP = 128
 _LOCK = threading.Lock()
 
 
@@ -343,7 +355,7 @@ def _play_view(eng, sess) -> Dict[str, Any]:
 def play_reset(body: Dict[str, Any]) -> Dict[str, Any]:
     sess = _get_session(str(body.get("session", "")))
     if sess is None:
-        return {"ok": False, "error": "unknown or expired session — generate a world first"}
+        return {"ok": False, "error": "unknown or expired session — POST /api/play/new or /api/generate first"}
     eng = sess["engine_cls"].instantiate(sess["level"])
     eng.reset()
     sess["human"] = eng
@@ -362,7 +374,7 @@ def play_step(body: Dict[str, Any]) -> Dict[str, Any]:
 
     sess = _get_session(str(body.get("session", "")))
     if sess is None:
-        return {"ok": False, "error": "unknown or expired session — generate a world first"}
+        return {"ok": False, "error": "unknown or expired session — POST /api/play/new or /api/generate first"}
     eng = sess.get("human")
     if eng is None:
         return {"ok": False, "error": "call /api/play/reset first"}
@@ -406,8 +418,66 @@ def play_step(body: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def play_catalog(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Every certified world an external policy can play. Free, no key, no model.
+
+    ``corpus.load_corpus()`` is an lru_cached read of committed text — structurally
+    incapable of spending money, which is why this route sits outside the rate limiter.
+    """
+    from ..corpus import catalog
+
+    return {"ok": True, "levels": catalog()}
+
+
+def play_new(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Mint a play session on a pre-certified corpus world: ``{"id": "<corpus id>"}``.
+
+    This is the socket. ``/api/generate`` mints sessions too, but it needs an API key and
+    spends real money, so it cannot be how someone points a policy at this harness. Here the
+    world is drawn and certified already — the gate ran when the archive was baked — so the
+    whole thing is a disk read, and ``/api/play/reset`` + ``/api/play/step`` then drive it
+    unchanged (they read only the four session keys and never ask where a session came from).
+
+    Corpus worlds only: a client-posted level would be UNCERTIFIED, and certifying one here
+    would cost a BFS and still could not run the coherence audit without a key. Serving only
+    proven worlds is what keeps "plug your policy into a *certified* environment" true.
+    """
+    from ..corpus import CorpusError, get
+    from ..dsl.schema import Substrate
+    from ..engine.registry import engine_for
+
+    try:
+        c = get(str(body.get("id", "")))
+    except CorpusError:
+        return {"ok": False,
+                "error": "unknown level id — POST /api/play/catalog for the list"}
+
+    engine_cls = engine_for(Substrate.GRID)
+    eng = engine_cls.instantiate(c.level)
+    eng.reset()
+    sid = uuid.uuid4().hex
+    _put_session(sid, {"level": c.level, "engine_cls": engine_cls, "human": None, "steps": 0})
+    return {
+        "ok": True,
+        "session": sid,
+        "id": c.id,
+        "command": c.command,
+        "width": c.level.width,
+        "height": c.level.height,
+        "horizon": c.level.horizon,
+        "mechanics": c.mechanics,
+        "objective": _objective_label(c.level),
+        # The oracle's proven optimum, in ticks. Served so a policy can score itself against
+        # a real lower bound instead of a guess — grid BFS is complete, so nothing can beat it.
+        "solutionLen": c.solution_len,
+        "ascii": eng.ascii(),
+    }
+
+
 _ROUTES = {
     "/api/generate": generate,
+    "/api/play/catalog": play_catalog,
+    "/api/play/new": play_new,
     "/api/play/reset": play_reset,
     "/api/play/step": play_step,
 }

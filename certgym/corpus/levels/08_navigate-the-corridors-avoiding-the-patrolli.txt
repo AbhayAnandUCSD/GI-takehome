@@ -1,0 +1,12 @@
+```
+###############
+#######.#######
+#######.#######
+#######E#######
+#######.#######
+#@...........G#
+#######.#######
+#######.#######
+###############
+```
+{"id": "08_navigate-the-corridors-avoiding-the-patrolli", "command": "navigate the corridors avoiding the patrolling guard", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 140, "witness": ["up", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right"]}

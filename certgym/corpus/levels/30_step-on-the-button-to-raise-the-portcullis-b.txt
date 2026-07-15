@@ -1,0 +1,14 @@
+```
+###############
+#@.....#.....G#
+#......#......#
+#.####.#......#
+#.#....#......#
+#.#.##.#......#
+#.#....B......#
+#.#....#......#
+#.#....#......#
+#b.....#......#
+###############
+```
+{"id": "30_step-on-the-button-to-raise-the-portcullis-b", "command": "step on the button to raise the portcullis blocking the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 120, "witness": ["down", "down", "down", "down", "down", "down", "down", "down", "right", "right", "up", "up", "up", "right", "right", "right", "right", "right", "up", "up", "up", "up", "up", "right", "right", "right", "right", "right"], "stages": [["press_button"], ["reach_goal"]]}

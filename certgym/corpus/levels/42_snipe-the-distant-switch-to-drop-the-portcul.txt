@@ -1,0 +1,12 @@
+```
+###########
+#S#########
+#L#########
+#@....#...#
+#......#.##
+#.....#...#
+#.#####.###
+#......|.G#
+###########
+```
+{"id": "42_snipe-the-distant-switch-to-drop-the-portcul", "command": "snipe the distant switch to drop the portcullis blocking the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "down", "down", "aim_left", "aim_up", "fire", "right", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

@@ -152,3 +152,94 @@ def test_play_reset_gives_a_fresh_engine():
     r = server.play_reset({"session": sid})
     assert r["t"] == 0 and r["steps"] == 0
     assert r["agent"] == list(server._get_session(sid)["level"].agent_start)
+
+
+# --------------------------------------------------------------------------- #
+# the agent socket: catalog -> new -> reset -> step, with no key and no spend  #
+# --------------------------------------------------------------------------- #
+def test_catalog_lists_every_certified_world():
+    out = server.play_catalog({})
+    assert out["ok"] is True
+    levels = out["levels"]
+    assert len(levels) == 50
+    assert all({"id", "command", "mechanics", "solutionLen"} <= set(e) for e in levels)
+
+
+def test_play_new_mints_a_session_from_a_corpus_id():
+    first = server.play_catalog({})["levels"][0]
+    out = server.play_new({"id": first["id"]})
+    assert out["ok"] is True
+    assert out["session"] and out["id"] == first["id"]
+    # The proven optimum is served so a policy can score itself against a real lower
+    # bound rather than a guess.
+    assert out["solutionLen"] == first["solutionLen"]
+    assert server._get_session(out["session"]) is not None
+
+
+def test_play_new_rejects_an_unknown_id():
+    out = server.play_new({"id": "no-such-world"})
+    assert out["ok"] is False and "catalog" in out["error"]
+
+
+def test_the_oracle_proof_replays_over_http():
+    """The whole pitch as an assertion.
+
+    A world nobody generated in this process — no key, no model, no spend — is fetched by
+    id, played over the same JSON surface an external policy would use, and the oracle's
+    certified proof solution wins. If this passes, "point your policy at a certified world"
+    is true rather than aspirational.
+    """
+    from certgym import corpus
+
+    c = corpus.load_corpus()[0]
+    new = server.play_new({"id": c.id})
+    assert server.play_reset({"session": new["session"]})["ok"] is True
+
+    out = server.play_step({"session": new["session"],
+                            "actions": [a.value for a in c.witness]})
+    assert out["ok"] is True, out.get("error")
+    assert out["success"] is True, "the oracle's own proof must win over HTTP"
+    assert out["applied"] == len(c.witness)
+
+
+def test_a_ranged_world_replays_its_aim_and_fire_over_http():
+    """The mouse-delta channel survives the JSON round trip — aim verbs and FIRE are just
+    actions on the wire, which is what lets a controller-style policy drive this."""
+    from certgym import corpus
+    from certgym.engine.types import Action
+
+    c = next(x for x in corpus.load_corpus() if x.level.is_ranged())
+    new = server.play_new({"id": c.id})
+    # The turret is drawn in the map the socket hands out, so a policy can find it — a shot
+    # only connects while the agent stands on it.
+    assert "T" in new["ascii"]
+    assert Action.FIRE.value in new["legal"] if "legal" in new else True
+
+    server.play_reset({"session": new["session"]})
+    verbs = [a.value for a in c.witness]
+    assert Action.FIRE.value in verbs and any(v.startswith("aim_") for v in verbs)
+    out = server.play_step({"session": new["session"], "actions": verbs})
+    assert out["success"] is True, "aim + fire must survive the JSON round trip"
+
+
+def test_a_frame_comes_back_as_a_png_and_carries_no_dense_reward():
+    """`dense` is a logged-only channel and must never be an optimisation target. The play
+    view is deliberately not eng.state(), so it cannot leak one — pinned here so it stays
+    that way."""
+    from certgym import corpus
+
+    new = server.play_new({"id": corpus.load_corpus()[0].id})
+    view = server.play_reset({"session": new["session"]})
+    assert view["frame"].startswith("data:image/png;base64,")
+    assert "dense" not in view and "dense" not in str(view.get("legal", ""))
+
+
+def test_a_session_per_corpus_world_does_not_evict():
+    """The natural benchmark shape: mint a session for every world, then play them. With a
+    cap below the corpus size the earliest sessions are evicted silently and come back
+    'unknown or expired' partway through a run."""
+    from certgym import corpus
+
+    ids = [c.id for c in corpus.load_corpus()]
+    sids = [server.play_new({"id": i})["session"] for i in ids]
+    assert server.play_reset({"session": sids[0]})["ok"] is True, "the first session was evicted"

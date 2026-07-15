@@ -1,0 +1,14 @@
+```
+###############
+#S#############
+#L#############
+#....##########
+###..##########
+#@....E..|G...#
+####.....######
+###############
+###############
+###############
+###############
+```
+{"id": "17_a-patrol-guarded-corridor-maze-to-the-sealed", "command": "a patrol-guarded corridor maze to the sealed exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "right", "right", "right", "down", "aim_left", "aim_left", "aim_left", "aim_up", "aim_up", "aim_up", "fire", "up", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

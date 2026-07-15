@@ -1,0 +1,12 @@
+```
+###############
+#@....#...#.#G#
+#.###.#.#.#.#.#
+#.#k..#.#j#.#.#
+#.#.###.#.#.#.#
+#.....D...R.#.#
+####.######.#.#
+###########...#
+###############
+```
+{"id": "32_a-labyrinth-of-locked-doors-and-hidden-keys", "command": "a labyrinth of locked doors and hidden keys to the throne", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 220, "witness": ["down", "down", "down", "down", "right", "right", "up", "up", "down", "down", "right", "right", "right", "right", "right", "right", "up", "up", "down", "down", "right", "right", "down", "down", "right", "right", "up", "up", "up", "up", "up", "up"]}

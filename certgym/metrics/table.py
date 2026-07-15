@@ -65,16 +65,17 @@ def render_markdown(
                                  sorted(rejects.items(), key=lambda kv: -kv[1])))
         lines.append("")
 
-    # -- agent table --------------------------------------------------------- #
-    attempted = int(agent_stats.get("attempted", 0))
-    solved = int(agent_stats.get("solved", 0))
-    rate = float(agent_stats.get("rate", 0.0))
-    lines.append("## Agent")
-    lines.append("")
-    lines.append("| attempted | solved | success rate |")
-    lines.append("| ---: | ---: | ---: |")
-    lines.append(f"| {attempted} | {solved} | {_pct(rate)} |")
-    lines.append("")
+    # -- agent table (omitted entirely when no policy was run) ---------------- #
+    if agent_stats:
+        attempted = int(agent_stats.get("attempted", 0))
+        solved = int(agent_stats.get("solved", 0))
+        rate = float(agent_stats.get("rate", 0.0))
+        lines.append("## Agent")
+        lines.append("")
+        lines.append("| attempted | solved | success rate |")
+        lines.append("| ---: | ---: | ---: |")
+        lines.append(f"| {attempted} | {solved} | {_pct(rate)} |")
+        lines.append("")
 
     # -- diversity ----------------------------------------------------------- #
     lines.append("## Diversity")

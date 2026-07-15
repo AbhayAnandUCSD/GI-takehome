@@ -1,0 +1,14 @@
+```
+###############
+#@....#....#PG#
+#.###.#.#######
+#...#.#......##
+#.#.#.#####...#
+#.#...#...#...#
+#.#####.#.#...#
+#.....#.#.....#
+#.###..#.####.#
+#...#....p....#
+###############
+```
+{"id": "12_the-exit-is-walled-off-only-the-teleporter-r", "command": "the exit is walled off, only the teleporter reaches it", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 150, "witness": ["down", "down", "down", "down", "down", "down", "right", "right", "right", "right", "down", "down", "right", "right", "right", "right", "right"]}

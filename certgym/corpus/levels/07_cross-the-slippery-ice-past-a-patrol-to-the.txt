@@ -1,0 +1,12 @@
+```
+###############
+#S#############
+#L#############
+#.#############
+#@...~~~~~|E.G#
+###########.###
+###############
+###############
+###############
+```
+{"id": "07_cross-the-slippery-ice-past-a-patrol-to-the", "command": "cross the slippery ice past a patrol to the sealed exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "left", "aim_left", "aim_up", "fire", "down", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

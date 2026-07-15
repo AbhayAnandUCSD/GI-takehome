@@ -1,0 +1,14 @@
+```
+###############
+#.............#
+#.#.#.#######.#
+#.#k#.........#
+#.#.#########.#
+#@....D~~~#...#
+#########.#####
+########.E.####
+#########.#####
+#########....G#
+###############
+```
+{"id": "16_fetch-the-key-cross-the-ice-dodge-the-patrol", "command": "fetch the key, cross the ice, dodge the patrol, reach the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "right", "right", "up", "up", "down", "down", "right", "right", "right", "right", "down", "down", "down", "down", "right", "right", "right", "right"]}

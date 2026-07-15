@@ -1,0 +1,10 @@
+```
+###############
+#@....#......t#
+#.###.#.#####.#
+#i..#.#.......#
+#.##.#.######.#
+#.............#
+###############
+```
+{"id": "19_carry-the-orb-to-the-altar-across-the-hall", "command": "carry the orb to the altar across the hall", "seed": 42, "objective": "pick_and_place", "count": null, "horizon": 160, "witness": ["down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "up", "up", "up", "up"]}

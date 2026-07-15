@@ -1,0 +1,14 @@
+```
+###############
+#@.....#...P.G#
+#.######......#
+#.######......#
+#.######......#
+#.######......#
+#.######......#
+#.######......#
+#.######......#
+#.....p#......#
+###############
+```
+{"id": "09_use-the-teleporter-to-reach-the-sealed-exit", "command": "use the teleporter to reach the sealed exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 120, "witness": ["down", "down", "down", "down", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right"]}

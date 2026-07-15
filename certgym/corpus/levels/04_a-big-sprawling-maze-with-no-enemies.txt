@@ -1,0 +1,16 @@
+```
+###############
+#@............#
+#.#.#.#.#####.#
+#...#.#.....#.#
+#.###.#####.#.#
+#............##
+#.####.#.#.#.##
+#...#...#.#...#
+#.#.#####.###.#
+#.#..%..#.....#
+#.#####.#######
+#k#####....D.G#
+###############
+```
+{"id": "04_a-big-sprawling-maze-with-no-enemies", "command": "a big sprawling maze with no enemies", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "up", "up", "up", "up", "right", "right", "down", "down", "right", "right", "right", "right", "down", "down", "right", "right", "right", "right", "right", "right"]}

@@ -1,0 +1,14 @@
+```
+###############
+#@....*.......#
+#.............#
+#LLLLLL.LLLLLL#
+#.............#
+#.............#
+#........*....#
+#.............#
+#..*........*.#
+#.............#
+###############
+```
+{"id": "28_gather-all-the-coins-in-the-arena", "command": "gather all the coins in the arena", "seed": 42, "objective": "collect_all", "count": null, "horizon": 180, "witness": ["right", "right", "right", "right", "right", "down", "right", "down", "down", "down", "down", "right", "right", "down", "down", "right", "right", "right", "left", "left", "left", "left", "left", "left", "left", "left", "left"]}

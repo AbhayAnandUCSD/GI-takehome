@@ -1,0 +1,14 @@
+```
+###############
+#.........#...#
+#......L..#...#
+#@....LSL.#...#
+#......L..#...#
+#.........#...#
+#.........#...#
+#.........|.G##
+#.........#...#
+#.........#...#
+###############
+```
+{"id": "46_an-island-switch-reachable-only-by-a-shot-op", "command": "an island switch reachable only by a shot, opening the way out", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "aim_left", "aim_left", "aim_up", "aim_up", "aim_up", "fire", "up", "up", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

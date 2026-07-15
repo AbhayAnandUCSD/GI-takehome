@@ -1,0 +1,13 @@
+```
+###############
+#S#....#......#
+#L#....#......#
+#......#......#
+#......#......#
+#@.....|.....G#
+#......#......#
+#......#......#
+#......#......#
+###############
+```
+{"id": "45_a-switch-behind-a-lava-wall-that-only-a-shot", "command": "a switch behind a lava wall that only a shot can flip, opening the gate to the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "down", "right", "right", "right", "aim_left", "aim_left", "aim_up", "aim_up", "fire", "up", "up", "up", "right", "right", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

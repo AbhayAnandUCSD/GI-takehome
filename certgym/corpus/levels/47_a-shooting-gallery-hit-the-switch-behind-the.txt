@@ -1,0 +1,13 @@
+```
+###############
+#S#......#....#
+#L#..#...#....#
+#.#..#...#....#
+#@.....#.|..G.#
+#......#.#....#
+#...#....#....#
+#........#....#
+#....#...#....#
+###############
+```
+{"id": "47_a-shooting-gallery-hit-the-switch-behind-the", "command": "a shooting gallery: hit the switch behind the pillars to open the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "down", "down", "right", "aim_left", "aim_left", "aim_up", "aim_up", "aim_up", "aim_up", "aim_up", "fire", "up", "right", "right", "right", "up", "right", "right", "right", "up", "up", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

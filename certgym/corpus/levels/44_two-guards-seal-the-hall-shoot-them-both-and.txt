@@ -1,0 +1,12 @@
+```
+###############
+#S#############
+#L#############
+#.#############
+#@..E.|..E.|.G#
+#.#############
+#L#############
+#S#############
+###############
+```
+{"id": "44_two-guards-seal-the-hall-shoot-them-both-and", "command": "two guards seal the hall, shoot them both and reach the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "aim_left", "aim_up", "fire", "aim_down", "aim_down", "fire", "down", "right", "right", "right", "right", "right", "up", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["shoot_target"], ["reach_goal"]]}

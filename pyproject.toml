@@ -25,7 +25,22 @@ testpaths = ["tests"]
 norecursedirs = ["archive", ".venv", "outputs", "build", "dist"]
 
 [project.scripts]
+# Two commands, split by what they cost. `certgym` GENERATES — it needs an API key and
+# spends money drawing new levels. `certgym-play` only plays worlds that are already drawn
+# and certified, so the harness itself needs nothing; only the default vision policy wants
+# a key, and the whole point is that you replace it.
 certgym = "certgym.cli:main"
+certgym-play = "certgym.play_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["certgym*"]
+
+# The certified corpus is DATA, not code — without this, `packages.find` ships
+# certgym/corpus/*.py and none of the 50 levels/*.txt beside them. That failure is silent:
+# load_corpus() globs a directory that isn't there, glob returns [] rather than raising, and
+# catalog() is empty with no error — on exactly the path (`/api/play/*`, `run_episode`) that
+# an external policy uses. An editable install (`pip install -e .`, what the README
+# prescribes) resolves through the source tree and hides it, so tests can't catch this;
+# only building a wheel can.
+[tool.setuptools.package-data]
+"certgym.corpus" = ["levels/*.txt"]

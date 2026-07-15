@@ -1,0 +1,12 @@
+```
+#############
+#S###########
+#L###########
+#.@....|..G##
+#############
+#############
+#############
+#############
+#############
+```
+{"id": "41_a-guard-blocks-the-only-corridor-out-gun-him", "command": "a guard blocks the only corridor out \u2014 gun him down and escape", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["left", "aim_left", "aim_up", "fire", "right", "right", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

@@ -1,0 +1,14 @@
+```
+###############
+#@%%%%%%%%%%%%#
+#############%#
+#%%%%%%%%%%%%%#
+#%#############
+#%%%%%%%%%%%%%#
+#############%#
+#%%%%%%%%%%%%%#
+#%#############
+#%%%%%%%%%%%%G#
+###############
+```
+{"id": "39_slog-through-the-muddy-swamp-to-reach-the-ex", "command": "slog through the muddy swamp to reach the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 180, "witness": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right"]}

@@ -1,0 +1,12 @@
+```
+################
+#.....######...#
+#.....######...#
+#....k#...j#...#
+#.....#.####...#
+#@....D..E.R..G#
+#.....######...#
+#.....######...#
+################
+```
+{"id": "29_two-keys-guard-two-doors-that-both-block-the", "command": "two keys guard two doors that both block the only path out", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "up", "left", "right", "right", "right", "right", "down", "down", "right", "right", "up", "up", "right", "right", "right", "left", "left", "left", "down", "down", "right", "right", "right", "right", "right", "right", "right"]}

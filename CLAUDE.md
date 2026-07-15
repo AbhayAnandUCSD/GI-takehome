@@ -20,7 +20,14 @@ python -m certgym.cli --repl              # interactive: type a prompt -> drawn 
 python -m certgym.cli --batch commands.txt --seeds 5   # the metrics run -> outputs/metrics.md
 python -m certgym.web                     # local browser UI + the freeform /api/generate backend at :8000
 
-pytest -q                                 # full suite (112 tests, fast, deterministic, NO key needed)
+# `certgym-play` (certgym/play_cli.py) is a SEPARATE console script, split by cost: `certgym`
+# GENERATES (key required, spends money); this only plays already-certified worlds, so the
+# harness needs nothing — only the default VisionPolicy wants a key, and replacing it is the point.
+certgym-play --list                       # the 50 committed corpus worlds — NO key needed
+certgym-play --world 25_a-floor-of-fire   # a vision LLM plays it, one frame at a time
+certgym-play --world 25_a-floor-of-fire --gif out.gif   # ...beside the oracle's proof
+
+pytest -q                                 # full suite (388 tests, deterministic, NO key needed)
 pytest tests/test_ranged.py -q            # the aim-and-shoot (mouse-delta) tests
 ```
 
@@ -28,7 +35,11 @@ Use `.venv/bin/python` when invoking scripts outside an activated venv. Secrets 
 
 ## Architecture: one certify gate, one substrate (grid)
 
-The flow (see the mermaid diagram in `README.md`): `text -> LLM draws ASCII -> parse_freeform -> Level -> certify -> repair-or-ship -> oracle proof + metrics`. There is **no built-in agent** — the shipped artifact is the certified env plus the oracle's proof solution; the consumer (GI) supplies the policy. (The `agent/` policies were removed to `/archive/`.)
+The flow (see the mermaid diagram in `README.md`): `text -> LLM draws ASCII -> parse_freeform -> Level -> certify -> repair-or-ship -> oracle proof + metrics`. The shipped artifact is the certified env plus the oracle's proof solution; the consumer (GI) brings the policy that trains on it.
+
+**The oracle IS the reference agent** — it plays every world it certifies, and the proof GIF is that playthrough. But it reads code state, so `agent/` exists for policies that don't: `LLMPolicy` (the ASCII map) and `VisionPolicy` (the rendered frame, via `LLMClient.choose_vision`), both driven by `agent/loop.py::run_episode(engine_cls, level, policy, cfg)`. The contract is one method, `act(obs) -> Action` (`act(obs, frame)` for pixels). **`GreedyPolicy` is deliberately NOT restored** — it predates aim-shoot and ice/mud, so it never emits `AIM_*`/`FIRE` (0/12 ranged) and its BFS treats ice as plain floor while the engine slides, i.e. it can slide into lava; fixing it means reimplementing the oracle. Two measurement rules the policies enforce: **a fallback returns `WAIT` and is counted, never a hidden solver** (a rescued episode must not be scored on someone else's planner), and **`VisionPolicy` is never told its aim vector** — the aim ray is drawn, so reading it off the picture is the mouse-delta channel under test.
+
+For policies that aren't Python-importable (GI's isn't), `certgym/corpus/` + `/api/play/{catalog,new}` is the socket — see below.
 
 **Freeform is the only generator.** `generation/freeform.py::generate_and_certify_freeform` runs the loop: the model **draws** the level as ASCII (`FREEFORM_SYSTEM` prompt), `parse_freeform` turns it into a concrete `Level`, the very same `certify()` gate scores it, and on rejection a specific machine critique is fed back as the next conversation turn so the model revises its *own* previous draft (≤ `cfg.max_repairs`). `hybrid=True` runs `structural_repair` (connectivity/hazard fix) on each draft first so the model only has to fix load-bearing.
 
@@ -84,10 +95,13 @@ The composer stays **live and in-browser** (`certgym.js`'s own demo generator) s
 
 ## Testing
 
-The suite is **112 tests, deterministic, and runs with NO API key** — tests build `Level`s directly (via `materialize` from a hand-authored `EnvSpec`, or `parse_freeform`/ASCII) and never call the LLM. Two patterns make that work now that generation + requirement-extraction are LLM-only: (1) `certify(...)` is called **without a client**, so its coherence stage is recorded as *skipped*; (2) coherence *logic* is tested via `audit_coherence(..., dag=RequirementDAG(...))` with the requirements **injected directly**, and the certify→coherence *wiring* via a tiny fake extractor client (see `tests/test_coherence.py`).
+The suite is **388 tests, deterministic, and runs with NO API key** — tests build `Level`s directly (via `materialize` from a hand-authored `EnvSpec`, or `parse_freeform`/ASCII), load them from the committed corpus (`certgym/corpus/levels/*.txt`, re-read by the production `parse_freeform`), and never call the LLM. Two patterns make that work now that generation + requirement-extraction are LLM-only: (1) `certify(...)` is called **without a client**, so its coherence stage is recorded as *skipped*; (2) coherence *logic* is tested via `audit_coherence(..., dag=RequirementDAG(...))` with the requirements **injected directly**, and the certify→coherence *wiring* via a tiny fake extractor client (see `tests/test_coherence.py`).
 
 - `tests/test_core.py` — load-bearing invariants (determinism incl. the real-`t` round-trip, oracle soundness + witness replay, degeneracy rejection, per-mechanic correctness, staged quests, chase enemies, OPEN_DOOR/BOX_ON_TARGET win-semantics, the sparse-reward contract).
 - `tests/test_ranged.py` — grid aim-and-shoot (non-ranged byte-identity + 13-tuple snapshot, aim round-trip, oracle soundness + fresh-engine witness replay with real `AIM_*+FIRE`, unhittable⇒UNSOLVABLE, no-shoot⇒UNSOLVABLE + coherence SATISFIED via injected DAG, and the **DIFFERENTIAL ORACLE**).
-- `tests/test_floors.py` — ice-slide + mud-slow. `tests/test_coherence.py` — ablation verdicts on hand-built ASCII levels (injected DAG). `tests/test_freeform.py` — `parse_freeform` + `structural_repair`. `tests/test_theme.py`, `tests/test_usage.py`, `tests/test_web.py` (backend contracts + human-play round trip, no LLM).
+- `tests/test_floors.py` — ice-slide + mud-slow. `tests/test_coherence.py` — ablation verdicts on hand-built ASCII levels (injected DAG). `tests/test_freeform.py` — `parse_freeform` + `structural_repair`. `tests/test_theme.py`, `tests/test_usage.py`, `tests/test_web.py` (backend contracts + human-play round trip + the agent socket, no LLM).
+- `tests/test_corpus.py` — the 50 committed worlds: byte-equal round-trip, **witness replays on a fresh engine**, offline certify, `solution_len == len(witness)`. Note it **cannot** catch the packaging failure (an editable install resolves through the source tree; only a wheel build does — the test says so and carries the command).
+- `tests/test_agent.py` — the policy contract via fake clients: a broken client must **not** solve the level (fallback is `WAIT`, counted), vision is shown pixels and never the ascii map, the aim vector reaches the symbolic policy but **not** the vision one, the call budget stops the episode rather than letting a planner finish it.
+- `tests/test_shot_render.py` — the beam: `last_shot` never in `snapshot`/`dedup_key` (arity pins), clears on WAIT **and on a free aim tick**, non-ranged frames unchanged. `tests/test_metrics_table.py` — `agent_stats=None` must not crash `--batch`.
 
 (Archived with the knob path: `test_generation_coherence.py`, `test_requirements.py`, `test_library_sweep.py`, `test_report.py` — they tested the removed generators/pipelines.) Keep grids small in tests so search stays instant.
