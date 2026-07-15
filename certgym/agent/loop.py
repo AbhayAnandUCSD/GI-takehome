@@ -41,19 +41,30 @@ def run_episode(engine_cls, level: Level, policy, cfg: RunConfig) -> EpisodeResu
 
     last = None
     reason = "timeout"
-    for step in range(max(cap, 0)):
-        if step >= call_cap:
+    calls = 0
+    while len(actions) < cap:
+        if calls >= call_cap:
             # Cost guard. The archived loop let a hand-coded planner FINISH the episode from
             # here, which quietly meant a rescued run was scored partly on that planner rather
             # than on the policy. Stop instead, and say why: an unsolved episode is a result,
             # not something to paper over.
             reason = "budget"
             break
-        action = policy.act(state, engine.render()) if is_vision else policy.act(state)
-        last = engine.step(action)
-        actions.append(action)
-        state = last.obs
-        if last.done:
+        calls += 1
+        chosen = policy.act(state, engine.render()) if is_vision else policy.act(state)
+
+        # A policy may answer with ONE action or a BATCH. A batch is what aiming actually is:
+        # pointing at a target is `[aim…, FIRE]`, and aim verbs are free, so charging a
+        # separate model call per nudge would price a policy out of ever taking a shot. The
+        # HTTP surface has always accepted batches for this reason (server.py::play_step).
+        batch = list(chosen) if isinstance(chosen, (list, tuple)) else [chosen]
+        for action in batch:
+            last = engine.step(action)
+            actions.append(action)
+            state = last.obs
+            if last.done or len(actions) >= cap:
+                break
+        if last is not None and last.done:
             break
 
     success = engine.is_success()

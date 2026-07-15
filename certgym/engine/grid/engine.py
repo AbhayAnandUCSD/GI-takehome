@@ -744,6 +744,12 @@ class GridEngine(Engine):
             ],
             "aim": list(self.aim),
             "aim_max": lv.aim_max if self._has_ranged else None,
+            # The firing station. FIRE only connects while agent == turret, so a policy that
+            # cannot see this rule will fire into the void forever — the frame draws the
+            # turret, but a picture cannot explain the rule. The web UI is already handed
+            # this for the same reason (server.py::_play_view); an in-process policy gets it
+            # too. None <=> non-ranged.
+            "turret": list(self.turret) if self.turret is not None else None,
             "pickups": [
                 {"pos": list(p), "collected": i in self.pickups_collected}
                 for i, p in enumerate(lv.pickups)

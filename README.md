@@ -4,7 +4,7 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-112%20passing-2ea44f">
+  <img alt="tests" src="https://img.shields.io/badge/tests-379%20passing-2ea44f">
   <img alt="generation" src="https://img.shields.io/badge/generation-LLM%20freeform-c9a24a">
   <img alt="oracle" src="https://img.shields.io/badge/grid%20oracle-complete%20BFS-8a5cf6">
 </p>
@@ -22,10 +22,6 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 </tr>
 </table>
 
-<p align="center"><em>One command → a certified world, solved by the <b>proof oracle</b> (a complete BFS).<br>
-Left: a 2-axis <b>mouse-aim</b> dials in and fires across lava the agent cannot walk.<br>
-Right: it composes — a staged quest whose every mechanic the gate proved <b>load-bearing</b>.</em></p>
-
 ---
 
 ## 60-second start
@@ -39,19 +35,41 @@ git clone <this-repo> && cd GI-takehome
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
 echo "OPENAI_API_KEY=sk-..." > .env          # OpenAI by default; Grok via OPENAI_BASE_URL
-
-# one world, end to end — draw → certify → save the oracle's proof solution (GIF in outputs/)
-python -m certgym.cli --command "grab the key, dodge the lava, unlock the door, reach the exit"
-
-python -m certgym.cli --repl                  # type prompts, watch worlds get drawn + certified
-python -m certgym.cli --batch commands.txt --seeds 5   # the metrics run → outputs/metrics.md
-python -m certgym.web                         # local browser UI (same freeform pipeline)
-
-pytest -q                                     # 112 tests — deterministic, no API key needed
 ```
 
-Every run prints the ASCII layout + the 8-stage certify funnel and writes a **GIF of the oracle's certified proof solution**. The shipped artifact is the env + that proof — **you bring your own agent** to train on it.
+**Make a world** — the model draws it, the gate proves it, the oracle plays it:
 
+```bash
+certgym --command "grab the key, dodge the lava, unlock the door, reach the exit"
+#  prints  the ASCII layout + the 8-stage certify funnel (what passed, what it cost)
+#  writes  outputs/single_<slug>.gif  — the oracle's certified proof solution, played
+
+certgym --repl                               # same, but keep typing prompts
+```
+
+**Play a world** — 50 come certified in the box, so this needs no generation:
+
+```bash
+certgym-play --list                          # the 50 worlds + their proven-optimal tick counts
+certgym-play --world 25_a-floor-of-fire      # a vision LLM plays it, one frame at a time
+certgym-play --world 25_a-floor-of-fire --gif out.gif    # ...next to the oracle's proof
+```
+
+**Measure the yield** — how many raw LLM drawings survive the gate:
+
+```bash
+certgym --batch commands.txt --seeds 5
+#  writes  outputs/metrics.md      the FUNNEL: 20 drawings in -> N certified out, and
+#                                  exactly which stage killed the rest (unsolvable?
+#                                  cosmetic mechanic?). This is the supply story.
+#          outputs/records.json    per-env ledger
+#          outputs/rm_bridge/      (frame, state, event, action, reward) tuples per step
+```
+
+```bash
+python -m certgym.web                        # browser UI + the play API (no key needed to PLAY)
+pytest -q                                    # 379 tests — deterministic, no API key needed
+```
 ---
 
 ## How an environment is created
@@ -117,7 +135,40 @@ Describe a world in plain language; the model draws it and the gate certifies it
 
 `--batch commands.txt --seeds 5` runs the whole corpus through the gate and writes `outputs/metrics.md`: the certify **funnel** (how many drawings pass each stage), the **repair-lift** (extra envs saved by the conversational redraw), and **diversity** (mechanic coverage / distinct combos) — plus a GIF of each shipped env's oracle proof, a per-env ledger (`records.json`), and an `rm_bridge/` sample. This is the yield story: *given raw LLM drawings, how many become certified, trainable environments — and how varied are they.*
 
-Every shipped env carries the code-truth reward and the oracle's proof; there is **no built-in agent** — GI supplies the policy that learns on these worlds.
+Every shipped env carries the code-truth reward and the oracle's proof — and, because the reward is defined in code rather than judged from pixels, each run also drops an `rm_bridge/` sample: per-step `(frame, state, event, action, reward)` tuples pairing what a policy *sees* with what the code *knows*. That is the bridge to a reward model — train on the programmatic signal, apply it to pixels.
+
+---
+
+## Bring your own policy
+
+The oracle is the reference agent: it plays every world it certifies, and the proof GIF is that playthrough. But it reads code state, and yours won't — so the same worlds are reachable as **frames in, actions out**, with no key and no spend.
+
+<p align="center"><img src="web/assets/agent_vs_oracle.gif" width="88%"/></p>
+
+<p align="center"><em>One certified world, played twice. <b>Left:</b> the oracle's proof — complete BFS, optimal by construction.<br>
+<b>Right:</b> a vision policy that sees only the rendered frame and answers one action at a time — it matched the proof, 16 for 16.</em></p>
+
+```bash
+python -m certgym.web                      # no key needed — the play surface is free
+python examples/play_over_http.py          # a policy loop in ~70 stdlib-only lines
+```
+
+```bash
+curl -sXPOST localhost:8000/api/play/catalog -d '{}'                      # 50 certified worlds
+curl -sXPOST localhost:8000/api/play/new     -d '{"id":"11_a-lava-moat-…"}'  # -> session + solutionLen
+curl -sXPOST localhost:8000/api/play/step    -d '{"session":"…","actions":["up","aim_up","fire"]}'
+```
+
+Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** Nothing here imports `certgym`, so your policy can be any language, any model, any machine. In-process, it's one method:
+
+```python
+from certgym import corpus
+from certgym.agent import run_episode          # or just call engine.step() yourself
+
+result = run_episode(GridEngine, corpus.get(world_id).level, YourPolicy(), cfg)
+```
+
+`/api/play/new` serves only **pre-certified** worlds — the 50 in `certgym/corpus/`, the same ones the archive shows, committed as text and re-read by the same parser. `solutionLen` rides along: the oracle's **proven** optimum, so a policy can be scored against a real lower bound instead of a guess.
 
 ---
 
@@ -132,12 +183,16 @@ certgym/
   oracle/       grid_bfs.py (complete BFS) · base · result · registry
   checks/       pipeline.py (the 8-stage certify gate) · coherence.py (load-bearing ablation) · degeneracy
   requirements/ extract.py (command → requirement DAG via the LLM — the gate's answer-key)
-  recording/    recorder (reward-model tuples) · gif (the oracle's proof solution)
+  corpus/       levels/*.txt ← 50 certified worlds as text, no key needed · serialize.py
+  agent/        policy.py (LLMPolicy · VisionPolicy) · loop.py (run_episode) ← the socket
+  recording/    recorder (reward-model tuples) · gif (oracle proof · oracle-vs-agent side-by-side)
   metrics/      funnel · diversity · table
   pipeline/     run_batch.py (the metrics run)
-  web/          server.py (local UI + freeform /api) · __main__
-  cli.py
-scripts/        build_showcase.py (bakes the frontend's 50-world archive from the pool)
+  web/          server.py (local UI + freeform /api + the free /api/play/* socket) · __main__
+  cli.py        `certgym`       — generate (needs a key)
+  play_cli.py   `certgym-play`  — play a certified world (the harness needs no key)
+examples/       play_over_http.py (a policy loop in ~70 stdlib-only lines — imports no certgym)
+scripts/        build_showcase.py (bakes the 50-world archive) · build_corpus.py · build_agent_demo.py
 web/            the Book of Worlds frontend (deployed to Pages) · assets/ the baked worlds
 docs/           grid-features-reference.md
 ```

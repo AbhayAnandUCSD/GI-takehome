@@ -25,7 +25,12 @@ testpaths = ["tests"]
 norecursedirs = ["archive", ".venv", "outputs", "build", "dist"]
 
 [project.scripts]
+# Two commands, split by what they cost. `certgym` GENERATES — it needs an API key and
+# spends money drawing new levels. `certgym-play` only plays worlds that are already drawn
+# and certified, so the harness itself needs nothing; only the default vision policy wants
+# a key, and the whole point is that you replace it.
 certgym = "certgym.cli:main"
+certgym-play = "certgym.play_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["certgym*"]

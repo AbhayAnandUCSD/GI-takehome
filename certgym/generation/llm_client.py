@@ -153,27 +153,17 @@ class LLMClient:
                 last = e
         raise LLMError(f"chat failed after {max_retries + 1} tries: {last}")
 
-    def choose_vision(self, *, system: str, user: str, frame, options: List[str],
-                      schema_name: str = "vision_choice", max_retries: int = 2) -> str:
-        """Pick one of ``options`` from a RENDERED FRAME (+ text) — the vision-policy path.
+    def _vision_structured(self, *, system: str, user: str, frame, schema: Dict,
+                           schema_name: str, max_retries: int = 2) -> Dict:
+        """One strict-schema call over a RENDERED FRAME (+ text). Returns the parsed object.
 
-        ``frame`` is an (H, W, 3) uint8 array; it is sent as an inline PNG alongside ``user``.
-        The action is still enum-constrained via strict json_schema, so the reply is always legal.
+        ``frame`` is an (H, W, 3) uint8 array, sent as an inline PNG alongside ``user``.
         """
         if not self.available:
             raise LLMError("LLM unavailable (offline or no API key)")
         client = self._lazy()
-        schema = {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "reason": {"type": "string", "description": "one short clause of reasoning"},
-                "action": {"type": "string", "enum": list(options)},
-            },
-            "required": ["reason", "action"],
-        }
         last = None
-        for attempt in range(max_retries + 1):
+        for _ in range(max_retries + 1):
             try:
                 resp = client.chat.completions.create(
                     model=self.cfg.model,
@@ -191,14 +181,64 @@ class LLMClient:
                     **self._temp(0.3),
                 )
                 usage.record(self.cfg.model, getattr(resp, "usage", None))
-                out = json.loads(resp.choices[0].message.content)
-                act = out.get("action")
-                if act not in options:
-                    raise LLMError(f"model returned illegal option {act!r}")
-                return act
+                return json.loads(resp.choices[0].message.content)
             except Exception as e:  # noqa: BLE001
                 last = e
-        raise LLMError(f"vision choice failed after {max_retries + 1} tries: {last}")
+        raise LLMError(f"vision call failed after {max_retries + 1} tries: {last}")
+
+    def choose_vision(self, *, system: str, user: str, frame, options: List[str],
+                      schema_name: str = "vision_choice", max_retries: int = 2) -> str:
+        """Pick one of ``options`` from a RENDERED FRAME (+ text) — the vision-policy path.
+
+        The action is enum-constrained via strict json_schema, so the reply is always legal.
+        """
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "reason": {"type": "string", "description": "one short clause of reasoning"},
+                "action": {"type": "string", "enum": list(options)},
+            },
+            "required": ["reason", "action"],
+        }
+        out = self._vision_structured(system=system, user=user, frame=frame, schema=schema,
+                                      schema_name=schema_name, max_retries=max_retries)
+        act = out.get("action")
+        if act not in options:
+            raise LLMError(f"model returned illegal option {act!r}")
+        return act
+
+    def choose_vision_cell(self, *, system: str, user: str, frame, width: int, height: int,
+                           schema_name: str = "vision_cell", max_retries: int = 2):
+        """Ask WHICH CELL to point at, from a rendered frame. Returns ``(x, y)``.
+
+        This is the mouse. A policy aiming one ``AIM_*`` nudge at a time has an impossible
+        job: ``_raycast`` reduces the aim by gcd, so (2,1) and (4,2) are the same ray and
+        render identically — the aim's magnitude is not recoverable from the picture at all.
+        Asking the model to track that hidden integer across ~7 blind nudges, with no feedback
+        until FIRE, is not a hard task but an ill-posed one.
+
+        A human never has that problem: they point at the thing. Naming a cell is the same
+        act, and the caller converts it to the same ``AIM_*`` verbs the engine has always
+        taken. Bounded to the grid by an integer enum, so — exactly as with ``choose_vision``
+        — the reply is always legal.
+        """
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "reason": {"type": "string", "description": "one short clause of reasoning"},
+                "x": {"type": "integer", "enum": list(range(width))},
+                "y": {"type": "integer", "enum": list(range(height))},
+            },
+            "required": ["reason", "x", "y"],
+        }
+        out = self._vision_structured(system=system, user=user, frame=frame, schema=schema,
+                                      schema_name=schema_name, max_retries=max_retries)
+        try:
+            return (int(out["x"]), int(out["y"]))
+        except Exception as e:  # noqa: BLE001
+            raise LLMError(f"model returned a bad cell: {out!r}") from e
 
     def choose(self, *, system: str, user: str, options: List[str],
                schema_name: str = "choice") -> str:

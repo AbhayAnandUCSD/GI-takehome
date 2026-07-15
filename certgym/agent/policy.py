@@ -32,7 +32,8 @@ symbolic policy does get it: that is the control.
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+import math
+from typing import List, Optional, Tuple, Union
 
 from ..engine.types import Action
 
@@ -111,6 +112,53 @@ _VISION_SYSTEM = (
     "that makes progress on your current goal while avoiding lava and enemies. Answer with one "
     "of the offered actions."
 )
+
+
+# --------------------------------------------------------------------------- #
+# mouse -> aim. Ports of `aimFromDelta` / `aimVerbsTo` (web/certgym.js:131-155), the same
+# pair the browser uses to turn a human's click into aim verbs. Pure: no engine, no state,
+# no ground truth — which is exactly why they are safe to hand a policy. (Contrast
+# `GridEngine._best_hitting_aim`, which raycasts against the real walls and returns a
+# guaranteed hit: that is the ORACLE's geometry, and a policy calling it would be an aimbot.)
+# `tests/test_agent.py` pins these against the engine's own `_dial_seq` so the copies cannot
+# drift.
+# --------------------------------------------------------------------------- #
+def aim_from_delta(agent: Cell, cell: Cell, aim_max: int) -> Optional[Cell]:
+    """The cell you want to point at -> the integer aim the engine can hold.
+
+    Measured from the agent's CENTRE, then scaled so max(|ax|,|ay|) == aim_max. That puts
+    every aim on the square ring of radius aim_max — the finest angular resolution the ±1
+    dial can express — and makes (0,0) unreachable (`_raycast` rejects it). Magnitude is
+    free: the engine gcd-reduces the aim, so (5,3) and (5,3)-scaled fire the same ray.
+    None in the dead-zone (pointing at yourself), so the caller keeps its current aim.
+    """
+    k = max(1, int(aim_max))
+    vx = cell[0] - (agent[0] + 0.5)
+    vy = cell[1] - (agent[1] + 0.5)
+    m = max(abs(vx), abs(vy))
+    if not m > 1e-9:
+        return None
+
+    def cl(v: float) -> int:
+        # round-half-away-from-zero, matching JS Math.round(x) for the negatives too:
+        # JS rounds -0.5 to -0 (toward +inf), Python's round() goes to even. Neither
+        # matters on the ring (|v| >= 1 for the dominant axis), but be explicit.
+        r = math.floor(v + 0.5)
+        return max(-k, min(k, int(r)))
+
+    ax, ay = cl(vx * k / m), cl(vy * k / m)
+    return None if (ax == 0 and ay == 0) else (ax, ay)
+
+
+def dial_verbs(cur: Cell, target: Cell, aim_max: int) -> List[Action]:
+    """Current aim -> target aim, as FREE aim verbs. Computed arithmetically from
+    target-cur — never by stepping until the engine agrees, which would spin forever on a
+    target outside the clamp. Bounded by construction at <= 4*aim_max."""
+    k = max(1, int(aim_max))
+    dx = max(-k, min(k, int(target[0]))) - cur[0]
+    dy = max(-k, min(k, int(target[1]))) - cur[1]
+    return ([Action.AIM_RIGHT if dx > 0 else Action.AIM_LEFT] * abs(dx)
+            + [Action.AIM_DOWN if dy > 0 else Action.AIM_UP] * abs(dy))
 
 
 def _legal(state: dict) -> List[str]:
@@ -207,7 +255,7 @@ class VisionPolicy(_Policy):
         self._prev_pos: Optional[Cell] = None
         self._log: List[Tuple[str, Optional[bool]]] = []
 
-    def act(self, state: dict, frame=None) -> Action:
+    def act(self, state: dict, frame=None) -> Union[Action, List[Action]]:
         legal = _legal(state)
         cur = self._as_cell(state.get("agent"))
         # Resolve whether the PREVIOUS move actually moved us.
@@ -217,6 +265,15 @@ class VisionPolicy(_Policy):
 
         if frame is None:
             return self._fallback()
+
+        # Standing on the turret with a shot available? Then the question is not "which way
+        # do I nudge" — it is "what am I pointing at". Ask for a cell and dial to it, the way
+        # the page turns a human's click into verbs.
+        if self._can_shoot(state):
+            shot = self._shoot(state, frame)
+            if shot is not None:
+                return shot
+
         try:
             self.calls += 1
             choice = self.client.choose_vision(
@@ -226,6 +283,40 @@ class VisionPolicy(_Policy):
             return Action(str(choice))
         except Exception:  # noqa: BLE001
             return self._fallback()
+
+    @staticmethod
+    def _can_shoot(state: dict) -> bool:
+        """A shot only connects while standing ON the turret (`engine._fire`), which is the
+        same gate the oracle's shot macros use. Off it, firing is an inert no-op, so there is
+        nothing to ask about."""
+        turret = state.get("turret")
+        return bool(state.get("aim_max")) and turret is not None and \
+            tuple(state.get("agent") or ()) == tuple(turret)
+
+    def _shoot(self, state: dict, frame) -> Optional[List[Action]]:
+        """Ask where to shoot, then hand back [aim…, FIRE] — the exact verbs the engine has
+        always accepted. Returns None to fall through to a normal move (the model may
+        reasonably not want to shoot yet)."""
+        w, h = state.get("grid_size") or (0, 0)
+        agent, aim, k = tuple(state["agent"]), tuple(state.get("aim") or (1, 0)), state["aim_max"]
+        try:
+            self.calls += 1
+            cell = self.client.choose_vision_cell(
+                system=_VISION_SYSTEM,
+                user=("You are STANDING ON the turret, so a shot will connect now.\n"
+                      "Name the cell you want to shoot: the live switch — the RED CIRCLE with "
+                      "a dot in it, the one that has not been crossed out.\n"
+                      "Walls stop the ray; lava does NOT, so a switch across lava is a fine "
+                      "target. Columns are counted from 0 at the LEFT, rows from 0 at the TOP."),
+                frame=frame, width=int(w), height=int(h))
+        except Exception:  # noqa: BLE001
+            self.fallbacks += 1
+            return None
+        target = aim_from_delta(agent, cell, int(k))
+        if target is None:                      # pointed at itself — no aim to be had
+            return None
+        self._log.append((f"shoot at {cell}", None))
+        return dial_verbs(aim, target, int(k)) + [Action.FIRE]
 
     @staticmethod
     def _as_cell(v) -> Optional[Cell]:

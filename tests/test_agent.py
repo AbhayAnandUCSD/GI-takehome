@@ -24,9 +24,10 @@ RANGED = next(c for c in corpus.load_corpus() if c.level.is_ranged())
 class _Scripted:
     """Replays a fixed action list, then WAITs. Records what it was shown."""
 
-    def __init__(self, actions=(), raises=False):
+    def __init__(self, actions=(), raises=False, cell=None):
         self._actions = list(actions)
         self._raises = raises
+        self.cell = cell
         self.seen_user = []
         self.seen_system = []
         self.seen_frames = []
@@ -48,6 +49,16 @@ class _Scripted:
     def choose_vision(self, *, system, user, frame, options, schema_name="vision_choice"):
         self.seen_frames.append(frame)
         return self._next(system, user, options)
+
+    def choose_vision_cell(self, *, system, user, frame, width, height,
+                           schema_name="vision_cell"):
+        self.seen_frames.append(frame)
+        self.seen_user.append(user)
+        if self._raises:
+            raise RuntimeError("provider exploded")
+        if self.cell is None:
+            raise RuntimeError("no cell scripted")
+        return self.cell
 
 
 def test_the_oracle_witness_replayed_by_a_policy_wins():
@@ -166,3 +177,152 @@ def test_the_vision_prompt_does_not_call_mud_an_enemy():
     assert "dark shapes" not in _VISION_SYSTEM.lower()
     assert "mud" in _VISION_SYSTEM.lower() and "ice" in _VISION_SYSTEM.lower()
     assert "aiming" in _VISION_SYSTEM.lower(), "the drawn aim ray must be explained"
+
+
+# --------------------------------------------------------------------------- #
+# mouse -> aim: the ports must not drift from the engine or the browser        #
+# --------------------------------------------------------------------------- #
+def test_dial_verbs_agrees_with_the_engine_for_every_aim_pair():
+    """DIFFERENTIAL: `dial_verbs` is a policy-side copy of the engine's own `_dial_seq`. Two
+    implementations of the same arithmetic will drift eventually — so pin them against each
+    other over the WHOLE aim box, not a sample."""
+    from certgym.agent.policy import dial_verbs
+
+    K = 5
+    for cx in range(-K, K + 1):
+        for cy in range(-K, K + 1):
+            for tx in range(-K, K + 1):
+                for ty in range(-K, K + 1):
+                    mine = dial_verbs((cx, cy), (tx, ty), K)
+                    theirs = GridEngine._dial_seq((cx, cy), (tx, ty))
+                    assert mine == theirs, f"({cx},{cy})->({tx},{ty}): {mine} != {theirs}"
+
+
+def test_dialling_actually_lands_on_the_requested_aim_and_costs_no_time():
+    """The verbs must drive the REAL engine onto the aim we asked for — and aiming is free,
+    so the clock must not move. (If this drifted, a policy would fire at the wrong angle and
+    never know why.)"""
+    from certgym.agent.policy import dial_verbs
+
+    for target in [(5, 0), (-5, 0), (0, 5), (0, -5), (5, 3), (-2, 5), (5, 5), (-5, -5)]:
+        eng = GridEngine.instantiate(RANGED.level)
+        eng.reset()
+        t0 = eng.t
+        for a in dial_verbs(tuple(eng.aim), target, RANGED.level.aim_max):
+            eng.step(a)
+        assert tuple(eng.aim) == target, f"wanted {target}, landed {eng.aim}"
+        assert eng.t == t0, "aiming must cost no time"
+
+
+def test_aim_from_delta_lands_on_the_ring_and_never_zero():
+    """Every direction normalises onto the ring of radius aim_max — the finest angular
+    resolution the dial can express — and (0,0) is unreachable, which matters because
+    `_raycast` rejects a zero aim outright (it would be a silent dud)."""
+    import math
+
+    from certgym.agent.policy import aim_from_delta
+
+    K, agent = 5, (7, 7)
+    for deg in range(360):
+        r = math.radians(deg)
+        cell = (agent[0] + 0.5 + 6 * math.cos(r), agent[1] + 0.5 + 6 * math.sin(r))
+        aim = aim_from_delta(agent, cell, K)
+        assert aim is not None, deg
+        assert aim != (0, 0), deg
+        assert max(abs(aim[0]), abs(aim[1])) == K, f"{deg}deg -> {aim} is off the ring"
+
+
+def test_aim_from_delta_dead_zone():
+    """Pointing at yourself yields None so the caller keeps its aim — never (0,0)."""
+    from certgym.agent.policy import aim_from_delta
+
+    assert aim_from_delta((3, 3), (3.5, 3.5), 5) is None
+
+
+def test_pointing_at_the_switch_hits_it():
+    """End to end, the property that matters: from the turret, name the switch's cell, run it
+    through the same conversion the browser uses for a human click, and the shot connects."""
+    from certgym.agent.policy import aim_from_delta, dial_verbs
+    from certgym.engine.types import Event
+
+    c = RANGED
+    eng = GridEngine.instantiate(c.level)
+    eng.reset()
+    # Walk the witness up to the tick before it fires, so we are standing on the turret.
+    for a in c.witness:
+        if a == Action.FIRE:
+            break
+        eng.step(a)
+    assert tuple(eng.agent) == tuple(eng.turret), "fixture: should be on the turret by now"
+
+    switch = c.level.switches[0].pos
+    aim = aim_from_delta(tuple(eng.agent), switch, c.level.aim_max)
+    assert aim is not None
+    for v in dial_verbs(tuple(eng.aim), aim, c.level.aim_max):
+        eng.step(v)
+    sr = eng.step(Action.FIRE)
+    assert sr.event == Event.SHOOT, "pointing at the switch and firing must hit it"
+    assert ("s", 0) in eng.neutralized
+
+
+def test_a_policy_may_answer_with_a_batch():
+    """Aiming IS a batch — `[aim…, FIRE]`. Charging a model call per free nudge would price a
+    policy out of ever taking a shot, so run_episode applies a list in order."""
+    class _Batcher:
+        def act(self, state):
+            return [Action.AIM_UP, Action.AIM_UP, Action.WAIT]
+
+    r = run_episode(GridEngine, RANGED.level, _Batcher(), RunConfig())
+    assert r.steps >= 3 and r.actions[:3] == [Action.AIM_UP, Action.AIM_UP, Action.WAIT]
+
+
+def test_the_observation_tells_a_policy_where_the_turret_is():
+    """FIRE only connects while standing on it. The frame draws the turret, but a picture
+    cannot explain the rule — so the observation carries it, exactly as the web UI is
+    already handed it."""
+    ranged = GridEngine.instantiate(RANGED.level).reset()
+    assert ranged["turret"] == list(RANGED.level.turret)
+    plain = GridEngine.instantiate(PLAIN.level).reset()
+    assert plain["turret"] is None, "a non-ranged level has no firing station"
+
+
+def test_vision_on_the_turret_asks_where_to_shoot_and_emits_the_verbs():
+    """The mouse. Standing on the turret, the model is asked WHICH CELL to shoot rather than
+    which way to nudge — because the aim's magnitude is not recoverable from the frame at all
+    (`_raycast` gcd-reduces it, so (2,1) and (4,2) draw the same ray). It answers with a cell;
+    the policy converts to the exact AIM_*/FIRE verbs the engine has always taken."""
+    c = RANGED
+    eng = GridEngine.instantiate(c.level)
+    state = eng.reset()
+    for a in c.witness:                       # walk to the turret
+        if a == Action.FIRE:
+            break
+        state = eng.step(a).obs
+    assert tuple(eng.agent) == tuple(eng.turret)
+
+    switch = c.level.switches[0].pos
+    p = VisionPolicy(_Scripted(cell=(switch[0], switch[1])))
+    out = p.act(state, frame=eng.render())
+
+    assert isinstance(out, list), "a shot is a batch: [aim…, FIRE]"
+    assert out[-1] == Action.FIRE
+    assert all(a.value.startswith("aim_") for a in out[:-1])
+    assert p.fallbacks == 0
+
+    for a in out:                              # and it must actually connect
+        sr = eng.step(a)
+    assert sr.event.value == "shoot"
+    assert ("s", 0) in eng.neutralized
+
+
+def test_vision_off_the_turret_is_never_asked_where_to_shoot():
+    """Off the turret a shot is inert, so there is nothing to ask about — the model should be
+    picking a move to get there, not aiming into the void."""
+    c = RANGED
+    state = GridEngine.instantiate(c.level).reset()
+    assert tuple(state["agent"]) != tuple(state["turret"])
+    client = _Scripted([Action.UP.value], cell=(1, 1))
+    p = VisionPolicy(client)
+    out = p.act(state, frame=GridEngine.instantiate(c.level).render())
+    assert not isinstance(out, list), "should be a plain move, not a shot batch"
+    assert not any("Name the cell" in u for u in client.seen_user)
