@@ -1,0 +1,14 @@
+```
+###############
+#@....#......##
+#.###.#.####.##
+#...#.#......##
+#.##..#.####.##
+#b..#..B.....G#
+#.#######.###.#
+#.....#.......#
+#.###.#.#####.#
+#.....#.......#
+###############
+```
+{"id": "24_press-the-hidden-button-that-unlocks-the-way", "command": "press the hidden button that unlocks the way out", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 180, "witness": ["down", "down", "down", "down", "up", "up", "up", "up", "right", "right", "right", "right", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right"], "stages": [["press_button"], ["reach_goal"]]}

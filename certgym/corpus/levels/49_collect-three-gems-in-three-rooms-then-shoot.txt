@@ -1,0 +1,14 @@
+```
+###############
+#SL..#....#..G#
+###.#....|...##
+#....#....#####
+#.*..#.*..#...#
+#....#....#.*.#
+#....#....#...#
+#....#....#...#
+#.............#
+#@............#
+###############
+```
+{"id": "49_collect-three-gems-in-three-rooms-then-shoot", "command": "collect three gems in three rooms, then shoot the switch to escape", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "up", "up", "up", "up", "right", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "up", "up", "up", "right", "down", "down", "down", "left", "left", "left", "up", "up", "up", "up", "left", "left", "up", "up", "aim_left", "aim_left", "aim_left", "aim_left", "aim_left", "aim_up", "fire", "right", "right", "right", "right", "up", "right", "right"], "stages": [["collect_all"], ["shoot_target"], ["reach_goal"]]}

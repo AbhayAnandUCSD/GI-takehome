@@ -1,0 +1,14 @@
+```
+###############
+#@.....#.....*#
+#.###.#.#.###.#
+#...#.#.#...#.#
+###.#.#.###.#.#
+#*..#...#...#.#
+#.#######.###.#
+#.....#.....#*#
+#.###.#.###.#.#
+#...*.........#
+###############
+```
+{"id": "33_pick-up-every-crystal-in-the-cavern", "command": "pick up every crystal in the cavern", "seed": 42, "objective": "collect_all", "count": null, "horizon": 200, "witness": ["down", "down", "right", "right", "down", "down", "left", "left", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "up", "up", "up", "up", "up", "up", "up", "up"]}

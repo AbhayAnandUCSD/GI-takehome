@@ -1,0 +1,14 @@
+```
+###############
+#@...#....#...#
+#....#....#...#
+#....#....#...#
+#....#....#...#
+#....D....R...#
+#....#....#...#
+#....#....#...#
+#....#....#...#
+#k...#...j#...#
+###############
+```
+{"id": "31_a-vault-with-two-doors-each-needing-its-own", "command": "a vault with two doors, each needing its own key", "seed": 42, "objective": "open_door", "count": null, "horizon": 160, "witness": ["down", "down", "down", "down", "down", "down", "down", "down", "up", "up", "up", "up", "right", "right", "right", "right", "right", "down", "down", "down", "down", "right", "right", "right", "up", "up", "up", "up", "right"]}

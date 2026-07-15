@@ -1,0 +1,14 @@
+```
+###############
+#@......#######
+#######.#######
+#######.#######
+#######.#######
+#######E#######
+#######.#######
+######..#######
+#######......G#
+###############
+###############
+```
+{"id": "20_a-compact-maze-with-a-single-patrolling-enem", "command": "a compact maze with a single patrolling enemy", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 180, "witness": ["up", "right", "right", "right", "right", "right", "right", "down", "down", "down", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right"]}

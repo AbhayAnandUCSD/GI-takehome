@@ -1,0 +1,16 @@
+```
+###############
+#.............#
+#.............#
+#.............#
+#.............#
+#.............#
+#@.....C.....G#
+#.............#
+#.............#
+#.............#
+#.............#
+#.............#
+###############
+```
+{"id": "21_a-robber-hunts-you-through-the-maze-to-the-e", "command": "a robber hunts you through the maze to the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "up", "up", "up", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "down", "down", "right", "right", "right", "right"]}

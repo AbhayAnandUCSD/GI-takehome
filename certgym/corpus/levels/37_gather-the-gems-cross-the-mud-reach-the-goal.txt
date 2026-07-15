@@ -1,0 +1,14 @@
+```
+###############
+#@....#...*...#
+#.###.#.#####.#
+#...#.#.....#.#
+###.#.#####.#.#
+#*..#.....#.#.#
+#.#######.#.#.#
+#.......#.%...#
+#.#####.#.###.#
+#.....*...#..G#
+###############
+```
+{"id": "37_gather-the-gems-cross-the-mud-reach-the-goal", "command": "gather the gems, cross the mud, reach the goal", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "right", "right", "down", "down", "left", "left", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "up", "up", "right", "right", "right", "right", "up", "up", "up", "up", "up", "up", "left", "left", "left", "right", "right", "right", "down", "down", "down", "down", "down", "down", "down", "down"], "stages": [["collect_all"], ["reach_goal"]]}

@@ -1,0 +1,14 @@
+```
+###############
+#@..........t.#
+#############.#
+#.............#
+#.#############
+#.............#
+#############.#
+#.............#
+#.#############
+#i............#
+###############
+```
+{"id": "40_haul-the-canister-to-the-drop-point", "command": "haul the canister to the drop point", "seed": 42, "objective": "pick_and_place", "count": null, "horizon": 200, "witness": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "down", "down", "up", "up", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "up", "up", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "up", "up", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "up", "up", "left"]}

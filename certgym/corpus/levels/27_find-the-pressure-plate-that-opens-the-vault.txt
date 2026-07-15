@@ -1,0 +1,14 @@
+```
+###############
+#@.....#......#
+#.######......#
+#....b.#......#
+#.######......#
+#......B......#
+#.######......#
+#.######......#
+#.######....G.#
+#.######......#
+###############
+```
+{"id": "27_find-the-pressure-plate-that-opens-the-vault", "command": "find the pressure plate that opens the vault door", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["down", "down", "right", "right", "right", "right", "left", "left", "left", "left", "down", "down", "right", "right", "right", "right", "right", "right", "right", "down", "down", "down", "right", "right", "right", "right"], "stages": [["press_button"], ["reach_goal"]]}

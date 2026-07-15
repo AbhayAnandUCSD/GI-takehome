@@ -1,0 +1,14 @@
+```
+###############
+#@....#########
+#.....#########
+#......E....k##
+#.....#########
+#.....#########
+#.....D......G#
+#.....#########
+#.....#########
+#.....#########
+###############
+```
+{"id": "34_a-guard-patrols-the-corridor-guarding-the-ke", "command": "a guard patrols the corridor guarding the key to the exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "left", "left", "left", "left", "left", "left", "left", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right"]}

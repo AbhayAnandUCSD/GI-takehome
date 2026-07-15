@@ -1,0 +1,14 @@
+```
+###############
+#.......#.....#
+#.#####.#.###.#
+#.#.....#...#.#
+#.#.b.#.#.###.#
+#.#####.#.....#
+#.@.....B....G#
+#.#####.#.#####
+#.......#.....#
+#.#######.#####
+###############
+```
+{"id": "26_a-pressure-plate-opens-the-sealed-gate-to-th", "command": "a pressure plate opens the sealed gate to the goal", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["right", "right", "right", "right", "right", "up", "up", "up", "left", "left", "down", "left", "up", "right", "right", "right", "down", "down", "down", "right", "right", "right", "right", "right", "right"], "stages": [["press_button"], ["reach_goal"]]}

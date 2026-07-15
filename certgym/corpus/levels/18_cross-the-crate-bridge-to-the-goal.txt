@@ -1,0 +1,14 @@
+```
+###############
+#.########....#
+#.########.##.#
+#.......##.##.#
+#@.....x...##G#
+#######.#######
+###############
+###############
+###############
+###############
+###############
+```
+{"id": "18_cross-the-crate-bridge-to-the-goal", "command": "cross the crate bridge to the goal", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["up", "right", "right", "right", "right", "right", "right", "down", "right", "right", "right", "up", "up", "up", "right", "right", "right", "down", "down", "down"]}

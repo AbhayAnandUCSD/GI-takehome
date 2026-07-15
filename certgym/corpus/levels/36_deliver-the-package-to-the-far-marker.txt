@@ -1,0 +1,14 @@
+```
+###############
+###########..i#
+###########.###
+#######.....###
+#######.#######
+#......@#######
+#.#############
+#.....#########
+#####.#########
+#####........t#
+###############
+```
+{"id": "36_deliver-the-package-to-the-far-marker", "command": "deliver the package to the far marker", "seed": 42, "objective": "pick_and_place", "count": null, "horizon": 200, "witness": ["up", "up", "right", "right", "right", "right", "up", "up", "right", "right", "left", "left", "down", "down", "left", "left", "left", "left", "down", "down", "left", "left", "left", "left", "left", "left", "down", "down", "right", "right", "right", "right", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right"]}

@@ -1,0 +1,12 @@
+```
+#############
+#@....#.....#
+#.#####.###.#
+#.#...#.#...#
+#.#...#.#.#.#
+#.#..p#.#..G#
+#.###.#.###.#
+#.....#P....#
+#############
+```
+{"id": "14_a-portal-is-the-sole-way-into-the-sealed-vau", "command": "a portal is the sole way into the sealed vault", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["down", "down", "down", "down", "down", "down", "right", "right", "right", "right", "up", "up", "right", "right", "right", "right", "up", "up"]}

@@ -1,0 +1,9 @@
+```
+#############
+#S#.........#
+#L#.........#
+#.#.........#
+#@.....|...G#
+#############
+```
+{"id": "43_shoot-the-switch-across-the-chasm-to-open-th", "command": "shoot the switch across the chasm to open the sealed exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "aim_left", "aim_up", "fire", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["reach_goal"]]}

@@ -1,0 +1,14 @@
+```
+###############
+#@....L....#G.#
+#.....L....D..#
+#.....L....#..#
+#.....L..k.#..#
+#...........#.#
+#...........#.#
+#...........#.#
+#...........#.#
+#...........#.#
+###############
+```
+{"id": "15_hot-coals-block-the-hall-to-the-vault", "command": "hot coals block the hall to the vault", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "up", "right", "right", "up", "up", "right", "right", "right", "up"]}

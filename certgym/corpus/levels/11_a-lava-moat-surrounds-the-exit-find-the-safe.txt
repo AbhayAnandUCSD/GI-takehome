@@ -1,0 +1,14 @@
+```
+###############
+#@............#
+#.............#
+#....LLLLL....#
+#....L...L....#
+#....L.G.L....#
+#....L...L....#
+#....LL.LL....#
+#.............#
+#.............#
+###############
+```
+{"id": "11_a-lava-moat-surrounds-the-exit-find-the-safe", "command": "a lava moat surrounds the exit, find the safe crossing", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 120, "witness": ["down", "down", "down", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "up", "up", "up"]}

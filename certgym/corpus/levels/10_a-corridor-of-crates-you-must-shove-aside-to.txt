@@ -1,0 +1,12 @@
+```
+###############
+###############
+###############
+#####.####.####
+#@...x....x..G#
+####..###..####
+###############
+###############
+###############
+```
+{"id": "10_a-corridor-of-crates-you-must-shove-aside-to", "command": "a corridor of crates you must shove aside to reach the goal", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 120, "witness": ["right", "right", "right", "down", "right", "up", "right", "right", "right", "right", "down", "right", "up", "right", "right", "right"]}

@@ -1,0 +1,14 @@
+```
+################
+#..............#
+#..............#
+#..............#
+#..............#
+#@.....C......G#
+#..............#
+#..............#
+#..............#
+#..............#
+################
+```
+{"id": "22_a-chaser-hunts-you-across-an-open-field", "command": "a chaser hunts you across an open field", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["up", "up", "up", "up", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "down", "down", "right", "right", "right", "right", "right"]}

@@ -1,0 +1,14 @@
+```
+###############
+#......#S#.#..#
+#......#L#.#..#
+#@.....#L#.#..#
+#......#L#.#G.#
+#......#L#.#..#
+#..........|..#
+#..........#..#
+#..........#..#
+#..........#..#
+###############
+```
+{"id": "48_the-switch-sits-across-a-lava-moat-shoot-it", "command": "the switch sits across a lava moat, shoot it to unseal the door", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["down", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "aim_left", "aim_left", "aim_up", "aim_up", "aim_up", "aim_up", "aim_up", "fire", "up", "up", "right", "right", "right", "up", "up"], "stages": [["shoot_target"], ["reach_goal"]]}

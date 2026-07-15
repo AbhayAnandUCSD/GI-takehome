@@ -1,0 +1,14 @@
+```
+###############
+#@....#....*..#
+#.###.#.#####.#
+#...#.#...#...#
+#.#.#.#.###.#.#
+#k..#.D.....#.#
+#.###.#.###.#.#
+#...#.#...#...#
+#.###.#.###.#.#
+#.....#..*...*#
+###############
+```
+{"id": "35_collect-all-the-loot-dotted-around-the-vault", "command": "collect all the loot dotted around the vault", "seed": 42, "objective": "collect_all", "count": null, "horizon": 180, "witness": ["down", "down", "down", "down", "up", "up", "up", "up", "right", "right", "right", "right", "down", "down", "down", "down", "right", "right", "down", "down", "down", "down", "right", "right", "right", "right", "right", "right", "up", "up", "up", "up", "up", "up", "up", "up", "left", "left"]}

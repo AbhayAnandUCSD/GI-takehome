@@ -1,0 +1,14 @@
+```
+#############
+#.....G.....#
+#...........#
+#.LLLLLLLLL.#
+#...........#
+#.#########.#
+#...........#
+#.#########.#
+#...........#
+#.....@.....#
+#############
+```
+{"id": "01_cross-from-the-south-gate-to-the-north-exit", "command": "cross from the south gate to the north exit", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 160, "witness": ["up", "left", "left", "left", "left", "left", "up", "up", "up", "up", "up", "up", "up", "right", "right", "right", "right", "right"]}

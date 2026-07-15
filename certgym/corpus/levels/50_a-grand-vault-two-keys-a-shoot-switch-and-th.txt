@@ -1,0 +1,16 @@
+```
+#S...........k#
+#.#############
+#.#############
+#@#############
+#.###....######
+#.###.#########
+#.........D...#
+#############.#
+#############.#
+#........R.j..#
+#.#############
+#...*....|..G.#
+###############
+```
+{"id": "50_a-grand-vault-two-keys-a-shoot-switch-and-th", "command": "a grand vault: two keys, a shoot-switch, and the loot, then escape", "seed": 42, "objective": "reach_goal", "count": null, "horizon": 200, "witness": ["up", "up", "up", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "down", "down", "down", "down", "down", "down", "aim_left", "aim_up", "fire", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "down", "down", "down", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "left", "down", "down", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right"], "stages": [["shoot_target"], ["collect_all"], ["reach_goal"]], "turret": [1, 6], "keys": [[11, 9, 1], [13, 0, 0]]}
