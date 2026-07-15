@@ -149,10 +149,28 @@ The oracle is the reference agent: it plays every world it certifies, and the pr
 <p align="center"><em>One certified world, played twice. <b>Left:</b> the oracle's proof — complete BFS, optimal by construction.<br>
 <b>Right:</b> a vision policy that sees only the rendered frame and answers one action at a time — it matched the proof, 16 for 16.</em></p>
 
-```bash
-python -m certgym.web                      # no key needed — the play surface is free
-python examples/play_over_http.py          # a policy loop in ~70 stdlib-only lines
+**A policy is any object with `act()`.** No base class, no registry, nothing to import from us:
+
+```python
+# mypolicy.py
+class MyPolicy:
+    def act(self, obs, frame):        # frame = (H,W,3) uint8 — drop it for the symbolic obs
+        return "up"                   # any of obs["legal_actions"]
 ```
+
+```bash
+certgym-play --world 25_a-floor-of-fire --policy mypolicy:MyPolicy
+#  world  : a floor of fire pits between you and the goal
+#  oracle : 24 ticks (proven optimal)
+#  policy : mypolicy:MyPolicy reading rendered frames
+#  ran out of time in 120 steps          <- that stub always walks up. yours won't.
+```
+
+Drop the `--policy` flag and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum.** It's there to show the socket works end to end with a real vision model, not because it's the product.
+
+No API key: the harness never calls a model to run *yours*. Whether you get pixels is decided by your own signature. `certgym-play --list` shows the 50 worlds; `--gif out.gif` saves your run beside the oracle's proof.
+
+**Not Python?** The same loop is plain JSON over HTTP — `python -m certgym.web`, then:
 
 ```bash
 curl -sXPOST localhost:8000/api/play/catalog -d '{}'          # -> 50 certified worlds
@@ -162,16 +180,9 @@ curl -sXPOST localhost:8000/api/play/reset -d '{"session":"…"}'          # -> 
 curl -sXPOST localhost:8000/api/play/step  -d '{"session":"…","actions":["up","aim_up","fire"]}'
 ```
 
-Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** Nothing here imports `certgym`, so your policy can be any language, any model, any machine. In-process, it's one method:
+Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** `examples/play_over_http.py` is that loop in ~70 stdlib-only lines, importing nothing from `certgym` — so your policy can be any language, any model, any machine.
 
-```python
-from certgym import corpus
-from certgym.agent import run_episode          # or just call engine.step() yourself
-
-result = run_episode(GridEngine, corpus.get(world_id).level, YourPolicy(), cfg)
-```
-
-`/api/play/new` serves only **pre-certified** worlds — the 50 in `certgym/corpus/`, the same ones the archive shows, committed as text and re-read by the same parser. `solutionLen` rides along: the oracle's **proven** optimum, so a policy can be scored against a real lower bound instead of a guess.
+Both paths serve only **pre-certified** worlds — the 50 in `certgym/corpus/`, the same ones the archive shows, committed as text and re-read by the same parser. `solutionLen` rides along: the oracle's **proven** optimum, so you can score against a real lower bound instead of a guess.
 
 ---
 
