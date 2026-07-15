@@ -83,7 +83,10 @@
                     <span style="{{ dotStyle }}"></span>
                     <span style="font-family:Cinzel, serif; font-size:13px; font-weight:600; letter-spacing:.16em; text-transform:uppercase; color:#6b4a1e;">the world</span>
                   </div>
-                  <span style="font-size:11px; color:#8a6a34; font-variant-numeric:tabular-nums; letter-spacing:.02em;">{{ meta }}</span>
+                  <div style="display:flex; align-items:center; gap:11px;">
+                    <span style="{{ hudStyle }}">{{ hudText }}</span>
+                    <span style="font-size:11px; color:#8a6a34; font-variant-numeric:tabular-nums; letter-spacing:.02em;">{{ meta }}</span>
+                  </div>
                 </div>
                 <div style="position:relative; display:flex; align-items:center; justify-content:center; height:452px; max-height:60vw; padding:20px;">
                   <div style="{{ emptyStyle }}">
@@ -98,10 +101,21 @@
                     </div>
                     <div style="font-family:'Cormorant Garamond', serif; font-size:18px; font-style:italic; color:#7a5a2a;">{{ busyLabel }}</div>
                   </div>
+                  <!-- win / death / the clock running out -->
+                  <div style="{{ bannerStyle }}">
+                    <div style="{{ bannerTitleStyle }}">{{ bannerTitle }}</div>
+                    <div style="{{ bannerBodyStyle }}">{{ bannerBody }}</div>
+                    <button type="button" onClick="{{ onRestart }}" style="{{ bannerBtnStyle }}"><i class="ph ph-arrow-counter-clockwise" style="font-size:14px;"></i>Restart — R</button>
+                  </div>
                 </div>
               </div>
             </div>
             <div style="position:absolute; inset:9px; border:1.5px solid #c69a3f; border-radius:6px; box-shadow:inset 0 0 12px rgba(198,154,63,.25); pointer-events:none; z-index:4;"></div>
+          </div>
+          <!-- take the controls / how to use them -->
+          <div style="text-align:center;">
+            <div style="{{ playCtaStyle }}" onClick="{{ onPlayCta }}"><i class="ph ph-play" style="font-size:12px;"></i>Play this realm — press Space</div>
+            <div style="{{ legendStyle }}">{{ legendText }}</div>
           </div>
         </div>
       </div>
@@ -214,6 +228,9 @@ class Component extends DCLogic {
       askOpen: false,      // the "what can I ask for?" disclosure
       busy: false,         // conjuring — the parchment shows its loading state
       busyLabel: "",
+      mode: "replay",      // "replay" = watch the oracle's proof | "play" = you have the controls
+      hud: null,           // {t, horizon, stage, nStages, ranged} while playing
+      outcome: null,       // null | "win" | "dead" | "timeout"
     };
     this._leaves = {};
   }
@@ -238,6 +255,9 @@ class Component extends DCLogic {
     // and we stay in-browser; served by `python -m certgym.web` it lights up.
     this.probeBackend();
     this.loadManifests();
+    // Bound ONCE, on window — not in the ref, which React re-invokes on every render.
+    this._onKeyDown = (e) => this.onPlayKey(e);
+    window.addEventListener("keydown", this._onKeyDown);
   }
 
   // The two baked manifests. The book waits for its own (the pages ARE the manifest);
@@ -272,6 +292,17 @@ class Component extends DCLogic {
   componentWillUnmount() {
     clearTimeout(this._t); clearTimeout(this._t2); clearTimeout(this._t3); clearTimeout(this._t4);
     if (this._go) { window.removeEventListener("wheel", this._go); window.removeEventListener("keydown", this._go); window.removeEventListener("touchmove", this._go); }
+    if (this._onKeyDown) window.removeEventListener("keydown", this._onKeyDown);
+    if (this._boundCanvas) {
+      this._boundCanvas.removeEventListener("mousemove", this._onCanvasMove);
+      this._boundCanvas.removeEventListener("mousedown", this._onCanvasDown);
+      this._boundCanvas.removeEventListener("contextmenu", this._onCanvasCtx);
+      this._boundCanvas = null;
+    }
+    if (this._play) {
+      if (this._play.raf) cancelAnimationFrame(this._play.raf);
+      if (this._play.aimTimer) clearTimeout(this._play.aimTimer);
+    }
     this.stopLoop();
   }
 
@@ -498,7 +529,11 @@ class Component extends DCLogic {
       const chips = this.mechanicChips(j);
       const meta = j.width + "×" + j.height + " · " + (j.mechanics && j.mechanics.length ? j.mechanics.length + " mechanics" : "grid")
         + (j.solveSuccess ? " · ✓ certified · solved in " + j.solutionLen : " · unsolved");
-      this.setState({ busy: false, prompt, chips, meta, hasWorld: true }, () => this.animateFrames(j.solveFrames || []));
+      this._llm = { session: j.session, frames: j.solveFrames || [], W: j.width, H: j.height, solutionLen: j.solutionLen };
+      this._last = null;                    // the LLM level lives server-side, not here
+      this._epoch = (this._epoch || 0) + 1;
+      this.setState({ busy: false, prompt, chips, meta, hasWorld: true, mode: "replay", outcome: null, hud: null },
+        () => this.animateFrames(j.solveFrames || []));
     }).catch((e) => this.setState({ busy: false, meta: "server error: " + e }));
   }
 
@@ -518,15 +553,21 @@ class Component extends DCLogic {
   animateFrames(frames) {
     const c = this.screenCanvas;
     if (!c || !frames.length) return;
+    // _runFrames is deferred to the first PNG's decode. Press Space before that lands and
+    // the replay interval would start ON TOP of play mode, both fighting for the canvas.
+    // The epoch pins this call to the world it was made for.
+    const ep = this._epoch;
     const imgs = frames.map((src) => { const im = new Image(); im.src = src; return im; });
     const first = imgs[0];
+    const guard = (fn) => () => { if (ep === this._epoch && this.state.mode !== "play") fn(); };
     const draw = (im) => {
       const maxPx = 560, W = im.naturalWidth || 512, H = im.naturalHeight || 512;
       const scale = Math.min(maxPx / W, maxPx / H, 1) || 1;
       c.width = W; c.height = H; c.style.width = (W * scale) + "px"; c.style.height = (H * scale) + "px";
       c.getContext("2d").drawImage(im, 0, 0);
     };
-    if (!first.complete) first.onload = () => this._runFrames(imgs, draw); else this._runFrames(imgs, draw);
+    const start = guard(() => this._runFrames(imgs, draw));
+    if (!first.complete) first.onload = start; else start();
   }
 
   _runFrames(imgs, draw) {
@@ -544,7 +585,9 @@ class Component extends DCLogic {
     const chips = this.deriveChips(spec);
     const meta = level.width + "×" + level.height + " · " + (spec.difficulty || "medium")
       + (witness && witness.length ? " · ✓ certified · solved in " + witness.length : " · unsolved");
-    this.setState({ busy: false, prompt, chips, meta, hasWorld: true }, () => {
+    this._last = { level, witness };        // what enterPlay/exitPlay rebuild from
+    this._epoch = (this._epoch || 0) + 1;
+    this.setState({ busy: false, prompt, chips, meta, hasWorld: true, mode: "replay", outcome: null, hud: null }, () => {
       const c = this.screenCanvas;
       if (!c) return;
       const eng = new window.CG.GridEngine(level); eng.reset();
@@ -573,6 +616,241 @@ class Component extends DCLogic {
       }
     };
     this._loop = setInterval(tick, speed);
+  }
+
+  // ── PLAY MODE ────────────────────────────────────────────────────────
+  // The browser has always contained a complete, working game — walking, doors, ice,
+  // chasers, aim-and-shoot, death, winning. Only the oracle ever drove it. This wires a
+  // human to it. ONE input layer, two backends: the in-browser engine (zero latency), or
+  // the real Python engine over /api/play/* for LLM worlds, whose levels can't be
+  // faithfully serialised into the JS port (it has no turret, no open_door objective).
+
+  post(url, body) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
+  }
+
+  hudFrom(obs) {
+    return { t: obs.t, horizon: obs.horizon, stage: obs.stage, nStages: obs.n_stages,
+             ranged: obs.aim_max != null };
+  }
+
+  enterPlay() {
+    if (this.state.mode === "play" || !this.state.hasWorld || this.state.busy) return;
+    this.stopLoop();
+    this._epoch = (this._epoch || 0) + 1;
+    if (this.state.engine === "llm" && this._llm && this._llm.session) this.enterPlayLLM();
+    else this.enterPlayBrowser();
+  }
+
+  enterPlayBrowser() {
+    const c = this.screenCanvas, L = this._last && this._last.level;
+    if (!c || !L) return;
+    const eng = new window.CG.GridEngine(L); eng.reset();     // a FRESH engine, not the witness's
+    const r = this.sizeAndRender(c, eng, 560);
+    const st = eng.state();
+    this._play = {
+      eng, ctx: r.ctx, S: r.S, W: L.width, H: L.height,
+      agent: eng.agent.slice(), aim: eng.aim.slice(),
+      aimMax: st.aim_max, ranged: st.aim_max != null,        // aim_max===null <=> non-ranged
+      legal: new Set(eng.actionSpace()), over: false, raf: 0, lastMouse: null,
+    };
+    this.setState({ mode: "play", outcome: null, hud: this.hudFrom(st) });
+  }
+
+  enterPlayLLM() {
+    this.setState({ mode: "play", outcome: null, busy: true, busyLabel: "handing you the controls…" });
+    this.post("api/play/reset", { session: this._llm.session }).then((j) => {
+      if (!j || !j.ok) {
+        this.setState({ mode: "replay", busy: false, meta: (j && j.error) || "could not start play" });
+        return;
+      }
+      this._play = {
+        session: this._llm.session, W: this._llm.W, H: this._llm.H,
+        agent: j.agent, aim: j.aim, aimMax: j.aimMax, ranged: j.aimMax != null,
+        legal: new Set(j.legal), over: false, seq: 0, painted: 0, inFlight: false,
+        pendingVerbs: null, aimTimer: 0,
+      };
+      this.drawFrameSrc(j.frame, ++this._play.seq);
+      this.setState({ busy: false, hud: { t: j.t, horizon: j.horizon, stage: j.stage,
+                                          nStages: j.nStages, ranged: j.aimMax != null } });
+    });
+  }
+
+  exitPlay() {
+    if (this.state.mode !== "play") return;
+    this.stopLoop();
+    const p = this._play;
+    if (p) { if (p.raf) cancelAnimationFrame(p.raf); if (p.aimTimer) clearTimeout(p.aimTimer); }
+    this._play = null;
+    this._epoch = (this._epoch || 0) + 1;
+    this.setState({ mode: "replay", outcome: null, hud: null, busy: false }, () => {
+      const c = this.screenCanvas;
+      if (!c) return;
+      if (this.state.engine === "llm" && this._llm) { this.animateFrames(this._llm.frames); return; }
+      const L = this._last && this._last.level;
+      if (!L) return;
+      const eng = new window.CG.GridEngine(L); eng.reset();
+      const r = this.sizeAndRender(c, eng, 560);
+      if (this._last.witness && this._last.witness.length) this.playLoop(c, eng, this._last.witness, r.S);
+    });
+  }
+
+  // exit->enter on purpose: restart reuses the ONE path that builds a fresh engine, so it
+  // can never drift from what pressing Space the first time does.
+  restart() { const was = this.state.mode; this.exitPlay(); if (was === "play") this.enterPlay(); }
+
+  // The single funnel. Filters against the level's OWN action space first: the JS engine
+  // throws on step("fire") for a non-ranged level (DELTA has no 'fire'), and the server
+  // rejects it. Nothing downstream ever sees a verb this world doesn't offer.
+  sendActions(verbs) {
+    const p = this._play;
+    if (!p || p.over || !verbs || !verbs.length) return;
+    const use = verbs.filter((a) => p.legal.has(a));
+    if (!use.length) return;
+    if (this.state.engine === "llm" && p.session) this.sendActionsLLM(use);
+    else this.sendActionsBrowser(use);
+  }
+
+  sendActionsBrowser(verbs) {
+    const p = this._play;
+    let res = null;
+    for (const a of verbs) {
+      res = p.eng.step(a);
+      // truncated is NOT terminal in the engine (isTerminal is won||dead), so it would
+      // happily step past the horizon forever. We latch it ourselves.
+      if (res.terminated || res.truncated) break;
+    }
+    p.agent = p.eng.agent.slice();
+    p.aim = p.eng.aim.slice();
+    window.CG.renderFrame(p.ctx, p.eng, p.S);
+    if (!res) return;
+    const outcome = res.terminated ? (res.info.success ? "win" : "dead")
+                  : (res.truncated ? "timeout" : null);
+    if (outcome) p.over = true;
+    this.setState({ hud: this.hudFrom(res.obs), outcome: outcome || this.state.outcome });
+  }
+
+  sendActionsLLM(verbs) {
+    const p = this._play;
+    if (p.inFlight) { p.pendingVerbs = verbs; return; }   // coalesce to the LATEST intent
+    p.inFlight = true;
+    const seq = ++p.seq;
+    this.post("api/play/step", { session: p.session, actions: verbs }).then((j) => {
+      p.inFlight = false;
+      if (!this._play || this._play !== p) return;        // exited play mid-flight
+      if (!j || !j.ok) { this.setState({ meta: (j && j.error) || "step failed" }); return; }
+      p.agent = j.agent; p.aim = j.aim;
+      this.drawFrameSrc(j.frame, seq);
+      const outcome = j.terminal ? (j.success ? "win" : "dead") : (j.truncated ? "timeout" : null);
+      if (outcome) p.over = true;
+      this.setState({ hud: { t: j.t, horizon: j.horizon, stage: j.stage, nStages: j.nStages, ranged: p.ranged },
+                      outcome: outcome || this.state.outcome });
+      const q = p.pendingVerbs; p.pendingVerbs = null;
+      if (q && !p.over) this.sendActions(q);
+    });
+  }
+
+  // POSTs serialise via inFlight, but Image DECODE is async — a later frame can decode
+  // first and paint the past over the present. Only ever paint forwards.
+  drawFrameSrc(src, seq) {
+    const c = this.screenCanvas, p = this._play;
+    if (!c || !p) return;
+    const im = new Image();
+    im.onload = () => {
+      if (!this._play || this._play !== p || seq < p.painted) return;
+      p.painted = seq;
+      const maxPx = 560, W = im.naturalWidth || 512, H = im.naturalHeight || 512;
+      const sc = Math.min(maxPx / W, maxPx / H, 1) || 1;
+      c.width = W; c.height = H; c.style.width = (W * sc) + "px"; c.style.height = (H * sc) + "px";
+      c.getContext("2d").drawImage(im, 0, 0);
+    };
+    im.src = src;
+  }
+
+  // Client pixel -> FLOAT tile coords. getBoundingClientRect absorbs DPR, the tile size,
+  // AND the canvas's non-uniform CSS clamp (max-height bites while width doesn't, so the
+  // x and y scales genuinely differ) — hence separate width/height divisors.
+  canvasCell(px, py) {
+    const c = this.screenCanvas, p = this._play;
+    if (!c || !p) return null;
+    const r = c.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return null;
+    return [(px - r.left) / r.width * p.W, (py - r.top) / r.height * p.H];
+  }
+
+  applyAim() {
+    const p = this._play;
+    if (!p || !p.ranged || p.over || !p.lastMouse) return;
+    const cell = this.canvasCell(p.lastMouse[0], p.lastMouse[1]);
+    if (!cell) return;
+    const target = window.CG.aimFromDelta(p.agent, cell, p.aimMax);
+    if (!target) return;                                   // dead-zone: hold the current aim
+    const verbs = window.CG.aimVerbsTo(p.aim, target, p.aimMax);
+    if (!verbs.length) return;                             // already aimed — no traffic
+    this.sendActions(verbs);
+  }
+
+  scheduleAimLLM() {
+    const p = this._play;
+    if (p.aimTimer) return;
+    p.aimTimer = setTimeout(() => { p.aimTimer = 0; this.applyAim(); }, 70);
+  }
+
+  onCanvasMove(e) {
+    const p = this._play;
+    if (this.state.mode !== "play" || !p || !p.ranged || p.over) return;
+    p.lastMouse = [e.clientX, e.clientY];
+    if (this.state.engine === "llm" && p.session) { this.scheduleAimLLM(); return; }
+    if (p.raf) return;
+    p.raf = requestAnimationFrame(() => { p.raf = 0; this.applyAim(); });
+  }
+
+  onCanvasDown(e) {
+    if (e.button !== 0) return;                            // left click only
+    if (this.state.mode !== "play") { if (this.state.hasWorld) this.enterPlay(); return; }
+    e.preventDefault();
+    const p = this._play;
+    if (!p || p.over || !p.ranged) return;
+    p.lastMouse = [e.clientX, e.clientY];
+    // Dial from the CLICK's own coords, then fire, in ONE batch. This is what makes
+    // "you always shoot where you clicked" true: it can't race the throttled aim stream.
+    // Aim verbs cost no time, so the whole batch is a single tick.
+    const cell = this.canvasCell(e.clientX, e.clientY);
+    const target = cell && window.CG.aimFromDelta(p.agent, cell, p.aimMax);
+    const verbs = (target ? window.CG.aimVerbsTo(p.aim, target, p.aimMax) : []).concat(["fire"]);
+    this.sendActions(verbs);
+  }
+
+  _typing() {
+    const a = document.activeElement;
+    return !!a && (a === this.inputEl || a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable);
+  }
+
+  onPlayKey(e) {
+    if (this._typing()) return;                            // Space must never steal from the prompt
+    if (e.metaKey || e.ctrlKey || e.altKey) return;        // leave browser shortcuts alone
+    if (this.state.phase !== "ready" || !this.state.hasWorld) return;
+
+    if (e.code === "Space") {                              // e.code — e.key is " "
+      e.preventDefault();                                  // stop the page scrolling
+      if (this.state.mode === "replay") this.enterPlay();
+      return;                                              // in play, CLICK fires — not Space
+    }
+    if (this.state.mode !== "play") return;
+    if (e.key === "Escape") { this.exitPlay(); return; }
+    if (e.key === "r" || e.key === "R") { e.preventDefault(); this.restart(); return; }
+
+    const MAP = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+                  w: "up", s: "down", a: "left", d: "right",
+                  W: "up", S: "down", A: "left", D: "right", ".": "wait" };
+    const verb = MAP[e.key];
+    if (!verb) return;
+    e.preventDefault();                                    // arrows must not scroll
+    const p = this._play;
+    if (p && p.over) return;                               // terminal: only R / Esc respond
+    if (this.state.engine === "llm" && p && p.inFlight && e.repeat) return;  // no POST storm
+    this.sendActions([verb]);
   }
 
   // ── input + engine toggle ────────────────────────────────────────────
@@ -625,6 +903,54 @@ class Component extends DCLogic {
       + (busy ? "wait" : "pointer") + "; opacity:" + (busy ? ".55" : "1") + "; pointer-events:" + (busy ? "none" : "auto") + ";";
     const submitIcon = busy ? "ph-circle-notch" : "ph-sparkle";
     const submitLabel = busy ? "Conjuring" : "Generate";
+
+    // ── play mode chrome ────────────────────────────────────────────────
+    const playing = this.state.mode === "play";
+    const hud = this.state.hud;
+    const outcome = this.state.outcome;
+
+    // The affordance. Same grammar as the book's "tap the book to open".
+    const playCtaStyle = (hasWorld && !playing && !busy)
+      ? "margin-top:12px; display:inline-flex; align-items:center; gap:7px; padding:6px 14px; border-radius:999px; border:1px solid var(--color-accent-700); background:transparent; color:var(--color-accent-200); font-family:Cinzel, serif; font-size:11.5px; letter-spacing:.1em; cursor:pointer; animation:cgPulse 2.4s ease-in-out infinite; transition:opacity .3s ease;"
+      : "display:none;";
+    const legendStyle = playing
+      ? "margin-top:12px; display:inline-flex; align-items:center; gap:7px; padding:6px 14px; border-radius:999px; border:1px solid var(--color-accent-800); background:transparent; color:color-mix(in srgb, var(--color-text) 52%, transparent); font-size:11px; letter-spacing:.04em;"
+      : "display:none;";
+    const legendText = (hud && hud.ranged)
+      ? "WASD / ↑↓←→ move · mouse aim · click fire · . wait · R restart · Esc watch the oracle"
+      : "WASD / ↑↓←→ move · . wait · R restart · Esc watch the oracle";
+
+    // HUD reads t, never `steps`: free aim verbs inflate the server's step counter while
+    // the clock stands still, so `steps` would lie about how long you've taken.
+    const hudText = hud ? ("t " + hud.t + "/" + hud.horizon + (hud.nStages > 1 ? " · stage " + (hud.stage + 1) + "/" + hud.nStages : "")) : "";
+    const hudLate = hud && hud.horizon > 0 && hud.t / hud.horizon > 0.8;
+    const hudStyle = (playing && hud)
+      ? "font-size:11px; font-variant-numeric:tabular-nums; letter-spacing:.02em; color:" + (hudLate ? "#a3341f" : "#6b4a1e") + ";"
+      : "display:none;";
+
+    const OUT = {
+      win: ["The realm yields.", "#efd79a"],
+      dead: ["You fell.", "#e0836f"],
+      timeout: ["The hour ran out.", "#e0836f"],
+    };
+    const bannerTitle = outcome ? OUT[outcome][0] : "";
+    let bannerBody = "";
+    if (outcome === "win") {
+      const oracleLen = (this._last && this._last.witness) ? this._last.witness.length
+                      : (this._llm ? this._llm.solutionLen : null);
+      bannerBody = "Solved in " + (hud ? hud.t : "?") + " ticks"
+        + (oracleLen ? " — the oracle needed " + oracleLen + "." : ".");
+    } else if (outcome === "dead") {
+      bannerBody = "The realm is still solvable — it is proven. Try again.";
+    } else if (outcome === "timeout") {
+      bannerBody = (hud ? hud.horizon : "?") + " ticks spent. The realm is still solvable — it is proven.";
+    }
+    const bannerStyle = outcome
+      ? "position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:11px; text-align:center; padding:24px; background:radial-gradient(circle at 50% 45%, rgba(20,12,6,.82), rgba(20,12,6,.95)); backdrop-filter:blur(2px);"
+      : "display:none;";
+    const bannerTitleStyle = "font-family:'Cinzel Decorative', serif; font-weight:700; font-size:29px; letter-spacing:.04em; color:" + (outcome ? OUT[outcome][1] : "#efd79a") + ";";
+    const bannerBodyStyle = "font-family:'Cormorant Garamond', serif; font-style:italic; font-size:16px; color:#c9a256; max-width:38ch;";
+    const bannerBtnStyle = "margin-top:6px; height:38px; padding:0 18px; display:inline-flex; align-items:center; gap:7px; border-radius:11px; background:var(--color-accent); border:none; color:#231907; font-family:var(--font-heading); font-weight:600; font-size:13px; cursor:pointer;";
 
     // Engine badge (top-right) + composer toggle. BOTH are dev-only affordances: they
     // exist solely to flip between the two generators, and there is only something to
@@ -713,10 +1039,25 @@ class Component extends DCLogic {
       engineToggleLabel, engineToggleIcon, engineToggleTitle, engineToggleStyle,
       bookStageStyle, screenStageStyle, composerStyle, infoStyle, emptyStyle, dotStyle, canvasStyle,
       busyStyle, busyLabel: this.state.busyLabel, submitStyle, submitIcon, submitLabel,
+      playCtaStyle, legendStyle, legendText, hudText, hudStyle,
+      bannerStyle, bannerTitle, bannerTitleStyle, bannerBody, bannerBodyStyle, bannerBtnStyle,
+      onPlayCta: () => this.enterPlay(),
+      onRestart: () => this.restart(),
       askGroups, askToggleStyle, askCaret, askPanelStyle,
       askLabel: askOpen ? "hide the bestiary" : "what can I ask for?",
       onToggleAsk: () => this.setState({ askOpen: !this.state.askOpen }),
-      screenRef: (el) => { this.screenCanvas = el; },
+      // Bound once and keyed on the NODE: React hands us ref(null) then ref(el) on every
+      // render, but it's the same canvas element each time.
+      screenRef: (el) => {
+        this.screenCanvas = el;
+        if (!el || el === this._boundCanvas) return;
+        this._boundCanvas = el;
+        el.tabIndex = 0;                        // click-to-focus => blurs the prompt => Space works
+        el.style.outline = "none";
+        el.addEventListener("mousemove", this._onCanvasMove = (e) => this.onCanvasMove(e));
+        el.addEventListener("mousedown", this._onCanvasDown = (e) => this.onCanvasDown(e));
+        el.addEventListener("contextmenu", this._onCanvasCtx = (e) => { if (this.state.mode === "play") e.preventDefault(); });
+      },
       flipRef: (el) => { this.flipEl = el; },
       inputRef: (el) => { this.inputEl = el; if (el && !el.value) el.value = this.defaultPrompt || ""; },
       onKey: (e) => this.onKey(e),
