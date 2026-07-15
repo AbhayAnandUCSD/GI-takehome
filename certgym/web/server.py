@@ -186,6 +186,36 @@ def generate(body: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+_MAX_BATCH = 64
+
+
+def _play_view(eng, sess) -> Dict[str, Any]:
+    """The minimal live state a PNG cannot carry.
+
+    The browser needs the agent's cell to turn a mouse position into an aim vector, and
+    the frame is just pixels. Deliberately NOT ``eng.state()``: that embeds the ascii art
+    and the full wall/hazard lists on every keystroke, next to a ~30KB image.
+    """
+    ranged = bool(getattr(eng, "_has_ranged", False))
+    turret = getattr(eng, "turret", None)
+    return {
+        "frame": _png_b64(eng.render()),
+        "agent": list(eng.agent),
+        "aim": list(eng.aim),
+        "aimMax": eng.level.aim_max if ranged else None,   # null <=> non-ranged (hide mouse-aim)
+        # The firing station. FIRE only neutralises while agent == turret, so a human who
+        # isn't standing on it will click and click and nothing will happen. The frame
+        # draws it, but a picture doesn't explain the rule — the UI has to.
+        "turret": list(turret) if turret is not None else None,
+        "stage": eng.stage,
+        "nStages": len(eng.level.resolved_stages()),
+        "t": eng.t,
+        "horizon": eng.level.horizon,
+        "steps": sess["steps"],
+        "legal": [a.value for a in eng.action_space()],
+    }
+
+
 def play_reset(body: Dict[str, Any]) -> Dict[str, Any]:
     sess = _get_session(str(body.get("session", "")))
     if sess is None:
@@ -194,10 +224,16 @@ def play_reset(body: Dict[str, Any]) -> Dict[str, Any]:
     eng.reset()
     sess["human"] = eng
     sess["steps"] = 0
-    return {"ok": True, "frame": _png_b64(eng.render()), "steps": 0, "done": False}
+    return {"ok": True, "done": False, **_play_view(eng, sess)}
 
 
 def play_step(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply one action, or a BATCH of them, and render ONCE.
+
+    Batching is what makes mouse-aim viable over HTTP: dialling the aim to where the
+    cursor is costs up to 4*aim_max free AIM_* verbs, and a shot is `[aim..., fire]`.
+    One POST, one PNG — not seven. The legacy single ``action`` form is unchanged.
+    """
     from ..engine.types import Action
 
     sess = _get_session(str(body.get("session", "")))
@@ -206,23 +242,43 @@ def play_step(body: Dict[str, Any]) -> Dict[str, Any]:
     eng = sess.get("human")
     if eng is None:
         return {"ok": False, "error": "call /api/play/reset first"}
-    try:
-        action = Action(str(body.get("action", "wait")))
-    except ValueError:
-        return {"ok": False, "error": f"bad action {body.get('action')!r}"}
 
-    sr = eng.step(action)
-    sess["steps"] += 1
+    raw = body.get("actions")
+    if raw is None:
+        raw = [body.get("action", "wait")]
+    if not isinstance(raw, list) or not (1 <= len(raw) <= _MAX_BATCH):
+        return {"ok": False, "error": f"bad action batch — expected a list of 1..{_MAX_BATCH} verbs"}
+    try:
+        actions = [Action(str(a)) for a in raw]
+    except ValueError:
+        return {"ok": False, "error": f"bad action in {raw!r}"}
+
+    # A verb this level does not offer (fire on a maze) is a client bug, not a no-op:
+    # say so rather than silently burning a tick.
+    legal = set(eng.action_space())
+    illegal = [a.value for a in actions if a not in legal]
+    if illegal:
+        return {"ok": False, "error": f"bad action {illegal[0]!r} — not legal on this level"}
+
+    events: list = []
+    sr = None
+    for a in actions:
+        sr = eng.step(a)
+        sess["steps"] += 1
+        events.append(sr.event.value)
+        if sr.done:                       # win / death / horizon — drop the rest of the batch
+            break
+
     return {
         "ok": True,
-        "frame": _png_b64(eng.render()),
         "done": bool(sr.done),
         "success": bool(eng.is_success()),
         "terminal": bool(eng.is_terminal()),
-        "event": sr.event.value,
-        "t": sr.info.get("t"),
-        "steps": sess["steps"],
-        "horizon": eng.level.horizon,
+        "truncated": bool(sr.truncated),  # distinguishes "ran out of time" from "died"
+        "event": sr.event.value,          # the LAST event (legacy shape)
+        "events": events,
+        "applied": len(events),           # < len(actions) iff we stopped at a terminal
+        **_play_view(eng, sess),
     }
 
 

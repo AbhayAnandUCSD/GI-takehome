@@ -118,6 +118,42 @@
     }
   }
 
+  // ── mouse -> aim (the mouse-delta channel, human side) ───────────────────
+  // These live HERE, not in the page, so selfcheck.mjs can prove them against the real
+  // engine. They are pure: no DOM, no engine state.
+
+  // Float tile coords under the cursor -> the integer aim the engine can actually hold.
+  // Measured from the agent's CENTRE, then scaled so max(|ax|,|ay|) === aimMax. That puts
+  // every aim on the square ring of radius aimMax — exactly the set of directions the ±1
+  // dial can express, at the finest angular resolution available — and makes [0,0]
+  // unreachable (raycast rejects it). Returns null in the dead-zone (cursor on the agent)
+  // so the caller simply keeps its current aim.
+  function aimFromDelta(agent, cell, aimMax) {
+    const k = Math.max(1, aimMax | 0);
+    const vx = cell[0] - (agent[0] + 0.5);
+    const vy = cell[1] - (agent[1] + 0.5);
+    const m = Math.max(Math.abs(vx), Math.abs(vy));
+    if (!(m > 1e-9)) return null;
+    const s = k / m;
+    const cl = (v) => Math.max(-k, Math.min(k, Math.round(v)));
+    const ax = cl(vx * s), ay = cl(vy * s);
+    if (ax === 0 && ay === 0) return null;
+    return [ax, ay];
+  }
+
+  // cur aim -> target aim as a list of FREE aim_* verbs. Computed ARITHMETICALLY from
+  // target-cur — never by looping until eng.aim matches, which would spin forever if the
+  // target sat outside _nudgeAim's clamp. Bounded by construction: <= 4*aimMax verbs.
+  function aimVerbsTo(cur, target, aimMax) {
+    const k = Math.max(1, aimMax | 0);
+    const cl = (v) => Math.max(-k, Math.min(k, v | 0));
+    const dx = cl(target[0]) - cur[0], dy = cl(target[1]) - cur[1];
+    const out = [];
+    for (let i = 0; i < Math.abs(dx); i++) out.push(dx > 0 ? "aim_right" : "aim_left");
+    for (let i = 0; i < Math.abs(dy); i++) out.push(dy > 0 ? "aim_down" : "aim_up");
+    return out;
+  }
+
   // ─────────────────────────────────────────────────────────────────────────
   // 1. mockSpec — keyword parse -> EnvSpec  (generation/mock.py)
   // ─────────────────────────────────────────────────────────────────────────
@@ -941,7 +977,12 @@
     }
     _resolveMove(action) {
       if (action === "wait") return "wait";
-      const [dx, dy] = DELTA[action];
+      // A verb with no delta (fire/aim_* on a NON-ranged level) reaches here only if a
+      // caller ignored action_space(). Destructuring DELTA[action] would throw; Python's
+      // Action.delta returns (0,0) and burns the tick. Match Python — never throw.
+      const d = DELTA[action];
+      if (!d) return "wait";
+      const [dx, dy] = d;
       const tgt = [this.agent[0] + dx, this.agent[1] + dy];
       if (!inb(tgt, this.level.width, this.level.height) || this._walls.has(K(tgt))) return "blocked";
       if (this._doorAt.has(K(tgt))) {
@@ -1568,5 +1609,6 @@
     mockSpec, materialize, deriveMechanics, resolvedStages,
     GridEngine, validateLevel, oracleSolve, certify, generateAndCertify,
     GreedyPolicy, renderFrame, RNG, stableSeed,
+    aimFromDelta, aimVerbsTo,
   };
 })();
