@@ -26,10 +26,6 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 
 ## 60-second start
 
-Generation is an LLM **drawing** each level, so you need an API key. The test suite needs none.
-
-> Tested with **`gpt-5.6-terra`** (the default model — a weaker model draws more cosmetic/broken levels that the gate then rejects). Override with `OPENAI_MODEL`.
-
 ```bash
 git clone <this-repo> && cd GI-takehome
 python -m venv .venv && source .venv/bin/activate
@@ -38,38 +34,52 @@ pip install -e .
 echo "OPENAI_API_KEY=sk-..." > .env          # OpenAI by default; Grok via OPENAI_BASE_URL
 ```
 
-**Make a world** — the model draws it, the gate proves it, the oracle plays it:
+**Two commands.** `certgym` makes worlds and needs a key. `certgym-play` plays them and needs nothing.
 
 ```bash
+# ── certgym — make worlds ──────────────────────────────────────────────────
 certgym --command "a tiny room with lava between you and the exit"
-certgym --repl                               # same, but keep typing prompts
-```
+certgym --command "..." --frames             # + per-step training data for that world
+certgym --repl                               # keep typing prompts
+certgym --batch commands.txt --seeds 5       # many worlds + the yield funnel
 
-It prints the ASCII layout and the 8-stage funnel, then keeps **both the movie and the world**:
-
-```
-outputs/
-  single_a-tiny-room-with-lava-between-you-and-th.gif   the oracle's proof, played
-  single_a-tiny-room-with-lava-between-you-and-th.txt   the world itself — replayable
-```
-
-That `.txt` is the level in the same format as `certgym/corpus/`: the ASCII grid the model drew, plus a one-line header with the objective, the horizon, and the oracle's proof solution. Read back by the same parser that made it.
-
-**Play a world** — yours, or one of the 50 that ship certified in the box. No generation, so no key:
-
-```bash
-certgym-play --list                          # the 50 worlds + their proven-optimal tick counts
+# ── certgym-play — play worlds (no key) ────────────────────────────────────
+certgym-play --list                          # the 50 that ship certified in the box
 certgym-play --world 25_a-floor-of-fire      # a vision LLM plays it, one frame at a time
-certgym-play --file outputs/single_a-tiny-room-with-lava-between-you-and-th.txt   # one YOU made
-certgym-play --world 25_a-floor-of-fire --gif out.gif    # ...next to the oracle's proof
+certgym-play --file outputs/single_a-tiny-room-….txt        # ...or a world YOU made
+certgym-play --world 25_a-floor-of-fire --policy you:Yours  # ...or YOUR policy plays it
 ```
 
-Nothing downstream can tell the two apart — a world you generated thirty seconds ago loads through the identical path as one from the box.
+> Generation is an LLM **drawing** each level, so `certgym` needs a key. Tested with **`gpt-5.6-terra`** — a weaker model draws more cosmetic/broken levels that the gate then rejects. Override with `OPENAI_MODEL`.
+> **Playing needs no key**, and neither does `pytest -q` (388 tests). Only the *default* policy is an LLM, and replacing it is the point.
 
-```bash
-python -m certgym.web                        # browser UI + the play API (no key needed to PLAY)
-pytest -q                                    # 388 tests — deterministic, no API key needed
+### What lands in `outputs/`
+
 ```
+single_<slug>.gif     the oracle's proof solution, played           ← --command
+single_<slug>.txt     THE WORLD — 414 bytes, replayable            ← --command
+single_<slug>/        tuples.json + frames/f000.png …              ← --command --frames
+
+metrics.md            the funnel: 20 drawn -> N certified, and where the rest died  ← --batch
+records.json          per-env ledger: every attempt, shipped or rejected, with why  ← --batch
+gifs/                 oracle proofs for a diverse sample                            ← --batch
+rm_bridge/<slug>/     per-step training tuples (1 env; --rm-bridge 20 for twenty)   ← --batch
+```
+
+That `.txt` is the whole world in the same format as `certgym/corpus/` — the grid the model drew, plus a flat header carrying the objective, horizon, seed, and `witness`: the oracle's **proven-optimal** solution.
+
+```
+###########
+#@...L...G#          @ you   ·   L lava   ·   G the exit
+#....L....#
+#....L....#
+#.........#
+###########
+{"command": "a tiny room with lava…", "seed": 0, "objective": "reach_goal", "horizon": 100,
+ "witness": ["down","down","down","right","right","right","right","right","up","up","up", …]}
+```
+
+The engine is deterministic, so those 414 bytes replay exactly — frames, states, rewards and all. **The GIF is a preview; the `.txt` is the artifact.** See [the training artifact](#the-training-artifact) for the per-step format.
 
 ---
 
@@ -193,7 +203,8 @@ certgym --batch commands.txt --seeds 5
 #                                  needed?) + repair-lift + mechanic diversity
 #          outputs/records.json    per-env ledger — every attempt, shipped or not
 #          outputs/gifs/           the oracle's proof for a diverse sample
-#          outputs/rm_bridge/      ONE env's per-step training tuples (see above)
+#          outputs/rm_bridge/      per-step training tuples — ONE env by default,
+#                                  --rm-bridge 20 for twenty, 0 for none
 ```
 
 That funnel is the whole supply claim. The model draws freely, so plenty of raw levels are broken or lazy — the interesting number isn't that a world got made, it's **how many survived, and that the ones that did are provably worth training on.** The `coherence` rejects are the sharpest part: those are levels that *worked*, and got thrown out because the key you asked for turned out to be decoration.
@@ -231,7 +242,9 @@ outputs/rm_bridge/
 
 `reward_sparse` fires **once**, exactly when the goal predicate flips — that's the code-truth. `reward_dense_logged` is a progress signal that is *logged only*: nothing in this repo optimizes it, and neither should you. It's labelled data for a downstream reward model, not a training signal here.
 
-**Every world gives you this, not just batch runs.** `--batch` writes one as a worked example of the format; for any world, the `.txt` carries the oracle's proof and the engine is deterministic, so the frames regenerate exactly — no key, no model:
+Get it with `certgym --command "…" --frames` for one world, or `certgym --batch … --rm-bridge 20` for twenty. Because the witness is **proven optimal**, every row is an expert demonstration — `(what the policy would see, the provably right move)`.
+
+**Or derive it from any world, any time.** The `.txt` carries the proof and the engine is deterministic, so the frames regenerate exactly — no key, no model, no flag:
 
 ```python
 from certgym import corpus

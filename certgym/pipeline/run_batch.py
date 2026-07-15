@@ -61,7 +61,7 @@ def _cert_or_stub(r: FreeformResult) -> CertResult:
 
 
 def run_batch(commands: List[str], cfg: RunConfig, *, n_seeds: int = 1,
-              save_samples: int = 8, workers: int = 6,
+              save_samples: int = 8, workers: int = 6, rm_bridge: int = 1,
               substrate: Substrate = Substrate.GRID,
               progress: Callable[[str], None] = print) -> BatchReport:
     client = LLMClient(cfg)
@@ -110,9 +110,19 @@ def run_batch(commands: List[str], cfg: RunConfig, *, n_seeds: int = 1,
     for i, g in enumerate(sample):
         _save_proof(engine_cls, g, gif_dir, i, progress)
 
-    # ---- RM-bridge sample (one env's per-step tuples + frames) ----------- #
-    if shipped:
-        _save_rm_bridge(engine_cls, shipped[0], out / "rm_bridge", progress)
+    # ---- RM-bridge: per-step (frame, state, reward) tuples ---------------- #
+    # Default 1 — enough to SHOW the format without dropping thousands of PNGs on someone
+    # who only wanted the funnel. Raise it (--rm-bridge N) and it stops being an example and
+    # starts being a dataset; 0 skips it.
+    from ..cli import _slug          # local: cli imports this module at call time
+
+    n_rm = max(0, int(rm_bridge))
+    wrote = 0
+    for g in _diverse_sample(shipped, n_rm) if n_rm else []:
+        sub = out / "rm_bridge" / _slug(g.command)
+        wrote += bool(_save_rm_bridge(engine_cls, g, sub, progress))
+    if wrote:
+        progress(f"  rm_bridge: {wrote} env(s) of per-step tuples -> {out/'rm_bridge'}")
 
     # len(sample), not save_samples: the latter is the requested CAP, so a run that shipped
     # fewer envs than the cap would report GIFs it never wrote.
@@ -144,14 +154,19 @@ def _save_proof(engine_cls, g: FreeformResult, gif_dir: Path, i: int, progress):
         progress(f"  [gif {i} skipped: {e!r}]")
 
 
-def _save_rm_bridge(engine_cls, g: FreeformResult, d: Path, progress):
-    """Dump the (frame, state, event, reward, action) tuples for one env — the
-    exact code-truth -> pixel labels for reward-model training."""
+def save_rm_bridge(engine_cls, level, witness, command: str, d: Path,
+                   progress: Callable[[str], None] = print) -> bool:
+    """Dump the (frame, state, event, reward, action) tuples for ONE env — the exact
+    code-truth -> pixel labels for reward-model training.
+
+    Takes a level + witness rather than a FreeformResult so a single `certgym --command`
+    run and a whole `--batch` can share it: a world is a world, wherever it came from.
+    """
     d.mkdir(parents=True, exist_ok=True)
     frames_dir = d / "frames"
     frames_dir.mkdir(exist_ok=True)
     try:
-        traj = record_actions(engine_cls, g.level, g.cert.witness)
+        traj = record_actions(engine_cls, level, list(witness))
         rows = []
         for t, frame in enumerate(traj.frames):
             fp = frames_dir / f"f{t:03d}.png"
@@ -166,14 +181,20 @@ def _save_rm_bridge(engine_cls, g: FreeformResult, d: Path, progress):
                 "reward_dense_logged": traj.dense[t - 1] if t > 0 else 0.0,
             })
         (d / "tuples.json").write_text(json.dumps({
-            "command": g.command,
-            "objective": _objective_label(g.level),
+            "command": command,
+            "objective": _objective_label(level),
             "note": "reward_sparse is the canonical training truth; reward_dense_logged is a "
                     "separate channel and is NOT an optimization target.",
             "steps": rows,
         }, indent=2))
+        return True
     except Exception as e:  # noqa: BLE001
         progress(f"  [rm-bridge skipped: {e!r}]")
+        return False
+
+
+def _save_rm_bridge(engine_cls, g: FreeformResult, d: Path, progress):
+    return save_rm_bridge(engine_cls, g.level, g.cert.witness, g.command, d, progress)
 
 
 def _write_ledger(path: Path, gens: List[FreeformResult]):
