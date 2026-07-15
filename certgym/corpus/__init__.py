@@ -71,6 +71,13 @@ def _load_one(path: Path) -> CorpusLevel:
                        level=level, witness=witness)
 
 
+def load_file(path: Path) -> CorpusLevel:
+    """Read ONE world from a .txt — the format `certgym --command` saves and this package
+    ships. A world you generated loads through the identical path as one from the box, so
+    nothing downstream (play, policies, the HTTP socket) can tell them apart."""
+    return _load_one(Path(path))
+
+
 @lru_cache(maxsize=1)
 def load_corpus() -> Tuple[CorpusLevel, ...]:
     """Every certified level, ordered by id. Cached — levels are frozen and immutable."""

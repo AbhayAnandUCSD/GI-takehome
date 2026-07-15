@@ -119,3 +119,35 @@ def test_the_ranged_worlds_exercise_the_mouse_delta_channel():
     aim_verbs = {Action.AIM_LEFT, Action.AIM_RIGHT, Action.AIM_UP, Action.AIM_DOWN}
     assert all(aim_verbs & set(c.witness) and Action.FIRE in c.witness for c in ranged), (
         "every ranged witness must really dial an aim and fire")
+
+
+def test_a_world_you_generated_loads_like_one_from_the_box(tmp_path):
+    """`certgym --command` saves the world it drew as .txt, and `certgym-play --file` reads
+    it back. That is what stops a policy being stuck on the 50 that ship here — the point of
+    the harness is unlimited supply, so a world made 30 seconds ago must load through the
+    identical path as a committed one.
+    """
+    c = CORPUS[0]
+    p = tmp_path / "my_world.txt"
+    p.write_text(level_to_freeform_text(c.level, c.command, c.witness, "my_world"))
+
+    loaded = corpus.load_file(p)
+    assert loaded.level == c.level, "a saved world must rebuild the identical Level"
+    assert loaded.witness == c.witness
+    assert loaded.solution_len == c.solution_len
+    assert loaded.command == c.command
+
+    # ...and it is really playable: the oracle's proof still wins on a fresh engine.
+    eng = GridEngine.instantiate(loaded.level)
+    eng.reset()
+    for a in loaded.witness:
+        if eng.step(a).terminated:
+            break
+    assert eng.is_success()
+
+
+def test_load_file_on_junk_raises_rather_than_returning_an_empty_world(tmp_path):
+    p = tmp_path / "junk.txt"
+    p.write_text("this is not a level")
+    with pytest.raises(Exception):
+        corpus.load_file(p)

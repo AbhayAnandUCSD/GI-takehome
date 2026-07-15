@@ -41,20 +41,30 @@ echo "OPENAI_API_KEY=sk-..." > .env          # OpenAI by default; Grok via OPENA
 **Make a world** — the model draws it, the gate proves it, the oracle plays it:
 
 ```bash
-certgym --command "grab the key, dodge the lava, unlock the door, reach the exit"
-#  prints  the ASCII layout + the 8-stage certify funnel (what passed, what it cost)
-#  writes  outputs/single_<slug>.gif  — the oracle's certified proof solution, played
-
+certgym --command "a tiny room with lava between you and the exit"
 certgym --repl                               # same, but keep typing prompts
 ```
 
-**Play a world** — 50 come certified in the box, so this needs no generation:
+It prints the ASCII layout and the 8-stage funnel, then keeps **both the movie and the world**:
+
+```
+outputs/
+  single_a-tiny-room-with-lava-between-you-and-th.gif   the oracle's proof, played
+  single_a-tiny-room-with-lava-between-you-and-th.txt   the world itself — replayable
+```
+
+That `.txt` is the level in the same format as `certgym/corpus/`: the ASCII grid the model drew, plus a one-line header with the objective, the horizon, and the oracle's proof solution. Read back by the same parser that made it.
+
+**Play a world** — yours, or one of the 50 that ship certified in the box. No generation, so no key:
 
 ```bash
 certgym-play --list                          # the 50 worlds + their proven-optimal tick counts
 certgym-play --world 25_a-floor-of-fire      # a vision LLM plays it, one frame at a time
+certgym-play --file outputs/single_a-tiny-room-with-lava-between-you-and-th.txt   # one YOU made
 certgym-play --world 25_a-floor-of-fire --gif out.gif    # ...next to the oracle's proof
 ```
+
+Nothing downstream can tell the two apart — a world you generated thirty seconds ago loads through the identical path as one from the box.
 
 **Measure the yield** — how many raw LLM drawings survive the gate:
 
@@ -134,7 +144,7 @@ Describe a world in plain language; the model draws it and the gate certifies it
 
 ## Metrics
 
-`--batch commands.txt --seeds 5` runs the whole corpus through the gate and writes `outputs/metrics.md`: the certify **funnel** (how many drawings pass each stage), the **repair-lift** (extra envs saved by the conversational redraw), and **diversity** (mechanic coverage / distinct combos) — plus a GIF of each shipped env's oracle proof, a per-env ledger (`records.json`), and an `rm_bridge/` sample. This is the yield story: *given raw LLM drawings, how many become certified, trainable environments — and how varied are they.*
+`--batch commands.txt --seeds 5` pushes every prompt in the file through the gate and writes `outputs/metrics.md`: the certify **funnel** (how many drawings pass each stage), the **repair-lift** (extra envs saved by the conversational redraw), and **diversity** (mechanic coverage / distinct combos) — plus a GIF of each shipped env's oracle proof, a per-env ledger (`records.json`), and an `rm_bridge/` sample. This is the yield story: *given raw LLM drawings, how many become certified, trainable environments — and how varied are they.*
 
 Every shipped env carries the code-truth reward and the oracle's proof — and, because the reward is defined in code rather than judged from pixels, each run also drops an `rm_bridge/` sample: per-step `(frame, state, event, action, reward)` tuples pairing what a policy *sees* with what the code *knows*. That is the bridge to a reward model — train on the programmatic signal, apply it to pixels.
 
@@ -163,12 +173,12 @@ certgym-play --world 25_a-floor-of-fire --policy mypolicy:MyPolicy
 #  world  : a floor of fire pits between you and the goal
 #  oracle : 24 ticks (proven optimal)
 #  policy : mypolicy:MyPolicy reading rendered frames
-#  ran out of time in 120 steps          <- that stub always walks up. yours won't.
+#  ran out of time in 120 steps        <- that stub always walks up. yours won't.
 ```
 
-Drop the `--policy` flag and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum.** It's there to show the socket works end to end with a real vision model, not because it's the product.
+**No API key** — the harness never calls a model to run *yours*. Whether you get pixels is decided by your own signature, not by inheriting from anything. Works on `--world` (the 50 in the box) and on `--file` (one you generated); `--gif out.gif` saves your run beside the oracle's proof.
 
-No API key: the harness never calls a model to run *yours*. Whether you get pixels is decided by your own signature. `certgym-play --list` shows the 50 worlds; `--gif out.gif` saves your run beside the oracle's proof.
+Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**, and a freshly generated one in 16/16. It exists to show the socket works end to end with a real vision model; it isn't the product.
 
 **Not Python?** The same loop is plain JSON over HTTP — `python -m certgym.web`, then:
 
@@ -182,7 +192,9 @@ curl -sXPOST localhost:8000/api/play/step  -d '{"session":"…","actions":["up",
 
 Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** `examples/play_over_http.py` is that loop in ~70 stdlib-only lines, importing nothing from `certgym` — so your policy can be any language, any model, any machine.
 
-Both paths serve only **pre-certified** worlds — the 50 in `certgym/corpus/`, the same ones the archive shows, committed as text and re-read by the same parser. `solutionLen` rides along: the oracle's **proven** optimum, so you can score against a real lower bound instead of a guess.
+**Your policy is not limited to the 50.** Play a world you generated with `--file`, or over HTTP call `/api/generate` — it mints a session too, so a prompt becomes a certified world your policy can play in the same breath (that one costs a model call; the rest never do).
+
+Every world reaching a policy is **certified either way** — the gate ran before it existed. `solutionLen` rides along: the oracle's **proven** optimum, so you can score against a real lower bound instead of a guess.
 
 ---
 
