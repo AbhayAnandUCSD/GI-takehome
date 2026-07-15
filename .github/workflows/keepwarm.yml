@@ -1,0 +1,57 @@
+# Keep the Render free backend awake.
+#
+# Render's free plan sleeps a service after ~15 minutes idle. A cold start is 30-60s of
+# a blank page, which reads as "broken" to someone clicking the link for the first time —
+# the one impression this demo cannot afford. So: ping /api/health every 10 minutes.
+#
+# The ping is free; the service being AWAKE is what spends the budget. Free tier is 750
+# instance-hours/month = 31.25 days, so one always-on service fits a month with ~6h to
+# spare (a 31-day month needs 744h). Two free services on the same account would exhaust
+# it mid-month and take this one down with it.
+#
+# This is DELIBERATELY temporary — it exists for the review window. Disable it (Actions
+# tab -> this workflow -> Disable) when the review is done, and the service goes back to
+# sleeping and costs nothing.
+#
+# It hits /api/health only: no model call, no spend, no session. Just a wake-up.
+
+name: Keep the certgym backend warm
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # every 10 minutes (< Render's ~15 min sleep timer)
+  workflow_dispatch:
+
+# Never let two pings overlap, and never queue a backlog if Actions is busy.
+concurrency:
+  group: keepwarm
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Wake /api/health
+        env:
+          # Set this to the Render service URL. A repo VARIABLE (not a secret) — it is a
+          # public URL, and a missing secret would silently expand to "" and "succeed".
+          BACKEND: ${{ vars.CERTGYM_BACKEND_URL }}
+        run: |
+          if [ -z "$BACKEND" ]; then
+            echo "::error::CERTGYM_BACKEND_URL repo variable is unset — nothing to keep warm."
+            echo "Set it at Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
+          fi
+          # --max-time 90: a cold start can legitimately take ~60s, and waking it IS the
+          # job — so a slow reply is success, not failure.
+          code=$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 90 "$BACKEND/api/health" || echo 000)
+          echo "GET $BACKEND/api/health -> $code"
+          cat /tmp/body || true
+          echo
+          if [ "$code" != "200" ]; then
+            echo "::error::backend did not answer 200 (got $code)"
+            exit 1
+          fi
