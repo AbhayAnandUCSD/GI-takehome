@@ -359,8 +359,13 @@ class Component extends DCLogic {
     this._leafEls = [];
     for (let i = 0; i < leaves; i++) {
       const isW = i < worlds;
-      const front = isW ? this.pageInner(i + 3, true) : this.blankInner();
-      const back = isW ? this.pageInner(i + 31, false) : this.blankInner();
+      // Both faces get their prompt as a heading: a flipped leaf's BACK is what lands on
+      // the left page, so titling only the fronts left every left-hand world unlabelled.
+      // Faces are numbered SEQUENTIALLY (leaf i -> pages 2i, 2i+1) so all 24 baked pages
+      // appear exactly once. The old 3..14 / 31..42 seeds were tuned for a 7-prompt cycle;
+      // against 24 pages they aliased to 3..14 and 7..18 — 8 worlds twice, 8 never shown.
+      const front = isW ? this.pageInner(i * 2, true) : this.blankInner();
+      const back = isW ? this.pageInner(i * 2 + 1, true) : this.blankInner();
       const leaf = document.createElement("div");
       leaf.style.cssText = "position:absolute; inset:0; transform-origin:left center; transform-style:preserve-3d; transition:transform .72s cubic-bezier(.4,.02,.28,1); z-index:" + (100 - i) + ";";
       leaf.innerHTML =
