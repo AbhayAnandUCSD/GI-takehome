@@ -82,7 +82,7 @@ The oracle is the reference agent: it plays every world it certifies, and the pr
 <p align="center"><em>One certified world, played twice. <b>Left:</b> the oracle's proof — complete BFS, optimal by construction.<br>
 <b>Right:</b> a vision policy that sees only the rendered frame and answers one action at a time — it matched the proof, 16 for 16.</em></p>
 
-**A policy is any object with `act()`.** No base class, no registry, nothing to import from us:
+**A policy is any object with `act()`**:
 
 ```python
 # mypolicy.py
@@ -101,6 +101,20 @@ certgym-play --world 25_a-floor-of-fire --policy mypolicy:MyPolicy
 
 **No API key** — the harness never calls a model to run *yours*. Whether you get pixels is decided by your own signature, not by inheriting from anything. Works on `--world` (the 50 in the box) and on `--file` (one you generated); `--gif out.gif` saves your run beside the oracle's proof.
 
+**Your policy is not limited to the 50.** Play a world you generated with `--file`, or over HTTP call `/api/generate` — it mints a session too, so a prompt becomes a certified world your policy can play in the same breath (that one costs a model call; the rest never do).
+
+```bash
+certgym --command "a tiny room with lava between you and the exit"
+#  writes  outputs/single_a-tiny-room-with-lava-between-you-and-th.txt   <- the world itself
+
+certgym-play --file outputs/single_a-tiny-room-with-lava-between-you-and-th.txt \
+             --policy mypolicy:MyPolicy
+#  world  : a tiny room with lava between you and the exit
+#           11x7, walls, hazards
+#  oracle : 16 ticks (proven optimal)
+#  policy : mypolicy:MyPolicy reading rendered frames
+```
+
 Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**, and a freshly generated one in 16/16. It exists to show the socket works end to end with a real vision model; it isn't the product.
 
 **Not Python?** The same loop is plain JSON over HTTP — `python -m certgym.web`, then:
@@ -114,10 +128,6 @@ curl -sXPOST localhost:8000/api/play/step  -d '{"session":"…","actions":["up",
 ```
 
 Every step returns a PNG frame and the `legal` actions — `{up,down,left,right,wait}`, plus `aim_left/aim_right/aim_up/aim_down` (**mouse ΔX/ΔY**) and `fire` on a ranged level. **That is a controller.** `examples/play_over_http.py` is that loop in ~70 stdlib-only lines, importing nothing from `certgym` — so your policy can be any language, any model, any machine.
-
-**Your policy is not limited to the 50.** Play a world you generated with `--file`, or over HTTP call `/api/generate` — it mints a session too, so a prompt becomes a certified world your policy can play in the same breath (that one costs a model call; the rest never do).
-
-Every world reaching a policy is **certified either way** — the gate ran before it existed. `solutionLen` rides along: the oracle's **proven** optimum, so you can score against a real lower bound instead of a guess.
 
 ---
 
@@ -134,9 +144,6 @@ flowchart TD
     R --> C
     G -->|"ship ✓"| P["certified env + the oracle's<br/>proof solution + reward-model tuples"]
 ```
-
-Because the model draws freely, most raw drawings are broken or lazy — which is exactly why the gate, not the generator, is the product. The shipped artifact is the **certified environment plus the oracle's proof solution**; you plug in your own agent to train on it.
-
 ---
 
 ## The gate — 8 checks, cheapest-first, fail-fast
@@ -176,7 +183,6 @@ Describe a world in plain language; the model draws it and the gate certifies it
 | *"collect all the coins"* | 🪙 🪙 | pickups | you collect them all |
 | *"carry the canister to the drop point"* | 📦 → 🎯 | pick-and-place | the item is on the target |
 | *"shoot the switch across the lava, then reach the exit"* | 🔫 → 🏁 | **aim-and-shoot** (see below) | you shoot, then reach the goal |
-| *"grab the key, dodge lava, unlock the door, then escape"* | 🔑 🌋 🚪 🏁 | **staged quest** (ordered) | every stage, in order |
 
 ---
 
