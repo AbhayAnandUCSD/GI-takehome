@@ -114,19 +114,18 @@ def run_batch(commands: List[str], cfg: RunConfig, *, n_seeds: int = 1,
     # Default 1 — enough to SHOW the format without dropping thousands of PNGs on someone
     # who only wanted the funnel. Raise it (--rm-bridge N) and it stops being an example and
     # starts being a dataset; 0 skips it.
-    from ..cli import _slug          # local: cli imports this module at call time
-
     n_rm = max(0, int(rm_bridge))
     wrote = 0
-    for g in _diverse_sample(shipped, n_rm) if n_rm else []:
-        sub = out / "rm_bridge" / _slug(g.command)
-        wrote += bool(_save_rm_bridge(engine_cls, g, sub, progress))
+    for i, g in enumerate(_diverse_sample(shipped, n_rm) if n_rm else []):
+        wrote += bool(_save_rm_bridge(engine_cls, g, rm_bridge_dir(out, i, g.command), progress))
     if wrote:
         progress(f"  rm_bridge: {wrote} env(s) of per-step tuples -> {out/'rm_bridge'}")
 
     # len(sample), not save_samples: the latter is the requested CAP, so a run that shipped
-    # fewer envs than the cap would report GIFs it never wrote.
-    progress(f"wrote {out/'metrics.md'} , {len(sample)} proof GIFs, ledger + RM-bridge sample.")
+    # fewer envs than the cap would report GIFs it never wrote. Same reason the RM-bridge
+    # clause is conditional: --rm-bridge 0 writes nothing and must not claim otherwise.
+    rm_note = " + RM-bridge sample" if wrote else ""
+    progress(f"wrote {out/'metrics.md'} , {len(sample)} proof GIFs, ledger{rm_note}.")
     return BatchReport(gens, md, out)
 
 
@@ -154,6 +153,19 @@ def _save_proof(engine_cls, g: FreeformResult, gif_dir: Path, i: int, progress):
         progress(f"  [gif {i} skipped: {e!r}]")
 
 
+def rm_bridge_dir(out: Path, i: int, command: str) -> Path:
+    """Where env `i`'s per-step tuples land.
+
+    Index-prefixed, like _save_proof's GIFs, and for the same reason: `--seeds N` makes N
+    envs PER command, all carrying the same `g.command`. Slugging on the command alone gave
+    them one shared directory, so every seed but the last was silently overwritten and
+    `--rm-bridge 20` quietly yielded far fewer than twenty.
+    """
+    from ..cli import _slug          # local: cli imports this module at call time
+
+    return out / "rm_bridge" / f"{i:02d}_{_slug(command)}"
+
+
 def save_rm_bridge(engine_cls, level, witness, command: str, d: Path,
                    progress: Callable[[str], None] = print) -> bool:
     """Dump the (frame, state, event, reward, action) tuples for ONE env — the exact
@@ -164,9 +176,17 @@ def save_rm_bridge(engine_cls, level, witness, command: str, d: Path,
     """
     d.mkdir(parents=True, exist_ok=True)
     frames_dir = d / "frames"
-    frames_dir.mkdir(exist_ok=True)
     try:
+        # Record BEFORE touching the directory: this is the step that can throw, and a failed
+        # re-run must not destroy the dataset a previous good run left here.
         traj = record_actions(engine_cls, level, list(witness))
+        # Now wipe. We only overwrite f000..fNNN, so a shorter run into a dir a longer one
+        # already used left orphan PNGs behind — frames referenced by no tuple, and a frame
+        # count that disagreed with tuples.json. The dataset must be exactly this trajectory.
+        if frames_dir.exists():
+            for stale in frames_dir.glob("f*.png"):
+                stale.unlink()
+        frames_dir.mkdir(exist_ok=True)
         rows = []
         for t, frame in enumerate(traj.frames):
             fp = frames_dir / f"f{t:03d}.png"

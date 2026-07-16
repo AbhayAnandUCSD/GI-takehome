@@ -42,10 +42,19 @@ def _load_policy(spec: str):
     from the signature, so a policy is just an object.
     """
     import importlib
+    import os
+    import sys
 
     mod, _, name = spec.partition(":")
     if not mod or not name:
         raise ValueError("expected module:Class")
+    # A console script's sys.path[0] is the bin dir, NOT the cwd — so `mypolicy.py` sitting
+    # right where you ran this is invisible, and the README's own example fails to import.
+    # Appended, never inserted: last place searched, so a local file cannot shadow an
+    # installed package (a `PIL.py` in the cwd must not break --gif).
+    cwd = os.getcwd()
+    if cwd not in sys.path:
+        sys.path.append(cwd)
     return getattr(importlib.import_module(mod), name)()
 
 

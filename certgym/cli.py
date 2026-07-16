@@ -129,7 +129,8 @@ def main(argv=None):
     p.add_argument("--samples", type=int, default=8, help="demo GIFs to save (batch)")
     p.add_argument("--frames", action="store_true",
                    help="also save per-step (frame, state, action, reward) tuples for the "
-                        "world — the oracle's proof as an expert demonstration (--command)")
+                        "world — the oracle's proof as an expert demonstration "
+                        "(--command / --repl; use --rm-bridge for --batch)")
     p.add_argument("--rm-bridge", type=int, default=1, metavar="N",
                    help="how many shipped envs get per-step tuples (batch; default 1 = a "
                         "format sample, 0 = none)")
@@ -151,7 +152,7 @@ def main(argv=None):
             if not cmd or cmd.lower() in ("q", "quit", "exit"):
                 break
             try:
-                run_single(cmd, cfg)
+                run_single(cmd, cfg, frames=args.frames)
             except Exception as e:  # noqa: BLE001
                 print(f"  error: {e!r}")
         return

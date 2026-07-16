@@ -4,7 +4,7 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-388%20passing-2ea44f">
+  <img alt="tests" src="https://img.shields.io/badge/tests-399%20passing-2ea44f">
   <img alt="generation" src="https://img.shields.io/badge/generation-LLM%20freeform-c9a24a">
   <img alt="oracle" src="https://img.shields.io/badge/grid%20oracle-complete%20BFS-8a5cf6">
 </p>
@@ -30,7 +30,7 @@ An LLM draws the world; a complete-search gate ships only what it can <i>prove</
 git clone <this-repo> && cd GI-takehome
 python -m venv .venv && source .venv/bin/activate
 pip install --upgrade pip                    # 21.3+ — older pip can't do a pyproject-only editable install
-pip install -e .
+pip install -e ".[dev]"                      # [dev] adds pytest; plain `-e .` if you won't run it
 echo "OPENAI_API_KEY=sk-..." > .env          # OpenAI by default; Grok via OPENAI_BASE_URL
 ```
 
@@ -43,15 +43,15 @@ certgym --command "..." --frames             # + per-step training data for that
 certgym --repl                               # keep typing prompts
 certgym --batch commands.txt --seeds 5       # many worlds + the yield funnel
 
-# ── certgym-play — play worlds (no key) ────────────────────────────────────
+# ── certgym-play — play worlds (YOUR policy needs no key) ──────────────────
 certgym-play --list                          # the 50 that ship certified in the box
-certgym-play --world 25_a-floor-of-fire      # a vision LLM plays it, one frame at a time
+certgym-play --world 25_a-floor-of-fire      # the DEFAULT policy is a vision LLM — needs a key
 certgym-play --file outputs/single_a-tiny-room-….txt        # ...or a world YOU made
-certgym-play --world 25_a-floor-of-fire --policy you:Yours  # ...or YOUR policy plays it
+certgym-play --world 25_a-floor-of-fire --policy you:Yours  # ...or YOURS plays it — no key
 ```
 
 > Generation is an LLM **drawing** each level, so `certgym` needs a key. Tested with **`gpt-5.6-terra`** — a weaker model draws more cosmetic/broken levels that the gate then rejects. Override with `OPENAI_MODEL`.
-> **Playing needs no key**, and neither does `pytest -q` (388 tests). Only the *default* policy is an LLM, and replacing it is the point.
+> **Playing needs no key**, and neither does `pytest -q` (399 tests). Only the *default* policy is an LLM, and replacing it is the point.
 
 ### What lands in `outputs/`
 
@@ -60,10 +60,10 @@ single_<slug>.gif     the oracle's proof solution, played           ← --comman
 single_<slug>.txt     THE WORLD — 414 bytes, replayable            ← --command
 single_<slug>/        tuples.json + frames/f000.png …              ← --command --frames
 
-metrics.md            the funnel: 20 drawn -> N certified, and where the rest died  ← --batch
+metrics.md            the funnel: 100 drawn -> N certified, and where the rest died ← --batch
 records.json          per-env ledger: every attempt, shipped or rejected, with why  ← --batch
 gifs/                 oracle proofs for a diverse sample                            ← --batch
-rm_bridge/<slug>/     per-step training tuples (1 env; --rm-bridge 20 for twenty)   ← --batch
+rm_bridge/NN_<slug>/  per-step training tuples (1 env; --rm-bridge 20 for twenty)   ← --batch
 ```
 
 That `.txt` is the whole world in the same format as `certgym/corpus/` — the grid the model drew, plus a flat header carrying the objective, horizon, seed, and `witness`: the oracle's **proven-optimal** solution.
@@ -188,17 +188,17 @@ Describe a world in plain language; the model draws it and the gate certifies it
 | *"take the teleporter to the exit"* | 🌀 | a portal pair | you reach the goal |
 | *"collect all the coins"* | 🪙 🪙 | pickups | you collect them all |
 | *"carry the canister to the drop point"* | 📦 → 🎯 | pick-and-place | the item is on the target |
-| *"shoot the switch across the lava, then reach the exit"* | 🔫 → 🏁 | **aim-and-shoot** (see below) | you shoot, then reach the goal |
+| *"shoot the switch across the lava, then reach the exit"* | 🔫 → 🏁 | **aim-and-shoot** (see above) | you shoot, then reach the goal |
 
 ---
 
 ## Metrics — does it actually work at supply?
 
-One world proves a world. This is the yield curve: **given 20 levels the model drew, how many survive the gate — and which stage killed the rest.**
+One world proves a world. This is the yield curve: **given 100 levels the model drew (20 prompts × 5 seeds), how many survive the gate — and which stage killed the rest.**
 
 ```bash
 certgym --batch commands.txt --seeds 5
-#  writes  outputs/metrics.md      the FUNNEL: 20 drawn -> N certified, and where the
+#  writes  outputs/metrics.md      the FUNNEL: 100 drawn -> N certified, and where the
 #                                  rest died (unsolvable? a cosmetic key you never
 #                                  needed?) + repair-lift + mechanic diversity
 #          outputs/records.json    per-env ledger — every attempt, shipped or not
@@ -214,7 +214,7 @@ That funnel is the whole supply claim. The model draws freely, so plenty of raw 
 Because the reward is defined in **code** rather than judged from pixels, every step can be labelled with certainty. That is the `rm_bridge/` sample — what a policy *sees*, next to what the code *knows*:
 
 ```
-outputs/rm_bridge/
+outputs/rm_bridge/NN_<slug>/         ← --batch   (or outputs/single_<slug>/ ← --command --frames)
   tuples.json
   frames/f000.png  f001.png  …        one PNG per tick (32px tiles)
 ```
@@ -228,7 +228,7 @@ outputs/rm_bridge/
   "steps": [
     { "t": 0, "frame": "frames/f000.png",
       "state": { "grid_size": [16,14], "agent": [6,10], "goal": [14,3],
-                 "walls": [[0,5], …], "hazards": [], … },   // 24 keys, real JSON
+                 "walls": [[0,5], …], "hazards": [], … },   // 30 keys, real JSON
       "event": "reset",  "action": null,
       "reward_sparse": 0.0,  "reward_dense_logged": 0.0 },
 
