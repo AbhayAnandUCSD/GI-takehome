@@ -56,7 +56,7 @@ def _quest_line(level) -> str:
     return "quest: " + " -> ".join(" & ".join(_leaf(l) for l in st) for st in stages)
 
 
-def run_single(command: str, cfg: RunConfig):
+def run_single(command: str, cfg: RunConfig, frames: bool = False):
     from .corpus.serialize import level_to_freeform_text
     from .generation.freeform import generate_and_certify_freeform
     from .generation.llm_client import LLMClient
@@ -107,6 +107,18 @@ def run_single(command: str, cfg: RunConfig):
     print(f"saved {txt}  (the world itself — replay it with: "
           f"certgym-play --file {txt})")
 
+    if frames:
+        # The oracle's proof, expanded into per-step (frame, state, action, reward) rows —
+        # an EXPERT demonstration, since the witness is a proven-optimal solution. Opt-in:
+        # the .txt plus a deterministic engine regenerates all of this, so a plain run has no
+        # business dropping 25 PNGs on someone who wanted a GIF.
+        from .pipeline.run_batch import save_rm_bridge
+
+        d = cfg.output_dir / f"single_{_slug(command)}"
+        if save_rm_bridge(engine_cls, r.level, r.cert.witness, command, d):
+            n = len(list((d / "frames").glob("*.png")))
+            print(f"saved {d}/  ({n} frames + tuples.json — per-step training data)")
+
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="certgym", description="The Book of Worlds — certified 2D environment harness (LLM freeform).")
@@ -115,6 +127,13 @@ def main(argv=None):
                    help="run the metrics batch from a commands file (default commands.txt)")
     p.add_argument("--seeds", type=int, default=1, help="envs per command (batch)")
     p.add_argument("--samples", type=int, default=8, help="demo GIFs to save (batch)")
+    p.add_argument("--frames", action="store_true",
+                   help="also save per-step (frame, state, action, reward) tuples for the "
+                        "world — the oracle's proof as an expert demonstration "
+                        "(--command / --repl; use --rm-bridge for --batch)")
+    p.add_argument("--rm-bridge", type=int, default=1, metavar="N",
+                   help="how many shipped envs get per-step tuples (batch; default 1 = a "
+                        "format sample, 0 = none)")
     p.add_argument("--workers", type=int, default=6, help="parallel generation workers")
     p.add_argument("--repl", action="store_true", help="interactive: type prompts, watch envs get built")
     p.add_argument("--model", help="override LLM model id")
@@ -133,18 +152,19 @@ def main(argv=None):
             if not cmd or cmd.lower() in ("q", "quit", "exit"):
                 break
             try:
-                run_single(cmd, cfg)
+                run_single(cmd, cfg, frames=args.frames)
             except Exception as e:  # noqa: BLE001
                 print(f"  error: {e!r}")
         return
 
     if args.command:
-        run_single(args.command, cfg)
+        run_single(args.command, cfg, frames=args.frames)
         return
 
     from .pipeline.run_batch import run_batch
     cmds = _read_commands(args.batch or "commands.txt")
-    run_batch(cmds, cfg, n_seeds=args.seeds, save_samples=args.samples, workers=args.workers)
+    run_batch(cmds, cfg, n_seeds=args.seeds, save_samples=args.samples,
+              workers=args.workers, rm_bridge=args.rm_bridge)
 
 
 if __name__ == "__main__":
