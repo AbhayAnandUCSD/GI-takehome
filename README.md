@@ -121,7 +121,7 @@ certgym-play --file outputs/single_a-tiny-room-with-lava-between-you-and-th.txt 
              --policy mypolicy:MyPolicy
 ```
 
-Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**, and a freshly generated one in 16/16. It exists to show the socket works end to end with a real vision model; it isn't the product.
+Drop `--policy` and the built-in vision policy plays instead — `gpt-5.6-terra`, pixels only, **solved that world in 24 steps against the 24-tick optimum**. It exists to show the socket works end to end with a real vision model; it isn't the product.
 
 **Not Python?** The same loop is plain JSON over HTTP — `python -m certgym.web`, then:
 
