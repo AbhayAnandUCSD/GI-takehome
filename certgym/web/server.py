@@ -486,19 +486,85 @@ _ROUTES = {
 # --------------------------------------------------------------------------- #
 # HTTP handler
 # --------------------------------------------------------------------------- #
+# CORS                                                                        #
+# --------------------------------------------------------------------------- #
+# The public site is static (GitHub Pages) fronted by Vercel, and Vercel used to proxy
+# /api/* here so the frontend could fetch a *relative* URL and stay same-origin. That is
+# dead: a Vercel rewrite to an external destination is capped at 120 SECONDS on every
+# plan, and it cannot be raised. A hard prompt legitimately takes longer than that — the
+# model draws, the gate runs a complete BFS, then coherence ablates each mechanic and
+# re-solves once per mechanic — so the browser saw `TypeError: Failed to fetch` while the
+# backend went right on working and answered 200 at 120s into a connection nobody was
+# holding any more. The fix is to stop going through the proxy, which means the browser
+# talks to this server cross-origin, which means CORS.
+#
+# An ALLOW-LIST, not `*`. /api/generate spends real money on an unauthenticated call, so
+# the set of pages allowed to spend it is worth naming explicitly. Note this is not a
+# security boundary — curl ignores CORS entirely, and the spend caps are what actually
+# protect the wallet — it just keeps a random page from quietly billing you.
+_ALLOWED_ORIGINS = frozenset({
+    "https://www.abhayanand.com",
+    "https://abhayanand.com",
+    "https://abhayananducsd.github.io",
+})
+
+
+def _cors_origin(origin: str) -> Optional[str]:
+    """Echo back `origin` if it may call this API, else None.
+
+    Localhost is allowed on ANY port so `python -m certgym.web` and a separately-served
+    frontend can talk during development without editing this list.
+    """
+    if not origin:
+        return None
+    if origin in _ALLOWED_ORIGINS:
+        return origin
+    for prefix in ("http://localhost:", "http://127.0.0.1:"):
+        if origin.startswith(prefix) and origin[len(prefix):].isdigit():
+            return origin
+    return None
+
+
+# --------------------------------------------------------------------------- #
 class Handler(BaseHTTPRequestHandler):
     server_version = "certgym-web/0.1"
 
     def log_message(self, fmt, *args):  # keep the console quiet-ish
         pass
 
+    def _send_cors(self) -> None:
+        """Emit the CORS headers, if this request's Origin is one we answer.
+
+        Vary: Origin because the answer depends on the request header — without it a
+        cache could hand an allowed origin's response to a disallowed one, or worse,
+        cache the no-header version and lock the real frontend out.
+        """
+        allowed = _cors_origin(self.headers.get("Origin", ""))
+        if allowed is None:
+            return
+        self.send_header("Access-Control-Allow-Origin", allowed)
+        self.send_header("Vary", "Origin")
+
     def _send_json(self, obj: Dict[str, Any], code: int = 200) -> None:
         payload = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
+        self._send_cors()
         self.end_headers()
         self.wfile.write(payload)
+
+    def do_OPTIONS(self):  # noqa: N802
+        """Preflight. A POST carrying Content-Type: application/json is not a 'simple'
+        request, so the browser asks permission here BEFORE it will send the real one —
+        answer this wrong and /api/generate never gets called at all."""
+        self.send_response(204)
+        self._send_cors()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):  # noqa: N802
         path = self.path.split("?", 1)[0]
@@ -516,6 +582,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self._send_cors()
         self.end_headers()
         self.wfile.write(body)
 

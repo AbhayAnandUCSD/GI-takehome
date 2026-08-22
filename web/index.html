@@ -275,6 +275,23 @@
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;defaultPrompt&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;shoot the switch across the lava, then reach the exit&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;World&quot;},&quot;introEnabled&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Intro&quot;},&quot;playSpeed&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;default&quot;:130,&quot;min&quot;:60,&quot;max&quot;:320,&quot;step&quot;:10,&quot;unit&quot;:&quot;ms&quot;,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;World&quot;}}">
+// ── WHERE THE PYTHON BACKEND LIVES ──────────────────────────────────────
+// This page is static. Generation is not: the model draws, a complete BFS proves the
+// world solvable, then coherence ablates each mechanic and re-solves. That runs on
+// Cloud Run, and the browser calls it DIRECTLY rather than through the site's own
+// origin — a Vercel rewrite to an external destination is capped at 120 seconds on
+// every plan, and a hard prompt legitimately runs longer. Going through the proxy meant
+// the browser gave up with `TypeError: Failed to fetch` while the backend was still
+// working and answered 200 at the two-minute mark to nobody.
+//
+// Empty string = relative = same origin, which is what `python -m certgym.web` serves
+// (frontend and API together) and what a Pages build with no backend falls back to. The
+// remote base is only used on the hosts that are actually deployed that way.
+const API_BASE = (
+  location.hostname.endsWith("abhayanand.com") ||
+  location.hostname.endsWith("github.io")
+) ? "https://bookofworlds-api-439834834889.us-west1.run.app/" : "";
+
 class Component extends DCLogic {
   constructor(props) {
     super(props);
@@ -419,7 +436,7 @@ class Component extends DCLogic {
 
   probeBackend() {
     if (typeof fetch !== "function") return;
-    fetch("api/health", { method: "GET" }).then((r) => r.ok ? r.json() : null).then((j) => {
+    fetch(API_BASE + "api/health", { method: "GET" }).then((r) => r.ok ? r.json() : null).then((j) => {
       // A key is configured server-side → default to the FREEFORM LLM path (the model draws
       // the level, certify + coherence gate it). The composer toggle still flips to the
       // in-browser mock if wanted. No key → stay in-browser.
@@ -692,7 +709,7 @@ class Component extends DCLogic {
 
   generateLLM(prompt) {
     this.setState({ busy: true, busyLabel: "the model is drawing…", meta: "asking the model…", prompt, hasWorld: true, chips: [] });
-    fetch("api/generate", {
+    fetch(API_BASE + "api/generate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt, offline: false, seed: 0 }),
     }).then((r) => r.json()).then((j) => {
@@ -807,7 +824,7 @@ class Component extends DCLogic {
   // faithfully serialised into the JS port (it has no turret, no open_door objective).
 
   post(url, body) {
-    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+    return fetch(API_BASE + url, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
   }
 

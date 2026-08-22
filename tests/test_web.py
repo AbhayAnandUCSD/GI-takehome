@@ -243,3 +243,89 @@ def test_a_session_per_corpus_world_does_not_evict():
     ids = [c.id for c in corpus.load_corpus()]
     sids = [server.play_new({"id": i})["session"] for i in ids]
     assert server.play_reset({"session": sids[0]})["ok"] is True, "the first session was evicted"
+
+
+# --------------------------------------------------------------------------- #
+# CORS                                                                        #
+# --------------------------------------------------------------------------- #
+# These are the only tests here that go over a real socket, and they have to. Every
+# other test calls a route function directly, so it can never see a header — and the
+# headers ARE the contract: the deployed frontend is on a different origin than the
+# backend (Vercel's proxy caps a rewrite at 120s, shorter than a hard generate), so if
+# the preflight is wrong the browser refuses to send /api/generate at all and the site
+# fails with `TypeError: Failed to fetch` while the backend sits there healthy.
+
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+
+@pytest.fixture()
+def live_server():
+    """A real Handler on a real ephemeral port, torn down after the test."""
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_port}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        t.join(timeout=5)
+
+
+def _request(url: str, method: str, origin: str | None):
+    req = urllib.request.Request(url, method=method)
+    if origin is not None:
+        req.add_header("Origin", origin)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, dict(r.headers)
+    except urllib.error.HTTPError as e:      # a 4xx/5xx still carries headers
+        return e.code, dict(e.headers)
+
+
+def test_preflight_lets_the_deployed_frontend_post(live_server):
+    origin = "https://www.abhayanand.com"
+    code, hdrs = _request(f"{live_server}/api/generate", "OPTIONS", origin)
+    assert code == 204
+    assert hdrs.get("Access-Control-Allow-Origin") == origin
+    # Without Content-Type in the allowed headers the browser will not send a JSON POST,
+    # which is the only kind this API accepts.
+    assert "Content-Type" in hdrs.get("Access-Control-Allow-Headers", "")
+    assert "POST" in hdrs.get("Access-Control-Allow-Methods", "")
+
+
+def test_an_allowed_origin_gets_its_own_origin_echoed_and_a_vary(live_server):
+    origin = "https://abhayananducsd.github.io"
+    code, hdrs = _request(f"{live_server}/api/health", "GET", origin)
+    assert code == 200
+    assert hdrs.get("Access-Control-Allow-Origin") == origin
+    # Vary: Origin or a cache can serve one origin's answer to another — including
+    # serving the no-header version to the real frontend and locking it out.
+    assert "Origin" in hdrs.get("Vary", "")
+
+
+def test_an_unlisted_origin_gets_no_grant(live_server):
+    """/api/generate spends real money on an unauthenticated call, so the allow-list is
+    an allow-list. Note the request still SUCCEEDS — CORS is enforced by the browser,
+    not the server; the absence of the header is what stops a hostile page reading it."""
+    code, hdrs = _request(f"{live_server}/api/health", "GET", "https://evil.example.com")
+    assert code == 200
+    assert "Access-Control-Allow-Origin" not in hdrs
+
+
+def test_localhost_is_allowed_on_any_port_for_development(live_server):
+    origin = "http://localhost:5173"
+    _, hdrs = _request(f"{live_server}/api/health", "GET", origin)
+    assert hdrs.get("Access-Control-Allow-Origin") == origin
+
+
+def test_a_same_origin_request_carries_no_cors_headers(live_server):
+    """No Origin header at all — `python -m certgym.web` serving both halves. Nothing
+    to grant, and emitting a header anyway would be noise."""
+    _, hdrs = _request(f"{live_server}/api/health", "GET", None)
+    assert "Access-Control-Allow-Origin" not in hdrs
