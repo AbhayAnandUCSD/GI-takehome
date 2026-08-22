@@ -1,0 +1,11 @@
+.git
+.venv
+archive
+outputs
+library
+tests
+scripts
+deploy
+.spend.json
+**/__pycache__
+*.egg-info

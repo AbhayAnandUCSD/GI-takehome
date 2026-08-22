@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **The Book of Worlds** is a harness that turns a text command into a **certified** 2D training environment: generate → verify → play → measure. The differentiator is the **certification gate**, not the generation. Read `README.md` for the pitch.
 
-**The product is "The Book of Worlds"; the Python package is still `certgym`.** The name change is brand-only and deliberate — the package name, the `certgym` console script, `python -m certgym.*`, the `CERTGYM_*` env vars, and the `certgym-api` ECR repo / App Runner ARN all reach LIVE deployed infrastructure (AWS App Runner + Vercel). Renaming the env vars alone would leave the deployed service setting variables nothing reads, silently dropping the spend caps back to defaults. So: user-visible text says The Book of Worlds; identifiers say `certgym`. Don't "fix" the mismatch.
+**The product is "The Book of Worlds"; the Python package is still `certgym`.** The name change is brand-only and deliberate — the package name, the `certgym` console script, `python -m certgym.*`, and the `CERTGYM_*` env vars all reach LIVE deployed infrastructure (Cloud Run + GitHub Pages + Vercel). Renaming the env vars alone would leave the deployed service setting variables nothing reads, silently dropping the spend caps back to defaults. So: user-visible text says The Book of Worlds; identifiers say `certgym`. Don't "fix" the mismatch.
 
 This repo is **grid-only** and **freeform-only**: the LLM draws each level directly (ASCII), and the gate certifies it. The old offline/knob generation path (mock keyword generator, typed-knob LLM generator, the keyword requirement extractor) and the retired platformer/heading substrates all live in the gitignored `/archive/` — see git history if you need them. **Generation requires an `OPENAI_API_KEY`; the test suite does not** (tests build `Level`s programmatically).
 
@@ -66,6 +66,29 @@ Generation lives in `generation/`: `freeform.py` (THE generator) + `llm_client.p
 `index.json` is the single source for the archive grid **and** the composer's "what can I ask for?" panel, so the two cannot drift. Anything the corpus lacks is drawn with the same function + model that built the pool (`generate_and_certify_freeform`, `gpt-5.6-terra`) and accumulated back into it, so a re-bake never re-pays the model and provenance stays uniform. A prompt that won't certify is substituted from the pool's spares and logged — the archive always lands on exactly 50.
 
 The composer stays **live and in-browser** (`certgym.js`'s own demo generator) so Pages works with no key; the panel footer says so plainly. The LLM badge + engine toggle are dev-only and **self-hide** whenever `/api/health` reports no key — which is always on Pages.
+
+## Hosting: three free surfaces, one origin
+
+The live site is `https://www.abhayanand.com/bookofworlds/`, and it is stitched from three
+places that must agree:
+
+- **GitHub Pages** serves `web/` (`.github/workflows/pages.yml`) — the whole static site.
+- **Vercel** (`Portfolio` repo, `vercel.json`) fronts the domain: it rewrites
+  `/bookofworlds/*` to Pages and `/bookofworlds/api/*` to the backend. That rewrite is why
+  the frontend can fetch a *relative* `api/health` and still reach Python.
+- **Cloud Run** (`scripts/deploy_cloudrun.sh`, project `bookofworlds-abhay`) runs this
+  Dockerfile — the freeform backend. Free tier, scale-to-zero, `--cpu=2` because the gate
+  is CPU-bound search; a 0.1-CPU free box is what made a complex prompt take 4m15s and time
+  out upstream. `--max-instances=1` is a **correctness** constraint, not a cost one: the
+  spend ledger is a file on the instance, so two instances would mean two full daily caps.
+
+The backend URL is hardcoded in exactly two places — `Portfolio/vercel.json` and the
+`CERTGYM_BACKEND_URL` repo variable that `keepwarm.yml` pings. Change one, change both.
+
+**Losing the backend is not an outage.** `probeBackend` sees `/api/*` fail, `llmReady` stays
+false, the LLM badge self-hides, and the archive, the book and play mode keep working —
+they are baked. Only the composer's Generate button goes away. `scripts/teardown_backend.sh`
+is that path on purpose.
 
 ## Coherence audit: is each requested mechanic *load-bearing*?
 

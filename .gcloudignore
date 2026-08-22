@@ -1,0 +1,16 @@
+# What Cloud Build must NOT receive. Without this gcloud falls back to .gitignore, which
+# would still upload .git — a slow upload of history the build has no use for.
+.git
+.gitignore
+.venv
+.env
+archive
+outputs
+library
+build
+dist
+tests
+.pytest_cache
+.spend.json
+**/__pycache__
+*.egg-info
